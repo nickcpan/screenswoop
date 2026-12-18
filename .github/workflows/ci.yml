@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches-ignore: [codex/release-preview]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: make test
+      - name: Build ScreenSwoop Direct
+        run: CODESIGN_IDENTITY=- make build-direct
