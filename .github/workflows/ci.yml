@@ -10,14 +10,22 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  check:
+    name: ${{ matrix.check }}
     runs-on: macos-26-intel
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [Packages/SwiftDeskKit, app, Direct]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: swift --version
-      - run: make test
+      - name: Run package tests
+        if: matrix.check != 'Direct'
+        run: swift test --package-path "${{ matrix.check }}"
       - name: Build ScreenSwoop Direct
+        if: matrix.check == 'Direct'
         run: CODESIGN_IDENTITY=- make build-direct
