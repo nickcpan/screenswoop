@@ -23,6 +23,12 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version
+      - name: Install Go for the local relay integration test
+        if: matrix.check == 'Packages/SwiftDeskKit'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
       - name: Run package tests
         if: matrix.check != 'Direct'
         run: swift test --package-path "${{ matrix.check }}"
