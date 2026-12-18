@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: direct-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/release-preview' }}
 
 jobs:
   ci:
@@ -20,7 +20,7 @@ jobs:
 
   release:
     needs: ci
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     environment: release
     permissions:
