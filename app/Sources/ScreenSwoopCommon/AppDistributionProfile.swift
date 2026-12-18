@@ -32,7 +32,7 @@ public final class AppDistributionProfile: @unchecked Sendable {
         appGroupIdentifier: String? = ScreenSwoopAppGroup.identifier(),
         bundleIdentifiers: ScreenSwoopBundleIdentifiers = .default,
         entitlements: any PurchaseEntitlements = DefaultPurchaseEntitlements.freeAndSelfHosted,
-        hostHelpURL: URL = URL(string: "https://github.com/pan1c/swiftdesk#screenswoop-host")!,
+        hostHelpURL: URL = URL(string: "https://github.com/nickcpan/screenswoop#screenswoop-host")!,
         makeHostRuntime: @escaping @Sendable () -> any HostRuntime,
         relaunchApp: (@MainActor () -> Bool)? = nil
     ) {

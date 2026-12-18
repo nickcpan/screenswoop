@@ -2,6 +2,12 @@
 
 ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, and iPad — built from scratch with **Swift, Metal, VideoToolbox, ScreenCaptureKit, AudioToolbox, CryptoKit, and Network.framework QUIC**, with **zero third-party runtime dependencies** and licensed under **Apache-2.0**.
 
+## ScreenSwoop Host
+
+The Mac App Store edition supports view-only sharing on its own. For remote keyboard and mouse control or adaptive Retina displays, install ScreenSwoop Host separately on the Mac you want to share.
+
+Open ScreenSwoop Host once, then go to **Share This Mac** in ScreenSwoop to manage it while it runs in the background. In **System Settings → Privacy & Security**, give **ScreenSwoop Host** Screen Recording access to share the display and Accessibility access to control the keyboard and mouse. Each app has its own permissions.
+
 ## Multi-Channel Distribution Architecture
 
 ScreenSwoop builds **three macOS products** plus **iOS / iPadOS Mobile** from one repository with strict compile-time module isolation:
