@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches-ignore: [codex/release-preview]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [Packages/SwiftDeskKit, app, Direct]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Install Go for the local relay integration test
+        if: matrix.check == 'Packages/SwiftDeskKit'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Run package tests
+        if: matrix.check != 'Direct'
+        run: swift test --package-path "${{ matrix.check }}"
+      - name: Build ScreenSwoop Direct
+        if: matrix.check == 'Direct'
+        run: CODESIGN_IDENTITY=- make build-direct

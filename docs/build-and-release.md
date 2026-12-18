@@ -51,6 +51,25 @@ The notarized DMG is written to `build/direct/ScreenSwoop-Direct-<version>-<arch
 
 The DMG contains `ScreenSwoop.app` and a shortcut to `/Applications`. Installing a newer Direct build is a manual replacement of the existing app in Applications. See the [host setup instructions](../README.md#screenswoop-host).
 
+### GitHub Releases
+
+Branch pushes and pull requests run [CI](../.github/workflows/ci.yml) without signing credentials. [Release Direct](../.github/workflows/release.yml) runs the same checks before using the `release` environment on a fresh GitHub-hosted Mac.
+
+| Environment setting | Type | Value |
+| --- | --- | --- |
+| `DEVELOPER_ID_P12_BASE64` | Secret | Base64 of the Developer ID Application certificate and private key exported together as a .p12 |
+| `DEVELOPER_ID_P12_PASSWORD` | Secret | Password used for that export |
+| `ASC_PRIVATE_KEY_BASE64` | Secret | Base64 of the App Store Connect team API key (.p8) |
+| `ASC_KEY_ID` | Variable | Key ID for that team key |
+| `ASC_ISSUER_ID` | Variable | Issuer ID for that team key |
+
+Restrict the environment to trusted refs and protect release tags. Anyone who can change code on an allowed ref can affect signing. Configure reviewers if others can push to those refs.
+
+- **Rehearse** by running Release Direct manually on `main` or pushing a trusted commit to `codex/release-preview`. Both paths use real Apple notarization and upload the DMG and checksum to an unpublished draft. Discard the test draft after inspection.
+- **Publish** by pushing a new numeric version tag such as `v1.2.3` on a reviewed commit. This creates a public GitHub Release with generated notes, `ScreenSwoop-1.2.3.dmg`, and `ScreenSwoop-1.2.3.dmg.sha256`. Download both files and run `shasum -a 256 -c ScreenSwoop-1.2.3.dmg.sha256` to verify the download.
+
+Release builds check both arm64 and x86_64 slices before signing. Use `UNIVERSAL=1 make notarize-direct` to build the same architectures locally.
+
 ## 3. ScreenSwoop Store (Mac App Store — App Sandbox + Xcode Archive)
 
 Generated cleanly from `app/project.yml` via XcodeGen (requiring zero committed `.xcodeproj` noise).

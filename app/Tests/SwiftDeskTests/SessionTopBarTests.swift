@@ -1,10 +1,19 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import SwiftDesk
 
 @MainActor
 final class SessionTopBarTests: XCTestCase {
+    private func waitForVisibility(_ visible: Bool, of controller: SessionTopBarController) async {
+        let changed = expectation(description: "Top bar visibility becomes \(visible)")
+        let observer = controller.$isVisible.first { $0 == visible }.sink { _ in changed.fulfill() }
+        defer { observer.cancel() }
+        await fulfillment(of: [changed], timeout: 5)
+        XCTAssertEqual(controller.isVisible, visible)
+    }
+
     func testHiddenTriggerZoneStaysCenteredAwayFromRemoteMenuCorners() {
         let width: CGFloat = 1440
         // Top-center triggers
@@ -39,8 +48,7 @@ final class SessionTopBarTests: XCTestCase {
         controller.peek()
         XCTAssertTrue(controller.isVisible)
 
-        try await Task.sleep(for: .milliseconds(160))
-        XCTAssertFalse(controller.isVisible)
+        await waitForVisibility(false, of: controller)
     }
 
     func testBriefSweepDoesNotRevealBar() async throws {
@@ -63,8 +71,7 @@ final class SessionTopBarTests: XCTestCase {
             peekDuration: .milliseconds(60)
         )
         controller.setTriggerZoneHover(true)
-        try await Task.sleep(for: .milliseconds(55))
-        XCTAssertTrue(controller.isVisible)
+        await waitForVisibility(true, of: controller)
 
         // Popover keeps bar visible even when cursor leaves.
         controller.isPopoverOpen = true
@@ -74,8 +81,7 @@ final class SessionTopBarTests: XCTestCase {
 
         // Closing popover lets it auto-hide.
         controller.isPopoverOpen = false
-        try await Task.sleep(for: .milliseconds(75))
-        XCTAssertFalse(controller.isVisible)
+        await waitForVisibility(false, of: controller)
 
         // Pinning keeps bar visible even on canvas click.
         controller.isPinned = true

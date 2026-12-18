@@ -24,6 +24,9 @@ case "$PROFILE" in
   release) SWIFT_FLAGS=(-c release) ;;
   *) usage ;;
 esac
+if [[ "${UNIVERSAL:-0}" == 1 ]]; then
+  SWIFT_FLAGS+=(--arch arm64 --arch x86_64)
+fi
 [[ $# -le 2 ]] || usage
 case "$MODE" in
   ''|--dmg|--notarize) ;;
@@ -65,6 +68,10 @@ fi
 echo "==> building ScreenSwoop Direct ($PROFILE)"
 swift build --package-path "$ROOT/app" --product ScreenSwoop ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
 SWIFT_BIN="$(swift build --package-path "$ROOT/app" --product ScreenSwoop ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --show-bin-path)/ScreenSwoop"
+if [[ "${UNIVERSAL:-0}" == 1 ]]; then
+  lipo "$SWIFT_BIN" -verify_arch arm64
+  lipo "$SWIFT_BIN" -verify_arch x86_64
+fi
 
 echo "==> assembling $APP"
 rm -rf "$APP"
@@ -135,10 +142,13 @@ if [[ -n "$MODE" ]]; then
   codesign --verify --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$IMAGE"
   hdiutil verify "$IMAGE"
   if [[ "$MODE" == --notarize ]]; then
-    NOTARY_PROFILE="${NOTARY_PROFILE:-SwiftDesk}"
+    NOTARY_AUTH=(--keychain-profile "${NOTARY_PROFILE:-SwiftDesk}")
+    if [[ -n "${NOTARY_KEYCHAIN:-}" ]]; then
+      NOTARY_AUTH+=(--keychain "$NOTARY_KEYCHAIN")
+    fi
     NOTARY_RESULT="$STAGING_DIR/notary-result.json"
     echo "==> submitting $NAME to Apple for notarization"
-    if xcrun notarytool submit "$IMAGE" --keychain-profile "$NOTARY_PROFILE" \
+    if xcrun notarytool submit "$IMAGE" "${NOTARY_AUTH[@]}" \
       --wait --output-format json > "$NOTARY_RESULT"; then
       STATUS="$(plutil -extract status raw -o - "$NOTARY_RESULT" 2>/dev/null)" || STATUS=""
     else
@@ -149,7 +159,7 @@ if [[ -n "$MODE" ]]; then
       echo "Apple notarization did not complete successfully." >&2
       SUBMISSION_ID="$(plutil -extract id raw -o - "$NOTARY_RESULT" 2>/dev/null)" || SUBMISSION_ID=""
       if [[ -n "$SUBMISSION_ID" ]]; then
-        xcrun notarytool log "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+        xcrun notarytool log "$SUBMISSION_ID" "${NOTARY_AUTH[@]}" >&2 || true
       fi
       exit 1
     fi

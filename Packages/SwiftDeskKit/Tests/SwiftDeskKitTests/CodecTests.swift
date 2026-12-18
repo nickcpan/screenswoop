@@ -5,11 +5,25 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import Metal
+import VideoToolbox
 import XCTest
 @testable import SwiftDeskCore
 @testable import SwiftDeskKit
 
 final class CodecTests: XCTestCase {
+    private func requireHardwareHEVC() throws {
+        // Software encoding on virtual Macs can't meet the 4K timing budgets.
+        var list: CFArray?
+        let status = VTCopyVideoEncoderList(nil, &list)
+        XCTAssertEqual(status, noErr)
+        let encoders = try XCTUnwrap(list as? [[String: Any]])
+        let supported = encoders.contains { encoder in
+            encoder[kVTVideoEncoderList_CodecType as String] as? UInt32 == kCMVideoCodecType_HEVC &&
+            encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool == true
+        }
+        try XCTSkipUnless(supported, "Requires a hardware HEVC encoder for real-time 4K video")
+    }
+
     func testReconfigureFailureInvalidatesEncoderConsistently() throws {
         let encoder = try HardwareVideoEncoder(configuration: .init(width: 640, height: 360)) { _ in }
         let frame = try XCTUnwrap(SyntheticFrameSource.makeTestPatternBuffer(width: 640, height: 360, frameIndex: 0))
@@ -23,6 +37,7 @@ final class CodecTests: XCTestCase {
     }
 
     func testPipelined4KSubmitPreservesOrderAndSustainsThroughput() throws {
+        try requireHardwareHEVC()
         // Lazy init + invalidate before any frame should succeed cleanly without touching VT.
         let unused = try HardwareVideoEncoder(configuration: .init(width: 3840, height: 2160)) { _ in }
         XCTAssertFalse(unused.isStalled)
@@ -81,14 +96,15 @@ final class CodecTests: XCTestCase {
         let (indices, pts) = recorder.snapshot()
         XCTAssertEqual(indices.count, targetFrames + 1)
         XCTAssertEqual(indices, Array(0..<UInt64(indices.count)))
-        for idx in 1..<pts.count {
-            XCTAssertGreaterThan(pts[idx], pts[idx - 1])
+        for (previous, current) in zip(pts, pts.dropFirst()) {
+            XCTAssertGreaterThan(current, previous)
         }
         // 60 paced 4K frames should finish well under 2.0s (expect ~1.0s at 60fps).
         XCTAssertLessThan(elapsedSec, 2.0, "4K pipelined submit took \(elapsedSec)s for \(targetFrames) frames")
     }
 
     func testHEVCRapidRetinaResizeAndKeyframeReplay() throws {
+        try requireHardwareHEVC()
         let physical = try XCTUnwrap(SyntheticFrameSource.makeTestPatternBuffer(width: 3840, height: 2160, frameIndex: 0))
         let virtual = try XCTUnwrap(SyntheticFrameSource.makeTestPatternBuffer(width: 3840, height: 3180, frameIndex: 1))
         let last = expectation(description: "Last forced keyframe after repeated Retina changes")
