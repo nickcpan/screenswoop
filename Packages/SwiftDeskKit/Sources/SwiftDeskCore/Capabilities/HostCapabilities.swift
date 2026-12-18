@@ -7,7 +7,7 @@ import Foundation
 public enum HostEdition: String, Codable, Sendable, Equatable {
     /// Full macOS host with adaptive virtual displays, input injection, window relocation, and lock-screen handling.
     case full
-    /// Public-API sandbox-compatible macOS host (read-only screen sharing + optional audio/clipboard).
+    /// Remote view-only host with optional audio and clipboard support.
     case basic
     /// Synthetic test / preview frame source.
     case synthetic
@@ -123,7 +123,7 @@ public struct HostCapabilities: Codable, Sendable, Equatable {
         self.cursorShapeSync = cursorShapeSync
     }
 
-    /// Baseline capabilities for the sandbox-safe public-API Basic Host.
+    /// Baseline capabilities for remote view-only hosts.
     public static let basicDefault = HostCapabilities(
         edition: .basic,
         screenCapture: true,

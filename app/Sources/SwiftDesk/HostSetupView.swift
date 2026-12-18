@@ -2,28 +2,6 @@ import AppKit
 import ScreenSwoopCommon
 import SwiftUI
 
-/// Host permissions are scoped to a process. Keep the setup flow (including
-/// pending prompts) separate from the Store app's own screen recording grant.
-struct ManagedHostSetup: View {
-    let host: ManagedHost
-    let mode: HostSetupView.Mode
-    @StateObject private var access: HostAccess
-
-    init(core: CoreClient, host: ManagedHost, mode: HostSetupView.Mode = .full) {
-        self.host = host
-        self.mode = mode
-        _access = StateObject(wrappedValue: HostAccess(core: core, defaults: nil, hostPID: host.id))
-    }
-
-    var body: some View {
-        HostSetupView(mode: mode)
-            .environmentObject(access)
-            .onChange(of: host.grants, initial: true) { _, grants in
-                access.applySnapshot(HostPermissionSnapshot(grants))
-            }
-    }
-}
-
 /// Shared by the host workspace and Settings, so both show the same live permission state.
 struct HostSetupView: View {
     enum Mode {
@@ -36,7 +14,6 @@ struct HostSetupView: View {
     @EnvironmentObject private var access: HostAccess
     @Environment(\.l10n) private var l10n
     @State private var confirmsReopen = false
-    private var managesHost: Bool { access.hostPID != nil }
 
     private var primaryPermissions: [HostPermission] {
         access.supportedPermissions
@@ -57,18 +34,14 @@ struct HostSetupView: View {
                         if mode == .guided, core.connected, access.snapshot != nil {
                             let total = primaryPermissions.count
                             StatusBadge(
-                                title: total == 1
-                                    ? l10n(completedRequiredCount == 1 ? "Done" : "1 step")
-                                    : l10n("%@ of 2 done", String(completedRequiredCount)),
+                                title: l10n("%@ of 2 done", String(completedRequiredCount)),
                                 color: completedRequiredCount == total ? .green : DeskStyle.accent,
                                 icon: completedRequiredCount == total ? "checkmark.circle.fill" : "circle.fill"
                             )
                         }
                     }
                     Text(l10n(mode == .guided
-                              ? (primaryPermissions.count == 1
-                                 ? "Grant Screen Recording so another device can view this Mac’s screen."
-                                 : "Complete these two permissions so another device can view and control this Mac.")
+                              ? "Complete these two permissions so another device can view and control this Mac."
                               : "Enable only what you need. Each permission is yours to decide."))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -95,7 +68,7 @@ struct HostSetupView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
-            if let error = managesHost ? core.managementError : core.hostServiceError {
+            if let error = core.hostServiceError {
                 Label(l10n.message(error), systemImage: "exclamationmark.circle")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -116,23 +89,22 @@ struct HostSetupView: View {
                 .font(DeskStyle.detail).foregroundStyle(.secondary)
             }
         }
-        .confirmationDialog(l10n(managesHost ? "Restart ScreenSwoop Host?" : "Quit and reopen ScreenSwoop?"), isPresented: $confirmsReopen) {
+        .confirmationDialog(l10n("Quit and reopen ScreenSwoop?"), isPresented: $confirmsReopen) {
             Button(l10n("Quit & Reopen")) { access.reopenApp() }
             Button(l10n("Cancel"), role: .cancel) {}
         } message: {
-            Text(l10n(managesHost ? "Restarting ScreenSwoop Host will disconnect active sessions." :
-                       "Active remote connections will end. ScreenSwoop will reopen and check permissions again."))
+            Text(l10n("Active remote connections will end. ScreenSwoop will reopen and check permissions again."))
         }
         .onChange(of: core.connected, initial: true) { _, connected in
             if !connected { access.disconnected() }
-            else if !managesHost { access.refresh() }
+            else { access.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if !core.connected { core.connect() }
             core.refreshStatus()
         }
         .task {
-            guard !core.isPreview, !managesHost else { return }
+            guard !core.isPreview else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled else { return }
@@ -193,11 +165,9 @@ struct HostSetupView: View {
 
             if expanded {
                 VStack(alignment: .leading, spacing: 13) {
-                    if !managesHost || permission != .accessibility || access.snapshot?.inputControl != true {
-                        Text(l10n(permission.withoutAccess))
-                            .font(DeskStyle.detail).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(l10n(permission.withoutAccess))
+                        .font(DeskStyle.detail).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if !allowed {
                         setupSteps(permission)
@@ -210,7 +180,7 @@ struct HostSetupView: View {
                             if access.offersPermissionRequest(permission) || access.requesting == permission {
                                 Button(l10n("Allow Access…")) { access.request(permission) }
                                     .buttonStyle(.borderedProminent)
-                                    .disabled(!core.connected || access.busy || (managesHost && core.managingHost))
+                                    .disabled(!core.connected || access.busy)
                             }
                             Button(l10n("Open Settings…")) { access.openSettings(for: permission) }
                                 .disabled(!core.connected || access.busy)
@@ -235,12 +205,11 @@ struct HostSetupView: View {
             switch permission {
             case .screenRecording:
                 step(1, l10n("Open Privacy & Security → Screen Recording (or Screen & System Audio Recording)."))
-                step(2, l10n(managesHost ? "Enable ScreenSwoop Host in System Settings." :
-                             "Enable ScreenSwoop. If macOS offers Quit & Reopen, follow that prompt."))
+                step(2, l10n("Enable ScreenSwoop. If macOS offers Quit & Reopen, follow that prompt."))
                 step(3, l10n("Return here. We’ll check whether the running host can share your screen."))
             case .accessibility:
                 step(1, l10n("Open Privacy & Security → %@.", l10n(HostAccess.inputSettingsName)))
-                step(2, l10n(managesHost ? "Enable ScreenSwoop Host in System Settings." : HostAccess.hasSplitInputSettings
+                step(2, l10n(HostAccess.hasSplitInputSettings
                      ? "Select ScreenSwoop to allow app control and input. If it’s missing, click + to add it."
                      : "Enable ScreenSwoop. macOS may ask you to unlock the settings first."))
                 step(3, l10n("Return here to verify both app control and keyboard input."))
@@ -266,8 +235,7 @@ struct HostSetupView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(l10n("Access is not active yet"), systemImage: "clock")
                 .font(DeskStyle.detail.weight(.medium)).foregroundStyle(.orange)
-            Text(l10n(managesHost ? "If access is still pending after you enable it, restart ScreenSwoop Host." :
-                       "If ScreenSwoop is enabled in System Settings and Check Again still shows Needs access, quit and reopen ScreenSwoop to apply the permission."))
+            Text(l10n("If ScreenSwoop is enabled in System Settings and Check Again still shows Needs access, quit and reopen ScreenSwoop to apply the permission."))
                 .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Button(l10n("Check Again")) { access.refresh() }

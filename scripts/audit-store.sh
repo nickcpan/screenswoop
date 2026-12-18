@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Automated Mac App Store compliance audit for ScreenSwoop Store (and Mobile dependency graph check).
-# Returns non-zero if any forbidden private API, Full Host dependency, missing App Sandbox entitlement,
-# or disallowed external executable is detected.
-#
-# Note: Passing this audit is an engineering guardrail, not a guarantee of App Review approval.
+# Verifies that ScreenSwoop Store is a sandboxed client and that Mobile has no host dependency.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,217 +8,260 @@ FAILURES=0
 
 pass() { echo "  [PASS] $*"; }
 fail() { echo "  [FAIL] $*" >&2; FAILURES=$((FAILURES + 1)); }
-warn() { echo "  [WARN] $*"; }
 
-echo "==> ScreenSwoop Store App Store Compliance Audit"
+echo "==> ScreenSwoop Store Compliance Audit"
 echo "    Target: $APP_PATH"
 echo ""
 
-# 1. Check SwiftPM & XcodeGen dependency graphs
-echo "[1/6] Checking target dependency isolation (Store & Mobile must never depend on SwiftDeskHostFull)"
+echo "[1/5] Checking the SwiftPM and XcodeGen client dependency graphs"
 if python3 - "$ROOT" <<'PY'
-import json, subprocess, sys, pathlib
+import functools
+import json
+import pathlib
+import subprocess
+import sys
 
 root = pathlib.Path(sys.argv[1])
-out = subprocess.check_output(
-    ["swift", "package", "--package-path", str(root / "app"), "dump-package"],
-    text=True
-)
-pkg = json.loads(out)
-targets = {t["name"]: t for t in pkg["targets"]}
 
-def deps_of(name, seen=None):
-    if seen is None:
-        seen = set()
-    if name in seen:
-        return seen
-    seen.add(name)
-    t = targets.get(name)
-    if not t:
-        return seen
-    for d in t.get("dependencies", []):
-        if "byName" in d:
-            deps_of(d["byName"][0], seen)
-        elif "target" in d:
-            deps_of(d["target"][0], seen)
-        elif "product" in d:
-            seen.add(d["product"][0])
-    return seen
 
-store_deps = deps_of("ScreenSwoopStore")
-if "SwiftDeskHostFull" in store_deps:
-    print("SwiftDeskHostFull found in ScreenSwoopStore dependency graph!", file=sys.stderr)
-    sys.exit(1)
+@functools.lru_cache(maxsize=None)
+def manifest(path):
+    return json.loads(subprocess.check_output(
+        ["swift", "package", "--package-path", str(path), "dump-package"],
+        text=True,
+    ))
 
-host_deps = deps_of("ScreenSwoopHost")
-if "SwiftDeskClient" in host_deps:
-    print("SwiftDeskClient found in ScreenSwoopHost dependency graph!", file=sys.stderr)
-    sys.exit(1)
 
-store_yml = (root / "app/project.yml").read_text()
-if "SwiftDeskHostFull" in store_yml or "ScreenSwoopDirect" in store_yml or "ScreenSwoopHost" in store_yml:
-    print("app/project.yml references Direct or Full Host target!", file=sys.stderr)
-    sys.exit(1)
+def swiftpm_product(path, product, visited):
+    product_node = (path, "product", product)
+    if product_node in visited:
+        return
+    visited.add(product_node)
+    package = manifest(path)
+    products = {entry["name"]: entry["targets"] for entry in package["products"]}
+    targets = {entry["name"]: entry for entry in package["targets"]}
+    local_packages = {
+        entry["identity"].lower(): pathlib.Path(entry["path"]).resolve()
+        for dependency in package["dependencies"]
+        for entry in dependency.get("fileSystem", [])
+    }
 
-mobile_yml = (root / "mobile/client.yml").read_text()
-if "SwiftDeskHostFull" in mobile_yml or "SwiftDeskHostBasic" in mobile_yml:
-    print("mobile/client.yml references Host module!", file=sys.stderr)
-    sys.exit(1)
+    def visit(name):
+        node = (path, "target", name)
+        if node in visited:
+            return
+        visited.add(node)
+        for dependency in targets[name]["dependencies"]:
+            if "product" in dependency:
+                child, package_name, *_ = dependency["product"]
+                swiftpm_product(local_packages[package_name.lower()], child, visited)
+            else:
+                key = "target" if "target" in dependency else "byName"
+                visit(dependency[key][0])
 
-print("Store SPM deps:", sorted(store_deps))
+    for name in products[product]:
+        visit(name)
+
+
+def xcodegen_target(spec_file, target, visited):
+    spec = json.loads(subprocess.check_output(
+        ["xcodegen", "dump", "--spec", str(spec_file), "--type", "json"],
+        text=True,
+    ))
+
+    def visit(name):
+        node = (spec_file, "target", name)
+        if node in visited:
+            return
+        visited.add(node)
+        for dependency in spec["targets"][name].get("dependencies", []):
+            if "target" in dependency:
+                visit(dependency["target"])
+            elif "package" in dependency:
+                package_name = dependency["package"]
+                path = (spec_file.parent / spec["packages"][package_name]["path"]).resolve()
+                swiftpm_product(path, dependency.get("product", package_name), visited)
+
+    visit(target)
+
+
+def check(label, walk, path, entry):
+    visited = set()
+    walk(path, entry, visited)
+    names = {name for _, _, name in visited}
+    forbidden = sorted(name for name in names if name.startswith(
+        ("SwiftDeskHost", "ScreenSwoopHost", "ScreenSwoopDirect")
+    ))
+    if forbidden:
+        raise ValueError(f"{label} reaches host dependencies: {', '.join(forbidden)}")
+    if "SwiftDeskClient" not in names:
+        raise ValueError(f"{label} is missing SwiftDeskClient")
+    print(f"    {label}: {', '.join(sorted(names))}")
+
+
+try:
+    check("Store SwiftPM", swiftpm_product, root / "app", "ScreenSwoopStore")
+    check("Store XcodeGen", xcodegen_target, root / "app/project.yml", "ScreenSwoopStore")
+    check("Mobile XcodeGen", xcodegen_target, root / "mobile/client.yml", "ScreenSwoop")
+except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
+    sys.exit(f"Client dependency graph check failed: {error}")
 PY
 then
-  pass "Store and Mobile dependency graphs exclude SwiftDeskHostFull"
+  pass "Store and Mobile dependency graphs exclude host modules"
 else
-  fail "Dependency graph isolation violated"
+  fail "Dependency graph isolation check failed"
 fi
 
-# 2. Verify app bundle exists and check Info.plist
-echo "[2/6] Checking Store .app bundle & Info.plist"
+echo "[2/5] Checking the Store bundle and Info.plist"
 if [[ ! -d "$APP_PATH" ]]; then
   fail "Store app bundle not found at $APP_PATH (run 'make build-store' first)"
   exit 1
 fi
+APP_PATH="$(cd "$APP_PATH" && pwd -P)"
 
 INFO_PLIST="$APP_PATH/Contents/Info.plist"
-if plutil -lint "$INFO_PLIST" >/dev/null 2>&1; then
-  pass "Info.plist is valid"
-else
+if ! plutil -lint "$INFO_PLIST"; then
   fail "Info.plist failed plutil lint"
+  exit 1
 fi
 
-CATEGORY="$(plutil -extract LSApplicationCategoryType raw -o - "$INFO_PLIST" 2>/dev/null || true)"
-if [[ -n "$CATEGORY" ]]; then
-  pass "LSApplicationCategoryType present: $CATEGORY"
-else
+if [[ -z "$(plutil -extract LSApplicationCategoryType raw -o - "$INFO_PLIST" 2>/dev/null || true)" ]]; then
   fail "LSApplicationCategoryType missing from Store Info.plist"
 fi
 
-# 3. Verify signature & App Sandbox entitlements
-echo "[3/6] Checking codesign validity & App Sandbox entitlements"
-if codesign --verify --deep --strict "$APP_PATH" 2>/dev/null; then
+for key in NSScreenCaptureUsageDescription NSAccessibilityUsageDescription NSInputMonitoringUsageDescription; do
+  if plutil -extract "$key" raw -o /dev/null "$INFO_PLIST" 2>/dev/null; then
+    fail "Store Info.plist contains a local permission description: $key"
+  fi
+done
+
+echo "[3/5] Checking code signing and App Sandbox entitlements"
+if codesign --verify --deep --strict "$APP_PATH"; then
   pass "codesign --verify --deep --strict succeeded"
 else
   fail "codesign verification failed"
 fi
 
-ENTITLEMENTS_XML="$(codesign -d --entitlements - --xml "$APP_PATH" 2>/dev/null || true)"
-if python3 -c 'import plistlib, sys
-sys.exit(plistlib.load(sys.stdin.buffer).get("com.apple.security.app-sandbox") is not True)' <<< "$ENTITLEMENTS_XML"; then
-  pass "com.apple.security.app-sandbox entitlement is enabled"
+if ENTITLEMENTS_XML="$(codesign -d --entitlements - --xml "$APP_PATH" 2>/dev/null)" &&
+   python3 -c '
+import plistlib
+import sys
+
+try:
+    entitlements = plistlib.load(sys.stdin.buffer)
+except plistlib.InvalidFileException:
+    sys.exit("Signature does not contain a readable entitlement plist")
+required = ("com.apple.security.app-sandbox", "com.apple.security.network.client")
+forbidden = {
+    "com.apple.security.network.server",
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+    "com.apple.security.cs.allow-dyld-environment-variables",
+}
+errors = [f"Missing or disabled: {name}" for name in required if entitlements.get(name) is not True]
+errors += [
+    f"Unexpected entitlement: {name}" for name in entitlements
+    if name in forbidden or name.startswith("com.apple.security.temporary-exception")
+]
+if errors:
+    sys.exit("\n".join(errors))
+' <<< "$ENTITLEMENTS_XML"; then
+  pass "App Sandbox and client networking enabled with no server entitlement"
 else
-  fail "com.apple.security.app-sandbox entitlement is MISSING"
+  fail "Store entitlement check failed"
 fi
 
-for forbidden_ent in \
-  "com.apple.security.cs.disable-library-validation" \
-  "com.apple.security.temporary-exception" \
-  "com.apple.security.cs.allow-unsigned-executable-memory" \
-  "com.apple.security.cs.allow-dyld-environment-variables"
-do
-  if grep -q "$forbidden_ent" <<< "$ENTITLEMENTS_XML"; then
-    fail "Forbidden entitlement present: $forbidden_ent"
-  fi
-done
-pass "No forbidden entitlements detected"
-
-# 4. Inspect all Mach-O binaries inside the Store bundle
-echo "[4/6] Auditing all nested Mach-O binaries (linked frameworks & libraries)"
-BINARIES=()
-while IFS= read -r -d '' file; do
-  if file -b "$file" | grep -q "Mach-O"; then
-    BINARIES+=("$file")
-  fi
-done < <(find "$APP_PATH" -type f -print0)
-
-if [[ ${#BINARIES[@]} -eq 0 ]]; then
-  fail "No Mach-O binaries found inside $APP_PATH"
-fi
-
-for bin in "${BINARIES[@]}"; do
-  rel="${bin#"$APP_PATH"/}"
-  echo "    Inspecting: $rel"
-  OTOOL_OUT="$(otool -L "$bin")"
-  if grep -qiE "PrivateFrameworks|SkyLight|login\.framework" <<< "$OTOOL_OUT"; then
-    fail "Private framework linked in $rel"
-    grep -iE "PrivateFrameworks|SkyLight|login\.framework" <<< "$OTOOL_OUT" >&2 || true
-  else
-    pass "No PrivateFrameworks linked in $rel"
-  fi
-done
-
-# 5. Audit symbols & strings for private APIs, Full Host modules, and shell spawning
-echo "[5/6] Auditing symbols (nm), strings, and Store source modules for private APIs & Full Host leakage"
+echo "[4/5] Inspecting Mach-O binaries for private APIs, host code and permission requests"
 FORBIDDEN_PATTERNS=(
   "CGVirtualDisplay"
-  "CGVirtualDisplayDescriptor"
-  "CGVirtualDisplayMode"
-  "CGVirtualDisplaySettings"
   "CGSConfigureDisplayEnabled"
-  "SkyLight.framework"
   "SACLockScreenImmediate"
-  "PrivateFrameworks/login.framework"
-  "SwiftDeskHostFull"
+  "SwiftDeskHost"
+  "ScreenSwoopDirect"
+  "ScreenSwoopHost"
   "FullHostRuntime"
+  "QUICServerListener"
+  "NWListener"
+  "EphemeralTLSIdentity"
+  "MockHost"
+  "MockLoopback"
+  "mockLoopback"
   "VirtualDisplayManager"
   "WindowRelocator"
   "LockScreenController"
   "LockScreenKeyboard"
   "InputInjector"
   "WindowMover"
+  "CGRequestScreenCaptureAccess"
+  "CGRequestListenEventAccess"
+  "CGRequestPostEventAccess"
+  "AXIsProcessTrustedWithOptions"
+  "SCShareableContent"
   "screenswoop-reopen"
   "/bin/sh"
 )
 
-for bin in "${BINARIES[@]}"; do
-  rel="${bin#"$APP_PATH"/}"
-  NM_OUT="$(nm -u "$bin" 2>/dev/null; nm "$bin" 2>/dev/null || true)"
-  STR_OUT="$(strings -a "$bin" 2>/dev/null || true)"
+EXECUTABLE_NAME="$(plutil -extract CFBundleExecutable raw -o - "$INFO_PLIST")"
+MAIN_BINARY="$APP_PATH/Contents/MacOS/$EXECUTABLE_NAME"
+FOUND_MAIN=false
+while IFS= read -r -d '' bin; do
+  DESCRIPTION="$(file -b "$bin")"
+  if [[ "$DESCRIPTION" != *Mach-O* ]]; then
+    continue
+  fi
 
+  rel="${bin#"$APP_PATH"/}"
+  echo "    Inspecting: $rel"
+  if [[ "$bin" == "$MAIN_BINARY" ]]; then
+    FOUND_MAIN=true
+  elif grep -Eq 'Mach-O.*executable' <<< "$DESCRIPTION"; then
+    fail "Unexpected executable in Store bundle: $rel"
+  fi
+
+  OTOOL_OUT="$(otool -L "$bin")"
+  if grep -iE "PrivateFrameworks|SkyLight|login\.framework" <<< "$OTOOL_OUT" >&2; then
+    fail "Private framework linked in $rel"
+  fi
+
+  NM_OUT="$(nm "$bin")"
+  STR_OUT="$(strings -a "$bin")"
   for pat in "${FORBIDDEN_PATTERNS[@]}"; do
     if grep -Fq "$pat" <<< "$NM_OUT" || grep -Fq "$pat" <<< "$STR_OUT"; then
-      fail "Forbidden symbol/string '$pat' found in $rel"
+      fail "Forbidden symbol or string '$pat' found in $rel"
     fi
   done
 
-  if grep -Eq '(_dlopen)$' <<< "$NM_OUT"; then
-    fail "Dynamic loader symbol (_dlopen) referenced in $rel"
-  else
-    pass "No _dlopen symbol in $rel"
+  if grep -Eq '[[:space:]]_(dlopen|NSClassFromString|NSSelectorFromString)$' <<< "$NM_OUT"; then
+    fail "Dynamic lookup symbol referenced in $rel"
   fi
-done
+done < <(find "$APP_PATH" -type f -print0)
+if [[ "$FOUND_MAIN" == false ]]; then
+  fail "Store bundle is missing its declared Mach-O executable: $MAIN_BINARY"
+fi
 
+# Swift runtime shims can import _dlsym. Check the Store source for calls instead.
 STORE_SOURCE_DIRS=(
   "$ROOT/Packages/SwiftDeskKit/Sources/SwiftDeskCore"
   "$ROOT/Packages/SwiftDeskKit/Sources/SwiftDeskClient"
-  "$ROOT/Packages/SwiftDeskKit/Sources/SwiftDeskHostCore"
-  "$ROOT/Packages/SwiftDeskKit/Sources/SwiftDeskHostBasic"
-  "$ROOT/Packages/SwiftDeskKit/Sources/SwiftDeskHostIntegration"
   "$ROOT/app/Sources/ScreenSwoopCommon"
   "$ROOT/app/Sources/SwiftDesk"
   "$ROOT/app/Sources/ScreenSwoopStore"
 )
-if grep -rnE '\b(dlopen|dlsym|NSClassFromString|NSSelectorFromString)\b' "${STORE_SOURCE_DIRS[@]}" >/dev/null 2>&1; then
-  fail "Store source modules contain dlopen/dlsym/NSClassFromString/NSSelectorFromString!"
-  grep -rnE '\b(dlopen|dlsym|NSClassFromString|NSSelectorFromString)\b' "${STORE_SOURCE_DIRS[@]}" >&2 || true
-else
-  pass "Zero dlopen/dlsym/NSClassFromString/NSSelectorFromString in Store source modules"
+if grep -rnE --include='*.swift' '(^|[^[:alnum:]_])dlsym[[:space:]]*\(' "${STORE_SOURCE_DIRS[@]}"; then
+  fail "Store source contains a dlsym call"
 fi
-pass "All forbidden private API / Full Host symbols & strings absent from Store binary"
 
-# 6. Check for unexpected bundled helper executables or plugins
-echo "[6/6] Checking for unexpected nested apps, helpers, or plugins"
-EXTRA_BUNDLES="$(find "$APP_PATH/Contents" -mindepth 2 \( -name "*.app" -o -name "*.xpc" -o -name "*.bundle" -o -name "*.plugin" \) 2>/dev/null || true)"
+echo "[5/5] Checking for nested apps, services or plugins"
+EXTRA_BUNDLES="$(find "$APP_PATH/Contents" -mindepth 1 \( -name "*.app" -o -name "*.xpc" -o -name "*.plugin" \))"
 if [[ -n "$EXTRA_BUNDLES" ]]; then
   fail "Unexpected nested executable bundles found: $EXTRA_BUNDLES"
 else
-  pass "Self-contained single Store .app bundle (no nested helpers/plugins)"
+  pass "Store bundle contains no nested apps, services or plugins"
 fi
 
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then
   echo "==> AUDIT FAILED with $FAILURES failure(s)." >&2
   exit 1
-else
-  echo "==> AUDIT PASSED (0 failures). Note: Automated checks complement, not replace, Apple App Review."
 fi
+echo "==> AUDIT PASSED (0 failures)."

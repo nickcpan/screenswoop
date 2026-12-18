@@ -1,6 +1,5 @@
 import AppKit
 import ScreenSwoopCommon
-import SwiftDeskHostIntegration
 import SwiftUI
 
 @MainActor
@@ -225,7 +224,10 @@ public final class ScreenSwoopAppState: ObservableObject {
         }
         self.core = CoreClient.shared
         self.windowChrome = WindowChromeState()
-        self.hosts = isScreenshot ? SavedHosts(preview: []) : SavedHosts()
+        self.hosts = isScreenshot ? SavedHosts(preview: []) : SavedHosts(
+            defaults: AppDistribution.current.sharedDefaults ?? .standard,
+            directory: AppDistribution.current.sharedIdentityDirectoryURL
+        )
         self.access = HostAccess(core: .shared, defaults: isScreenshot ? nil : .standard)
     }
 }
@@ -281,6 +283,7 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     private var terminating = false
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if CoreClient.shared.isPreview { return .terminateNow }
         if !terminating {
             terminating = true
             Task { @MainActor in
@@ -308,25 +311,15 @@ private struct MenuBarContent: View {
                 homePage = .connect
                 showMainWindow()
             }
-            Button(l10n("Share This Mac…")) {
-                homePage = .host
-                showMainWindow()
+            if core.profile.product.hasEmbeddedHost {
+                Button(l10n("Share This Mac…")) {
+                    homePage = .host
+                    showMainWindow()
+                }
             }
         }
         Divider()
-        if core.profile.product.isSandboxed, let companion = core.trustedStandaloneHost, !companion.app.isRunning {
-            Button(l10n("Start ScreenSwoop Host")) { core.startBackgroundHost(companion) }
-                .disabled(core.managingHost)
-        }
-        if core.profile.product.isSandboxed, let peer = core.activeExternalFullHost, let status = peer.status {
-            Text(l10n("ID %@", status.deviceID))
-            Text(l10n(ExternalHostSharing(status).title))
-        } else if let host = core.managedHost, !core.basicHostingActive {
-            Text(l10n("ID %@", host.status.deviceID))
-            Text(l10n(host.statusTitle))
-        } else if core.isTransferringHosting {
-            Text(l10n("Switching to ScreenSwoop Host…"))
-        } else if let status = core.status {
+        if core.profile.product.hasEmbeddedHost, let status = core.status {
             Text(l10n("ID %@", status.id))
             Text(l10n(status.hostStatusTitle))
             if let snapshot = access.snapshot {

@@ -52,8 +52,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     var previewTab: SettingsTab? = nil
     var previewNetwork: NetworkSettings? = nil
-    var inlineHostOptions = false
-    private var activeTab: SettingsTab { previewTab ?? tab }
+    private var hasEmbeddedHost: Bool { core.profile.product.hasEmbeddedHost }
+    private var availableTabs: [SettingsTab] {
+        hasEmbeddedHost ? SettingsTab.allCases : SettingsTab.allCases.filter { $0 != .security && $0 != .permissions }
+    }
+    private var activeTab: SettingsTab {
+        let selection = previewTab ?? tab
+        return availableTabs.contains(selection) ? selection : .network
+    }
     @EnvironmentObject private var core: CoreClient
     @Environment(\.l10n) private var l10n
     @AppStorage("settingsTab") private var tab = SettingsTab.network
@@ -74,17 +80,8 @@ struct SettingsView: View {
 
     private var isDirty: Bool { savedNetwork.map { $0 != network } ?? false }
 
-    private var hostStatusTitle: String {
-        if let host = core.managedHost, !core.basicHostingActive { return host.statusTitle }
-        return core.status?.hostStatusTitle ?? "Host stopped"
-    }
-
-    private var hostReady: Bool {
-        if let host = core.managedHost, !core.basicHostingActive {
-            return host.status.isSharing && host.grants.readyForScreenSharing
-        }
-        return core.status?.hostRunning == true && core.status?.hostingPaused != true
-    }
+    private var hostStatusTitle: String { core.status?.hostStatusTitle ?? "Host stopped" }
+    private var hostReady: Bool { core.status?.hostRunning == true && core.status?.hostingPaused != true }
 
     private var canEditNetwork: Bool { core.connected && savedNetwork != nil && !savingNetwork }
 
@@ -93,32 +90,13 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Group {
-            if inlineHostOptions {
-                DeskCard {
-                    VStack(alignment: .leading, spacing: 16) {
-                        DisclosureGroup(l10n("Security")) { securityPane.padding(.top, 14) }
-                        Divider()
-                        DisclosureGroup(l10n("Incoming session permissions")) {
-                            incomingPermissions.padding(.top, 14)
-                        }
-                        Divider()
-                        DisclosureGroup(l10n("Network")) {
-                            networkPane.padding(.top, 14)
-                            footer
-                        }
-                    }
-                }
-            } else {
-                HStack(spacing: 0) {
-                    sidebar
-                    Divider()
-                    detail
-                }
-                .frame(width: 860, height: 640)
-                .background(Color(nsColor: .windowBackgroundColor))
-            }
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            detail
         }
+        .frame(width: 860, height: 640)
+        .background(Color(nsColor: .windowBackgroundColor))
         .font(DeskStyle.body)
         .onChange(of: core.connected, initial: true) { _, connected in
             if connected {
@@ -147,25 +125,27 @@ struct SettingsView: View {
             .padding(.bottom, 14)
 
             List(selection: Binding(get: { activeTab }, set: { if previewTab == nil { tab = $0 } })) {
-                ForEach(SettingsTab.allCases) { item in
+                ForEach(availableTabs) { item in
                     Label(l10n(item.title), systemImage: item.icon)
                         .tag(item)
                 }
             }
             .listStyle(.sidebar)
 
-            Divider()
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(hostReady ? Color.green : Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(l10n(hostStatusTitle))
-                    .font(DeskStyle.detail)
-                    .foregroundStyle(.secondary)
-                Spacer()
+            if hasEmbeddedHost {
+                Divider()
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(hostReady ? Color.green : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text(l10n(hostStatusTitle))
+                        .font(DeskStyle.detail)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
         }
         .frame(width: 200)
         .background(.ultraThinMaterial)
@@ -201,9 +181,20 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(l10n(activeTab.title))
                 .font(.title2.weight(.semibold))
-            Text(l10n(activeTab.subtitle))
+            Text(l10n(tabSubtitle))
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var tabSubtitle: String {
+        if !hasEmbeddedHost {
+            switch activeTab {
+            case .general: return "App language, display and audio settings."
+            case .network: return "Set up your relay and local network discovery."
+            default: break
+            }
+        }
+        return activeTab.subtitle
     }
 
     // MARK: - Network
@@ -266,29 +257,34 @@ struct SettingsView: View {
                 }
             }
 
-            SettingsCard(l10n("Direct IP Access")) {
-                SettingsToggle(l10n("Allow direct connections to this Mac"), isOn: $network.directAccessEnabled)
-                Text(l10n("Connect to this Mac by IP address over your local network or VPN."))
-                    .font(DeskStyle.detail)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-                    .padding(.bottom, 10)
-                SettingsField(
-                    l10n("UDP port"),
-                    placeholder: l10n("Default (%@)", String(NetworkSettings.defaultDirectAccessPort)),
-                    text: $network.directAccessPort
-                )
-                if !network.directAccessPortIsValid {
-                    Text(l10n("Enter a UDP port between 1 and 65535."))
+            if hasEmbeddedHost {
+                SettingsCard(l10n("Direct IP Access")) {
+                    SettingsToggle(l10n("Allow direct connections to this Mac"), isOn: $network.directAccessEnabled)
+                    Text(l10n("Connect to this Mac by IP address over your local network or VPN."))
                         .font(DeskStyle.detail)
-                        .foregroundStyle(.orange)
-                        .padding(.leading, settingsLabelWidth + 8)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                        .padding(.bottom, 10)
+                    SettingsField(
+                        l10n("UDP port"),
+                        placeholder: l10n("Default (%@)", String(NetworkSettings.defaultDirectAccessPort)),
+                        text: $network.directAccessPort
+                    )
+                    if !network.directAccessPortIsValid {
+                        Text(l10n("Enter a UDP port between 1 and 65535."))
+                            .font(DeskStyle.detail)
+                            .foregroundStyle(.orange)
+                            .padding(.leading, settingsLabelWidth + 8)
+                    }
                 }
             }
 
             SettingsCard(l10n("Local network discovery")) {
-                SettingsToggle(l10n("Discover Macs and advertise this Mac"), isOn: $network.lanDiscoveryEnabled)
+                SettingsToggle(
+                    l10n(hasEmbeddedHost ? "Discover Macs and advertise this Mac" : "Discover Macs on your local network"),
+                    isOn: $network.lanDiscoveryEnabled
+                )
             }
         }
         .disabled(!canEditNetwork)
@@ -372,36 +368,38 @@ struct SettingsView: View {
                     .padding(.top, 6)
             }
 
-            SettingsCard(l10n("This Mac")) {
-                SettingsValueRow(l10n("Device ID"), value: core.status?.id ?? "—", monospaced: true, copyable: true)
-                SettingsDivider()
-                SettingsValueRow(
-                    l10n("Temporary password"),
-                    value: core.status?.temporaryPassword.isEmpty == false ? "••••••" : "—",
-                    monospaced: true,
-                    copyable: false
-                )
-                SettingsDivider()
-                SettingsValueRow(
-                    l10n("Permanent password"),
-                    value: l10n(core.status?.permanentPasswordSet == true ? "Configured" : "Not set")
-                )
-            }
-
-            SettingsCard(l10n("Host service")) {
-                SettingsValueRow(
-                    l10n("Status"),
-                    value: l10n(hostStatusTitle)
-                )
-                if core.status?.screenLocked == true {
-                    Label(l10n("The host screen is locked. Unlock it to control apps and move windows."), systemImage: "lock.fill")
-                        .font(DeskStyle.detail)
-                        .foregroundStyle(.orange)
+            if hasEmbeddedHost {
+                SettingsCard(l10n("This Mac")) {
+                    SettingsValueRow(l10n("Device ID"), value: core.status?.id ?? "—", monospaced: true, copyable: true)
+                    SettingsDivider()
+                    SettingsValueRow(
+                        l10n("Temporary password"),
+                        value: core.status?.temporaryPassword.isEmpty == false ? "••••••" : "—",
+                        monospaced: true,
+                        copyable: false
+                    )
+                    SettingsDivider()
+                    SettingsValueRow(
+                        l10n("Permanent password"),
+                        value: l10n(core.status?.permanentPasswordSet == true ? "Configured" : "Not set")
+                    )
                 }
-                SettingsDivider()
-                SettingsValueRow(l10n("Approval"), value: approvalMode)
-                SettingsDivider()
-                SettingsValueRow(l10n("Core version"), value: core.status?.version ?? "—", monospaced: true)
+
+                SettingsCard(l10n("Host service")) {
+                    SettingsValueRow(
+                        l10n("Status"),
+                        value: l10n(hostStatusTitle)
+                    )
+                    if core.status?.screenLocked == true {
+                        Label(l10n("The host screen is locked. Unlock it to control apps and move windows."), systemImage: "lock.fill")
+                            .font(DeskStyle.detail)
+                            .foregroundStyle(.orange)
+                    }
+                    SettingsDivider()
+                    SettingsValueRow(l10n("Approval"), value: approvalMode)
+                    SettingsDivider()
+                    SettingsValueRow(l10n("Core version"), value: core.status?.version ?? "—", monospaced: true)
+                }
             }
         }
     }
@@ -488,22 +486,10 @@ struct SettingsView: View {
         }
     }
 
-    private var configurableIncomingPermissions: [IncomingPermission] {
-        if core.managedHost != nil { return [.keyboard, .audio, .clipboard, .fileTransfer] }
-        if core.localHostEdition == .basic {
-            return [.audio, .clipboard]
-        }
-        return IncomingPermission.allCases
-    }
-
     private var permissionsPane: some View {
         VStack(alignment: .leading, spacing: 16) {
             incomingPermissions
-            if let host = core.managedHost {
-                ManagedHostSetup(core: core, host: host).id(host.id)
-            } else {
-                HostSetupView()
-            }
+            HostSetupView()
         }
     }
 
@@ -512,7 +498,7 @@ struct SettingsView: View {
             if core.status?.hostPreferences != nil {
                 SettingsCard(l10n("Incoming session permissions")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(configurableIncomingPermissions, id: \.self) { permission in
+                        ForEach(IncomingPermission.allCases, id: \.self) { permission in
                             HStack {
                                 Text(l10n(permission.title)).accessibilityHidden(true)
                                 Spacer(minLength: 16)
@@ -649,7 +635,7 @@ struct SettingsView: View {
 
     private func applyNetworkSettings() {
         var pending = network
-        pending.directAccessPort = network.trimmedDirectAccessPort
+        if hasEmbeddedHost { pending.directAccessPort = network.trimmedDirectAccessPort }
         savingNetwork = true
         networkError = nil
         core.saveNetworkSettings(pending, changingFrom: savedNetwork ?? pending) { result in
@@ -665,7 +651,7 @@ struct SettingsView: View {
                 }
             case .failure(let error):
                 if error as? NetworkSettingsSaveError == .conflict {
-                    // Pull the other app's newer Relay/LAN/Direct values into the form.
+                    // Refresh the form with the latest saved settings.
                     loadNetworkSettings()
                 }
                 networkError = LocalizedMessage(error: error)
@@ -689,7 +675,7 @@ struct SettingsView: View {
                 .disabled(!canEditNetwork || !isDirty)
                 Button(l10n("Apply"), action: applyNetworkSettings)
                     .buttonStyle(.borderedProminent)
-                    .disabled(!canEditNetwork || !isDirty || !network.directAccessPortIsValid)
+                    .disabled(!canEditNetwork || !isDirty || (hasEmbeddedHost && !network.directAccessPortIsValid))
             }
         }
         .padding(.horizontal, 26)

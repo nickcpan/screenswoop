@@ -4,6 +4,7 @@
 import AppKit
 import Foundation
 import ScreenSwoopCommon
+import ScreenSwoopHosting
 import SwiftDesk
 import SwiftDeskCore
 import SwiftDeskHostFull
@@ -23,7 +24,9 @@ struct ScreenSwoopDirectApp: App {
             identityRelativePath: "ScreenSwoop/device-identity.key",
             logRelativePath: "ScreenSwoop/screenswoop.log",
             keychainService: "xyz.pan1c.remote.connection",
-            makeHostRuntime: { FullHostRuntime() },
+            makeHost: { identity, settings, defaults, files in
+                HostServiceController(identity: identity, settings: settings, defaults: defaults, fileHandlersBuilder: files)
+            },
             relaunchApp: Self.relaunchBundle
         ))
         ScreenSwoopAppDelegate.onLaunchHook = {

@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import ScreenSwoopCommon
 import Combine
 
 struct SavedHost: Codable, Equatable, Identifiable {
@@ -23,15 +24,34 @@ public final class SavedHosts: ObservableObject {
     private let defaults: UserDefaults?
     private static let storageKey = "savedHosts.v1"
 
-    init(defaults: UserDefaults = .standard) {
+    private let directory: URL?
+    private var activationObserver: AnyCancellable?
+
+    init(defaults: UserDefaults = .standard, directory: URL? = nil) {
         self.defaults = defaults
-        hosts = defaults.data(forKey: Self.storageKey)
-            .flatMap { try? JSONDecoder().decode([SavedHost].self, from: $0) } ?? []
+        self.directory = directory
+        hosts = Self.read(defaults)
+        if directory != nil {
+            activationObserver = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+                .sink { [weak self] _ in self?.refresh() }
+        }
     }
 
     init(preview hosts: [SavedHost]) {
         defaults = nil
+        directory = nil
         self.hosts = hosts
+    }
+
+    private static func read(_ defaults: UserDefaults) -> [SavedHost] {
+        defaults.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode([SavedHost].self, from: $0) } ?? []
+    }
+
+    private func refresh() {
+        guard let defaults, defaults.synchronize() else { return }
+        let current = Self.read(defaults)
+        if current != hosts { hosts = current }
     }
 
     nonisolated static func normalize(_ value: String) -> String {
@@ -61,46 +81,62 @@ public final class SavedHosts: ObservableObject {
     }
 
     func save(id: String, name: String, forceRelay: Bool, favorite: Bool = false) {
-        let id = Self.normalize(id)
-        guard !id.isEmpty else { return }
-        if let index = hosts.firstIndex(where: { $0.id == id }) {
-            hosts[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            hosts[index].forceRelay = forceRelay
-            hosts[index].favorite = favorite
-        } else {
-            hosts.append(SavedHost(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   favorite: favorite, forceRelay: forceRelay))
+        update { hosts in
+            let id = Self.normalize(id)
+            guard !id.isEmpty else { return }
+            if let index = hosts.firstIndex(where: { $0.id == id }) {
+                hosts[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                hosts[index].forceRelay = forceRelay
+                hosts[index].favorite = favorite
+            } else {
+                hosts.append(SavedHost(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                       favorite: favorite, forceRelay: forceRelay))
+            }
         }
-        persist()
     }
 
     func recordConnection(id: String, hostname: String, forceRelay: Bool, at date: Date = Date()) {
-        let id = Self.normalize(id)
-        guard !id.isEmpty else { return }
-        if let index = hosts.firstIndex(where: { $0.id == id }) {
-            if !hostname.isEmpty { hosts[index].hostname = hostname }
-            hosts[index].lastConnected = date
-            hosts[index].forceRelay = forceRelay
-        } else {
-            hosts.append(SavedHost(id: id, name: "", hostname: hostname,
-                                   forceRelay: forceRelay, lastConnected: date))
+        update { hosts in
+            let id = Self.normalize(id)
+            guard !id.isEmpty else { return }
+            if let index = hosts.firstIndex(where: { $0.id == id }) {
+                if !hostname.isEmpty { hosts[index].hostname = hostname }
+                hosts[index].lastConnected = date
+                hosts[index].forceRelay = forceRelay
+            } else {
+                hosts.append(SavedHost(id: id, name: "", hostname: hostname,
+                                       forceRelay: forceRelay, lastConnected: date))
+            }
         }
-        persist()
     }
 
     func toggleFavorite(_ host: SavedHost) {
-        guard let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
-        hosts[index].favorite.toggle()
-        persist()
+        update { hosts in
+            guard let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
+            hosts[index].favorite.toggle()
+        }
     }
 
     func remove(_ host: SavedHost) {
-        hosts.removeAll { $0.id == host.id }
-        persist()
+        update { hosts in
+            hosts.removeAll { $0.id == host.id }
+        }
     }
 
-    private func persist() {
-        guard let data = try? JSONEncoder().encode(hosts) else { return }
-        defaults?.set(data, forKey: Self.storageKey)
+    // A second edition may still be open when switching installations. Merge each
+    // edit into the latest list under the same lock used by the other writer.
+    private func update(_ edit: (inout [SavedHost]) -> Void) {
+        guard let defaults else { edit(&hosts); return }
+        let lock = directory.flatMap { SharedDirectoryLock(directory: $0) }
+        defer { lock?.release() }
+        if directory != nil {
+            guard lock != nil, defaults.synchronize() else { return }
+        }
+        var next = Self.read(defaults)
+        edit(&next)
+        guard let data = try? JSONEncoder().encode(next) else { return }
+        defaults.set(data, forKey: Self.storageKey)
+        if lock != nil { defaults.synchronize() }
+        hosts = next
     }
 }

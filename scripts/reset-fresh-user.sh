@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Resets ScreenSwoop UI state (and optionally macOS privacy grants) so you can
-# test the brand-new user onboarding and guided host setup flow locally.
+# Resets ScreenSwoop Direct's local UI defaults and optionally its macOS
+# privacy grants for onboarding and host setup tests.
 #
 # Usage:
-#   scripts/reset-fresh-user.sh                    # Backup defaults, reset UI + permissions, open app
+#   scripts/reset-fresh-user.sh                    # Back up Direct defaults, reset UI + permissions, open Direct
 #   scripts/reset-fresh-user.sh --keep-permissions # Reset UI state only (keep TCC permissions)
-#   scripts/reset-fresh-user.sh --restore          # Restore previously backed-up UI defaults
+#   scripts/reset-fresh-user.sh --restore          # Restore previously backed-up Direct defaults
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,7 +34,6 @@ done
 quit_screenswoop() {
   osascript -e 'tell application id "xyz.pan1c.remote" to quit' >/dev/null 2>&1 || true
   sleep 0.5
-  pkill -x ScreenSwoop >/dev/null 2>&1 || true
 }
 
 if [[ "$MODE" == "restore" ]]; then
@@ -48,13 +47,13 @@ if [[ "$MODE" == "restore" ]]; then
   exit 0
 fi
 
-echo "==> Stopping ScreenSwoop"
+echo "==> Stopping ScreenSwoop Direct"
 quit_screenswoop
 
 echo "==> Backing up current defaults to $BACKUP_PATH"
 defaults export "$BUNDLE_ID" "$BACKUP_PATH" >/dev/null 2>&1 || true
 
-echo "==> Clearing onboarding & saved host state ($BUNDLE_ID)"
+echo "==> Clearing local onboarding and UI defaults ($BUNDLE_ID)"
 for key in \
   onboardingCompleted \
   savedHosts.v1 \
@@ -80,4 +79,4 @@ else
   echo "Done. Build first with 'make build' then open build/ScreenSwoop.app."
 fi
 
-echo "Tip: run 'scripts/reset-fresh-user.sh --restore' to restore your previous saved Macs & UI defaults."
+echo "Tip: run 'scripts/reset-fresh-user.sh --restore' to restore your previous Direct defaults."

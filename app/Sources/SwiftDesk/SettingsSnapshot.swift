@@ -8,20 +8,23 @@ enum SettingsSnapshot {
         let arguments = CommandLine.arguments
         let core = CoreClient.shared
         core.isPreview = true
-        let ready = arguments.contains("--snapshot-ready")
-        let viewOnly = arguments.contains("--snapshot-view-only")
-        let paused = arguments.contains("--snapshot-paused")
-        core.usePreviewStatus(
-            incomingEnabled: !paused,
-            permanentPasswordSet: ready,
-            directAccessEnabled: ready
-        )
+        let hasEmbeddedHost = core.profile.product.hasEmbeddedHost
         let access = HostAccess(core: core, defaults: nil)
-        access.usePreview(HostPermissionSnapshot(
-            screenRecording: ready || viewOnly, accessibility: ready, inputControl: ready
-        ))
-        if ready { access.expanded = nil }
-        else if viewOnly { access.expanded = .accessibility }
+        if hasEmbeddedHost {
+            let ready = arguments.contains("--snapshot-ready")
+            let viewOnly = arguments.contains("--snapshot-view-only")
+            let paused = arguments.contains("--snapshot-paused")
+            core.usePreviewStatus(
+                incomingEnabled: !paused,
+                permanentPasswordSet: ready,
+                directAccessEnabled: ready
+            )
+            access.usePreview(HostPermissionSnapshot(
+                screenRecording: ready || viewOnly, accessibility: ready, inputControl: ready
+            ))
+            if ready { access.expanded = nil }
+            else if viewOnly { access.expanded = .accessibility }
+        }
         let hosts = SavedHosts(preview: arguments.contains("--snapshot-empty") ? [] : [
             SavedHost(id: "160634991", name: "Studio Mac mini", hostname: "Studio", favorite: true,
                       lastConnected: Date().addingTimeInterval(-600)),
@@ -37,8 +40,9 @@ enum SettingsSnapshot {
             "15:40:14.220  → session.viewport 3008x1692",
             "15:40:15.908  video frame 3008x1692",
         ])
-        let isWelcome = arguments.contains("--screenshot-welcome")
-        let workspace = arguments.contains("--screenshot-home") || arguments.contains("--screenshot-host") || isWelcome
+        let isWelcome = hasEmbeddedHost && arguments.contains("--screenshot-welcome")
+        let workspace = arguments.contains("--screenshot-home") || arguments.contains("--screenshot-host")
+            || arguments.contains("--screenshot-welcome")
         let width: CGFloat = workspace ? (arguments.contains("--snapshot-compact") ? 800 : 1040) : 860
         let height: CGFloat = workspace ? (arguments.contains("--snapshot-compact") ? 560 : 900) : 640
         let content = Group {

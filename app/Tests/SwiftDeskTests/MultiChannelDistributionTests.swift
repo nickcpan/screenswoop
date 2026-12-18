@@ -5,77 +5,52 @@ import XCTest
 import ScreenSwoopCommon
 import SwiftDeskCore
 import SwiftDeskClient
-import SwiftDeskHostBasic
 import SwiftDeskHostCore
 @testable import SwiftDesk
 
 @MainActor
 final class MultiChannelDistributionTests: XCTestCase {
-    func testFirstLaunchNetworkChangesNeverOptIntoSharing() async throws {
-        for channel in [DistributionChannel.appStore, .standaloneHost] {
-            let name = "ScreenSwoopTests.\(UUID().uuidString)"
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-            defer { defaults.removePersistentDomain(forName: name) }
-            let controller = HostServiceController(profile: .syntheticFallback(channel: channel), defaults: defaults)
-            controller.startLifecycle()
-            await controller.waitForTransition()
-            XCTAssertTrue(controller.isHostingPaused)
-            XCTAssertFalse(controller.isRunning)
-            controller.saveNetworkSettings(NetworkSettings(directAccessEnabled: false), changingFrom: controller.networkSettings)
-            controller.saveNetworkSettings(NetworkSettings(directAccessEnabled: true), changingFrom: controller.networkSettings)
-            await controller.waitForTransition()
-            XCTAssertNil(controller.boundPort)
-            XCTAssertFalse(controller.isRunning)
-            XCTAssertTrue(controller.isHostingPaused)
-            controller.setIncomingEnabled(true)
-            controller.setIncomingEnabled(false)
-            await controller.waitForTransition()
-            XCTAssertNil(controller.boundPort)
-            await controller.stopLifecycle()
-        }
-    }
-
-    func testExplicitStoreOptInPersistsAndStopDrainsPendingRestarts() async throws {
+    func testStoreCannotStartSharingEvenWithSavedOptIn() async throws {
         let name = "ScreenSwoopTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: "native.host.incomingEnabled")
+        defaults.set("not-a-client-setting", forKey: "native.host.permanentPassword")
         let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let controller = HostServiceController(profile: profile, defaults: defaults)
-        controller.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: controller.networkSettings)
-        controller.startLifecycle()
-        controller.setIncomingEnabled(true)
-        await controller.waitForTransition()
-        XCTAssertTrue(controller.isRunning)
-        XCTAssertNotNil(controller.boundPort)
-        controller.setPermission(.audio, enabled: false)
-        await controller.stopLifecycle()
-        XCTAssertFalse(controller.isRunning)
-        XCTAssertNil(controller.boundPort)
-        let restored = HostServiceController(profile: profile, defaults: defaults)
-        XCTAssertTrue(restored.preferences.incomingEnabled)
-        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.audio.rawValue], false)
-    }
+        XCTAssertTrue(profile.product.isSandboxed)
+        XCTAssertFalse(profile.product.hasEmbeddedHost)
+        XCTAssertNil(profile.product.embeddedHostEdition)
+        XCTAssertFalse(profile.product.supportsSystemShortcutEventTap)
+        XCTAssertFalse(profile.product.supportsProcessRelaunch)
+        XCTAssertNil(profile.relaunchApp)
+        XCTAssertNil(profile.makeHost)
+        XCTAssertEqual(profile.hostHelpURL.fragment, "screenswoop-host")
 
-    func testStoreProfileUsesBasicHostAndDisablesUnsafeSandboxFeatures() {
-        let storeProfile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        XCTAssertEqual(storeProfile.product.channel, .appStore)
-        XCTAssertTrue(storeProfile.product.isSandboxed)
-        XCTAssertEqual(storeProfile.product.embeddedHostEdition, .basic)
-        XCTAssertFalse(storeProfile.product.supportsSystemShortcutEventTap)
-        XCTAssertFalse(storeProfile.product.supportsProcessRelaunch)
-        XCTAssertNil(storeProfile.relaunchApp)
-
-        let core = CoreClient(profile: storeProfile)
-        core.isPreview = true
-        let access = HostAccess(core: core, defaults: nil)
-        XCTAssertFalse(access.supportsInputPermissions)
-        XCTAssertEqual(access.supportedPermissions, [.screenRecording])
+        let core = CoreClient(profile: profile, defaults: defaults)
+        let access = HostAccess(core: core, defaults: defaults)
+        XCTAssertTrue(access.supportedPermissions.isEmpty)
+        XCTAssertFalse(access.isReadyForEmbeddedHost)
         XCTAssertFalse(access.canRelaunchAutomatically)
-
-        // Screen Recording alone makes Store's Basic Host ready (view-only).
-        access.applySnapshot(HostPermissionSnapshot(screenRecording: true, accessibility: false, inputControl: false))
-        XCTAssertTrue(access.isReadyForEmbeddedHost)
-        XCTAssertFalse(access.offersPermissionRequest(.accessibility))
+        core.connect()
+        core.setIncomingEnabled(true)
+        core.setDirectAccessEnabled(false)
+        core.setPermanentPassword("ignored")
+        let saved = expectation(description: "Client settings saved")
+        core.saveNetworkSettings(NetworkSettings(directAccessEnabled: false, directAccessPort: "9999",
+                                                  lanDiscoveryEnabled: true), changingFrom: NetworkSettings()) { result in
+            if case .failure(let error) = result { XCTFail(error.localizedDescription) }
+            saved.fulfill()
+        }
+        await fulfillment(of: [saved], timeout: 2)
+        XCTAssertTrue(core.isDiscoveringLocalHosts)
+        XCTAssertNil(defaults.object(forKey: "native.network.directAccessEnabled"))
+        XCTAssertNil(defaults.object(forKey: "native.network.directAccessPort"))
+        XCTAssertEqual(defaults.string(forKey: "native.host.permanentPassword"), "not-a-client-setting")
+        XCTAssertEqual(core.status?.hostRunning, false)
+        XCTAssertEqual(core.status?.temporaryPassword, "")
+        XCTAssertNil(core.status?.hostPreferences)
+        await core.shutdownCore()
+        XCTAssertFalse(core.isDiscoveringLocalHosts)
     }
 
     func testDirectProfileUsesFullHostAndRequiresBothPermissions() {
@@ -89,7 +64,6 @@ final class MultiChannelDistributionTests: XCTestCase {
         let core = CoreClient(profile: directProfile)
         core.isPreview = true
         let access = HostAccess(core: core, defaults: nil)
-        XCTAssertTrue(access.supportsInputPermissions)
         XCTAssertEqual(access.supportedPermissions, [.screenRecording, .accessibility])
 
         access.applySnapshot(HostPermissionSnapshot(screenRecording: true, accessibility: false, inputControl: false))
@@ -143,7 +117,7 @@ final class MultiChannelDistributionTests: XCTestCase {
         )
         let host = SwiftDeskHost(configuration: SwiftDeskHostConfiguration(
             identity: DeviceIdentity(),
-            hostName: "Store Basic Mac",
+            hostName: "View-only Mac",
             port: 0,
             runtime: basicHostRuntime
         ))

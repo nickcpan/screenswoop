@@ -1,12 +1,19 @@
 import AppKit
+#if !STORE
 import ApplicationServices
 import Carbon.HIToolbox
+#endif
 import ScreenSwoopCommon
 import SwiftUI
 
 enum SystemShortcutCaptureAccess {
     /// Active `CGEventTap` interception requires Accessibility (`.cgSessionEventTap`)
     /// or Input Monitoring / Accessibility (`.cghidEventTap`), and is disabled in sandboxed Store builds.
+    #if STORE
+    static var canAttemptEventTap: Bool { false }
+    static var canSuppressSymbolicHotKeys: Bool { false }
+    static func requestAccess() -> Bool { false }
+    #else
     static var canAttemptEventTap: Bool {
         guard AppDistribution.current.product.supportsSystemShortcutEventTap else { return false }
         return AXIsProcessTrusted() || CGPreflightListenEventAccess() || CGPreflightPostEventAccess()
@@ -25,6 +32,7 @@ enum SystemShortcutCaptureAccess {
         let listenGranted = CGPreflightListenEventAccess() || CGRequestListenEventAccess()
         return axGranted || listenGranted
     }
+    #endif
 }
 
 enum RemotePointerMapping {
@@ -174,7 +182,9 @@ final class RemoteViewNSView: NSView {
     private var keyboard = RemoteKeyboard()
     private var keyboardTap: CFMachPort?
     private var keyboardTapSource: CFRunLoopSource?
+    #if !STORE
     private var symbolicHotKeyToken: UnsafeMutableRawPointer?
+    #endif
     private var systemShortcutsCaptured = false
     private var keyboardObservers: [NSObjectProtocol] = []
     private var inTopTriggerZone = false
@@ -563,6 +573,7 @@ final class RemoteViewNSView: NSView {
     }
 
     private func updateSymbolicHotKeySuppression(active: Bool) {
+        #if !STORE
         let shouldSuppress = active && SystemShortcutCaptureAccess.canSuppressSymbolicHotKeys
         if shouldSuppress {
             if symbolicHotKeyToken == nil {
@@ -574,6 +585,7 @@ final class RemoteViewNSView: NSView {
             PopSymbolicHotKeyMode(token)
             symbolicHotKeyToken = nil
         }
+        #endif
     }
 
     private func syncSymbolicHotKeySuppression() {
@@ -590,6 +602,7 @@ final class RemoteViewNSView: NSView {
     }
 
     private func startKeyboardTap() {
+        #if !STORE
         guard acceptsKeyboardInput, window?.isKeyWindow == true, NSApp.isActive else {
             updateSymbolicHotKeySuppression(active: false)
             return
@@ -632,8 +645,10 @@ final class RemoteViewNSView: NSView {
         }
         notifySystemShortcutCapture(SystemShortcutCaptureAccess.canSuppressSymbolicHotKeys)
         syncSymbolicHotKeySuppression()
+        #endif
     }
 
+    #if !STORE
     private func captureKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout:
@@ -660,6 +675,7 @@ final class RemoteViewNSView: NSView {
         }
         return sendKey(keyEvent)
     }
+    #endif
 
     private func stopKeyboardTap() {
         updateSymbolicHotKeySuppression(active: false)
@@ -756,7 +772,9 @@ final class RemoteViewNSView: NSView {
     }
 
     deinit {
+        #if !STORE
         if let token = symbolicHotKeyToken { PopSymbolicHotKeyMode(token) }
+        #endif
         if let source = keyboardTapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let keyboardTap { CFMachPortInvalidate(keyboardTap) }
         for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }

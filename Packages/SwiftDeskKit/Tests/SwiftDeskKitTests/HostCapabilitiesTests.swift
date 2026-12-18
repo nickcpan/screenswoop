@@ -9,13 +9,25 @@ import XCTest
 @testable import SwiftDeskCore
 @testable import SwiftDeskClient
 @testable import SwiftDeskHostCore
-@testable import SwiftDeskHostBasic
 @testable import SwiftDeskHostFull
-@testable import SwiftDeskHostIntegration
 @testable import SwiftDeskKit
 
-final class HostCapabilitiesAndIntegrationTests: XCTestCase {
-    func testBasicHostRejectsAdaptiveResizeAndInputOnServer() async throws {
+final class HostCapabilitiesTests: XCTestCase {
+    func testOnlyDirectIncludesAnEmbeddedHost() {
+        XCTAssertEqual(DistributionChannel.allCases, [.direct, .appStore, .iosAppStore])
+        XCTAssertTrue(ProductCapabilities.direct.hasClient)
+        XCTAssertTrue(ProductCapabilities.direct.hasEmbeddedHost)
+        XCTAssertEqual(ProductCapabilities.direct.embeddedHostEdition, .full)
+
+        for store in [ProductCapabilities.appStore, .iosAppStore] {
+            XCTAssertTrue(store.hasClient)
+            XCTAssertTrue(store.isSandboxed)
+            XCTAssertFalse(store.hasEmbeddedHost)
+            XCTAssertNil(store.embeddedHostEdition)
+        }
+    }
+
+    func testViewOnlyHostRejectsAdaptiveResizeAndInputOnServer() async throws {
         final class Box<T>: @unchecked Sendable {
             private let lock = NSLock()
             private var value: T
@@ -49,7 +61,7 @@ final class HostCapabilitiesAndIntegrationTests: XCTestCase {
 
         let host = SwiftDeskHost(configuration: SwiftDeskHostConfiguration(
             identity: DeviceIdentity(),
-            hostName: "Store Basic Host",
+            hostName: "View-Only Host",
             port: 0,
             runtime: runtime,
             policy: HostPolicy(
@@ -249,70 +261,6 @@ final class HostCapabilitiesAndIntegrationTests: XCTestCase {
     }
 
     #if os(macOS)
-    func testBasicHostRuntimeNeverAdvertisesPrivateFeatures() {
-        let runtime = BasicHostRuntime()
-        let caps = runtime.currentCapabilities()
-        XCTAssertEqual(caps.edition, .basic)
-        XCTAssertTrue(caps.screenCapture)
-        XCTAssertFalse(caps.adaptiveDisplay)
-        XCTAssertFalse(caps.hiDPI)
-        XCTAssertFalse(caps.remoteInput)
-        XCTAssertFalse(caps.lockScreenOnDisconnect)
-        XCTAssertFalse(caps.physicalDisplayManagement)
-        XCTAssertFalse(runtime.permissionState().supportsInputPermissions)
-    }
-
-    func testLocalHostStatusServerAndClientRoundTripAndValidation() async throws {
-        let expected = LocalHostStatusSnapshot(
-            bundleIdentifier: "xyz.pan1c.remote.host",
-            channel: .standaloneHost,
-            edition: .full,
-            pid: ProcessInfo.processInfo.processIdentifier,
-            isSharing: true,
-            listeningPort: 24800,
-            activeSessionCount: 2,
-            bonjourAdvertising: true,
-            relayConfigured: false,
-            deviceID: "1111-2222-3333-4444",
-            capabilities: .fullDefault,
-            permissionState: HostPermissionState(screenRecording: false, accessibility: true, postEvents: false),
-            allowsInput: true
-        )
-        let path = "/tmp/sw-\(UUID().uuidString)"
-        func check(_ value: LocalHostStatusSnapshot, pid: Int32 = getpid(),
-                   bundleID: String = "xyz.pan1c.remote.host", trusted: Bool = true,
-                   timeout: Duration = .milliseconds(350)) async throws -> LocalHostStatusSnapshot? {
-            let server = try XCTUnwrap(LocalHostStatusServer(path: path, authorize: { _ in true }) { value })
-            defer { server.stop() }
-            return await LocalHostStatusClient.query(path: path, pid: pid, bundleID: bundleID,
-                channel: .standaloneHost, timeout: timeout, authorize: { _ in trusted })
-        }
-
-        let fetched = try await check(expected)
-        XCTAssertEqual(fetched?.bundleIdentifier, expected.bundleIdentifier)
-        XCTAssertEqual(fetched?.isSharing, true)
-        XCTAssertEqual(fetched?.listeningPort, 24800)
-        XCTAssertEqual(fetched?.activeSessionCount, 2)
-        XCTAssertEqual(fetched?.permissionState, expected.permissionState)
-        XCTAssertEqual(fetched?.allowsInput, true)
-        let wrongBundle = try await check(expected, bundleID: "other")
-        XCTAssertNil(wrongBundle)
-        let untrusted = try await check(expected, trusted: false)
-        XCTAssertNil(untrusted)
-        let expired = try await check(expected, timeout: .zero)
-        XCTAssertNil(expired)
-        for (version, pid, timestamp) in [(99, getpid(), Date()), (1, getpid() + 1, Date()),
-                                           (1, getpid(), Date.distantPast)] {
-            let invalid = LocalHostStatusSnapshot(
-                protocolVersion: version, bundleIdentifier: expected.bundleIdentifier,
-                channel: .standaloneHost, edition: .full, pid: pid, isSharing: true,
-                listeningPort: 24800, activeSessionCount: 0, bonjourAdvertising: false,
-                relayConfigured: false, deviceID: expected.deviceID, capabilities: .fullDefault, timestamp: timestamp)
-            let rejected = try await check(invalid, pid: pid)
-            XCTAssertNil(rejected)
-        }
-    }
-
     func testRollbackRestoresDesktopBeforeRebindingAndFallsBackOnUnplug() async {
         var order: [String] = []
         let resumed = await ScreenCaptureEngine.recoverCapture(
@@ -336,166 +284,6 @@ final class HostCapabilitiesAndIntegrationTests: XCTestCase {
         XCTAssertNoThrow(try FullHostLease(directory: directory))
     }
 
-    func testStoreHandoffRequiresVerifiedRequestAndRestoresOnFailure() {
-        func peer(_ channel: DistributionChannel, sharing: Bool, requested: Bool = false,
-                  sessions: Int = 0, trusted: Bool = true, available: Bool = true) -> PeerHostOverview {
-            let id = ScreenSwoopBundleIdentifiers.default.bundleID(for: channel)!
-            let app = DiscoveredScreenSwoopApp(
-                channel: channel, bundleIdentifier: id, bundleURL: URL(fileURLWithPath: "/Test.app"),
-                isRunning: true, runningPID: 42,
-                trust: trusted ? .verified(teamID: "TEAM") : .untrusted(reason: "Invalid")
-            )
-            return PeerHostOverview(app: app, status: available ? LocalHostStatusSnapshot(
-                bundleIdentifier: id, channel: channel, edition: channel == .appStore ? .basic : .full,
-                pid: 42, isSharing: sharing, listeningPort: sharing ? 24800 : nil,
-                activeSessionCount: sessions, bonjourAdvertising: false, relayConfigured: false,
-                deviceID: "Test", capabilities: channel == .appStore ? .basicDefault : .fullDefault,
-                awaitingStoreRelease: requested
-            ) : nil)
-        }
-        func store(_ host: PeerHostOverview, yielded: Bool = false) -> HostHandoff {
-            HostOwnershipCoordinator.handoff(channel: .appStore, peers: [host],
-                                             readyForControl: false, basicSuspended: yielded)
-        }
-        let paused = peer(.standaloneHost, sharing: false)
-        let request = peer(.standaloneHost, sharing: false, requested: true)
-        XCTAssertEqual(store(paused), .none)
-        XCTAssertEqual(store(peer(.standaloneHost, sharing: false, requested: true, trusted: false)), .none)
-        XCTAssertEqual(store(peer(.direct, sharing: true)), .none)
-        XCTAssertEqual(store(request), .releaseBasic)
-        XCTAssertEqual(store(request, yielded: true), .waitForRelease)
-        XCTAssertEqual(store(peer(.standaloneHost, sharing: false, available: false), yielded: true), .waitForRelease)
-        XCTAssertEqual(store(paused, yielded: true), .resumeBasic)
-        XCTAssertEqual(store(peer(.standaloneHost, sharing: true), yielded: true), .fullActive)
-        let viewer = peer(.appStore, sharing: true, sessions: 1)
-        let full = HostOwnershipCoordinator.handoff
-        XCTAssertEqual(full(.standaloneHost, [viewer], false, false), .waitForAccess)
-        XCTAssertEqual(full(.standaloneHost, [viewer], true, false), .waitForViewer)
-        XCTAssertEqual(full(.standaloneHost, [peer(.appStore, sharing: true)], true, false), .waitForRelease)
-        XCTAssertEqual(full(.standaloneHost, [peer(.appStore, sharing: false)], true, false), .none)
-    }
-
-    func testHostOwnershipCoordinatorPreventsPortAndFullHostConflicts() {
-        let hostApp = DiscoveredScreenSwoopApp(
-            channel: .standaloneHost,
-            bundleIdentifier: "xyz.pan1c.remote.host",
-            bundleURL: URL(fileURLWithPath: "/Applications/ScreenSwoop Host.app"),
-            isRunning: true,
-            runningPID: 4242,
-            trust: .verified(teamID: "TEAM123456")
-        )
-        let activeHostStatus = LocalHostStatusSnapshot(
-            bundleIdentifier: "xyz.pan1c.remote.host",
-            channel: .standaloneHost,
-            edition: .full,
-            pid: 4242,
-            isSharing: true,
-            listeningPort: 24800,
-            activeSessionCount: 1,
-            bonjourAdvertising: true,
-            relayConfigured: false,
-            deviceID: "AAAA-BBBB-CCCC-DDDD",
-            capabilities: .fullDefault
-        )
-        let activePeer = PeerHostOverview(app: hostApp, status: activeHostStatus)
-
-        // 1. Direct trying to bind same UDP 24800 while Standalone Host is active -> port conflict
-        let directSamePort = HostOwnershipCoordinator.evaluateOwnership(
-            for: .direct,
-            desiredPort: 24800,
-            peers: [activePeer]
-        )
-        XCTAssertEqual(directSamePort, .conflict(peer: activePeer, reason: .portInUse(24800)))
-
-        // 2. Direct using a different port still manages the same desktop
-        let directDiffPort = HostOwnershipCoordinator.evaluateOwnership(
-            for: .direct,
-            desiredPort: 24850,
-            peers: [activePeer]
-        )
-        XCTAssertEqual(directDiffPort, .conflict(peer: activePeer, reason: .fullHostAlreadyActive))
-
-        // 3. Store trying to host while Standalone Host is actively sharing (even on another port) -> defers to full host
-        let storeConflict = HostOwnershipCoordinator.evaluateOwnership(
-            for: .appStore,
-            desiredPort: 24850,
-            peers: [activePeer]
-        )
-        XCTAssertEqual(storeConflict, .conflict(peer: activePeer, reason: .fullHostAlreadyActive))
-
-        // 3b. Direct must not start on another port while Store Basic is already sharing:
-        // both apps share one Device ID, so two active hosts would fight over the Relay registration.
-        let activeStoreApp = DiscoveredScreenSwoopApp(
-            channel: .appStore,
-            bundleIdentifier: "xyz.pan1c.remote.store",
-            bundleURL: URL(fileURLWithPath: "/Applications/ScreenSwoop.app"),
-            isRunning: true,
-            runningPID: 4343,
-            trust: .verified(teamID: "TEAM123456")
-        )
-        let activeStoreStatus = LocalHostStatusSnapshot(
-            bundleIdentifier: "xyz.pan1c.remote.store",
-            channel: .appStore,
-            edition: .basic,
-            pid: 4343,
-            isSharing: true,
-            listeningPort: 24800,
-            activeSessionCount: 0,
-            bonjourAdvertising: false,
-            relayConfigured: false,
-            deviceID: "AAAA-BBBB-CCCC-DDDD",
-            capabilities: .basicDefault
-        )
-        let activeStorePeer = PeerHostOverview(app: activeStoreApp, status: activeStoreStatus)
-        let directVsStoreDifferentPort = HostOwnershipCoordinator.evaluateOwnership(
-            for: .direct,
-            desiredPort: 24850,
-            peers: [activeStorePeer]
-        )
-        XCTAssertEqual(directVsStoreDifferentPort, .conflict(peer: activeStorePeer, reason: .fullHostAlreadyActive))
-        let directVsStoreSamePort = HostOwnershipCoordinator.evaluateOwnership(
-            for: .direct,
-            desiredPort: 24800,
-            peers: [activeStorePeer]
-        )
-        XCTAssertEqual(directVsStoreSamePort, .conflict(peer: activeStorePeer, reason: .portInUse(24800)))
-        let directVsIdleStore = HostOwnershipCoordinator.evaluateOwnership(
-            for: .direct,
-            desiredPort: 24850,
-            peers: [PeerHostOverview(app: activeStoreApp,
-                                     status: LocalHostStatusSnapshot(
-                                        bundleIdentifier: "xyz.pan1c.remote.store",
-                                        channel: .appStore,
-                                        edition: .basic,
-                                        pid: 4343,
-                                        isSharing: false,
-                                        listeningPort: nil,
-                                        activeSessionCount: 0,
-                                        bonjourAdvertising: false,
-                                        relayConfigured: false,
-                                        deviceID: "AAAA-BBBB-CCCC-DDDD",
-                                        capabilities: .basicDefault
-                                     ))]
-        )
-        XCTAssertEqual(directVsIdleStore, .allowLocalHosting)
-
-        // 4. Untrusted peer must be ignored
-        let untrustedApp = DiscoveredScreenSwoopApp(
-            channel: .standaloneHost,
-            bundleIdentifier: "xyz.pan1c.remote.host",
-            bundleURL: URL(fileURLWithPath: "/tmp/Fake.app"),
-            isRunning: true,
-            runningPID: 9999,
-            trust: .untrusted(reason: "Team ID mismatch")
-        )
-        let untrustedPeer = PeerHostOverview(app: untrustedApp, status: activeHostStatus)
-        let ignoreUntrusted = HostOwnershipCoordinator.evaluateOwnership(
-            for: .appStore,
-            desiredPort: 24800,
-            peers: [untrustedPeer]
-        )
-        XCTAssertEqual(ignoreUntrusted, .allowLocalHosting)
-    }
     #endif
 }
 

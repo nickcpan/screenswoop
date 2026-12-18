@@ -10,8 +10,6 @@ import Network
 @_exported import ScreenSwoopCommon
 import SwiftDeskClient
 import SwiftDeskCore
-import SwiftDeskHostCore
-import SwiftDeskHostIntegration
 
 enum CoreError: LocalizedError, LocalizedMessageConvertible {
     case notConnected
@@ -180,8 +178,8 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var connectionState: String = "idle"
     @Published private(set) var sessionQuality = SessionQuality()
     @Published private(set) var lastError: LocalizedMessage?
-    var connectingToCore: Bool { host.isTransitioning }
-    var hostServiceError: LocalizedMessage? { host.serviceError }
+    var connectingToCore: Bool { host?.isTransitioning ?? false }
+    var hostServiceError: LocalizedMessage? { host?.serviceError }
     @Published private(set) var savingHostPreference = false
     @Published private(set) var hostPreferenceError: LocalizedMessage?
     @Published private(set) var directAccessEnabled: Bool?
@@ -206,82 +204,14 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var peerHostname = ""
     @Published private(set) var logLines: [String] = []
     @Published private(set) var discoveredHosts: [DiscoveredHost] = []
-    private let host: HostServiceController
+    private let host: (any LocalHosting)?
     private var hostChanges: AnyCancellable?
-    var localHostCapabilities: HostCapabilities { host.hostCapabilities }
+    private let networkStore: NetworkSettingsStore
+    private var relayObserver: AnyCancellable?
     var isPreview = false
 
     let profile: AppDistributionProfile
-
-    var localHostEdition: HostEdition {
-        profile.product.embeddedHostEdition ?? .basic
-    }
-
-    var isTransferringHosting: Bool { host.handoff != .none }
     var isDiscoveringLocalHosts: Bool { bonjourBrowser != nil }
-    var trustedStandaloneHost: PeerHostOverview? { host.trustedStandaloneHost }
-    var activeExternalFullHost: PeerHostOverview? { host.activePeerFullHost }
-    var managedHost: ManagedHost? {
-        guard profile.product.channel == .appStore, let peer = trustedStandaloneHost,
-              activeExternalFullHost?.app.channel != .direct else { return nil }
-        return ManagedHost(peer)
-    }
-    var basicHostingActive: Bool { localHostEdition == .basic && host.isRunning }
-    var basicSessionCount: Int { host.activeSessions.count }
-    @Published private(set) var managingHost = false
-    @Published private(set) var restartingHost = false
-    @Published private(set) var managementError: LocalizedMessage?
-
-    func startBackgroundHost(_ peer: PeerHostOverview) {
-        guard profile.product.channel == .appStore, !managingHost,
-              trustedStandaloneHost?.app == peer.app, !peer.app.isRunning else { return }
-        managingHost = true
-        managementError = nil
-        Task {
-            defer { managingHost = false }
-            let launched = await withCheckedContinuation { continuation in
-                HostAppDiscovery.openTrustedApp(peer.app, inBackground: true) { continuation.resume(returning: $0) }
-            }
-            if launched {
-                for _ in 0..<16 {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard connected else { return }
-                    await refreshPeerLocalHosts()
-                    if managedHost != nil { return }
-                }
-            }
-            managementError = "The host service did not respond. Try again."
-        }
-    }
-
-    /// Bind every action to the verified process the user saw. Never replay it
-    /// against a replacement process or the Store's embedded listener.
-    @discardableResult
-    func controlHost(_ command: HostControlCommand, pid: Int32) async -> Bool {
-        guard connected, !managingHost, let target = managedHost, target.id == pid else { return false }
-        managingHost = true
-        managementError = nil
-        defer { managingHost = false }
-        let accepted = await LocalHostControlClient.send(command, to: target.app)
-        if !accepted { managementError = "The host service did not respond. Try again." }
-        if accepted && (command == .quit || command == .restart) {
-            restartingHost = command == .restart
-            defer { restartingHost = false }
-            for _ in 0..<24 {
-                try? await Task.sleep(for: .milliseconds(300))
-                guard connected else { return true }
-                await refreshPeerLocalHosts()
-                if command == .quit && trustedStandaloneHost?.app.runningPID != pid { return true }
-                if command == .restart, let next = managedHost, next.id != pid { return true }
-            }
-            managementError = "The host service did not respond. Try again."
-            return false
-        }
-        // The host publishes listener and preference changes every 500 ms.
-        if accepted { try? await Task.sleep(for: .milliseconds(550)) }
-        await refreshPeerLocalHosts()
-        return accepted
-    }
 
     var hasRemoteSession: Bool { sessionID != nil || connectionState == "connecting" }
 
@@ -306,12 +236,12 @@ public final class CoreClient: ObservableObject {
 
     // MARK: - Native SwiftDeskKit Engine State
 
-    private var identity: DeviceIdentity { host.identity }
+    private let identity: DeviceIdentity
     private var browserGeneration = UUID()
     private var bonjourBrowser: BonjourHostBrowser?
 
     private var activeClient: SwiftDeskClient?
-    private var mockLoopbackHost: SwiftDeskHost?
+    private var demoServer: (any DemoServer)?
     private let audioPlayer = MacAudioPlayer()
     private var statsTask: Task<Void, Never>?
     private var firstFrameTask: Task<Void, Never>?
@@ -333,15 +263,19 @@ public final class CoreClient: ObservableObject {
 
     init(profile: AppDistributionProfile = AppDistribution.current, defaults: UserDefaults = .standard) {
         self.profile = profile
-        host = HostServiceController(profile: profile, defaults: defaults, fileHandlersBuilder: Self.hostFiles)
-        hostChanges = host.objectWillChange.sink { [weak self] _ in
+        let directory = profile.sharedIdentityDirectoryURL ?? profile.fallbackIdentityFileURL.deletingLastPathComponent()
+        identity = profile.loadIdentity()
+        networkStore = NetworkSettingsStore(
+            defaults: profile.sharedDefaults ?? defaults,
+            directory: directory, localDefaults: defaults
+        )
+        host = profile.makeHost?(identity, networkStore.read(), defaults, Self.hostFiles)
+        hostChanges = host?.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.refreshStatus()
-                self.syncNetworkStateFromHost()
-            }
+            Task { @MainActor [weak self] in self?.refreshStatus() }
         }
+        relayObserver = networkStore.relayChanges
+            .sink { [weak self] _ in self?.syncNetworkState() }
     }
 
     private static func hostFiles(
@@ -436,17 +370,15 @@ public final class CoreClient: ObservableObject {
         guard !connected else { return }
         lastError = nil
         connected = true
-        refreshDirectAccessState()
-        syncNetworkStateFromHost()
+        syncNetworkState()
         refreshStatus()
-        host.startLifecycle()
+        host?.startLifecycle()
     }
 
-    /// Keeps the client UI and LAN discovery browser in sync when another ScreenSwoop app
-    /// changes shared network settings (LAN discovery, Direct access toggle, or port).
-    private func syncNetworkStateFromHost() {
+    private func syncNetworkState() {
         guard connected, !isPreview else { return }
-        let settings = host.networkSettings
+        let settings = networkStore.read()
+        host?.updateNetworkSettings(settings)
         if directAccessEnabled != settings.directAccessEnabled {
             directAccessEnabled = settings.directAccessEnabled
         }
@@ -470,13 +402,8 @@ public final class CoreClient: ObservableObject {
         bonjourBrowser?.stop()
         bonjourBrowser = nil
         discoveredHosts = []
-        await host.stopLifecycle()
+        await host?.stopLifecycle()
     }
-
-    func refreshPeerLocalHosts() async { await host.refreshPeerHosts() }
-    func openPeerHostApp(_ peer: PeerHostOverview) { host.openTrustedPeerHost(peer) }
-    func disconnectHostSession(_ id: UUID) { host.disconnectSession(id) }
-    func disconnectAllHostSessions() { host.disconnectAllSessions() }
 
     private func startBonjourBrowser() {
         bonjourBrowser?.stop()
@@ -494,25 +421,25 @@ public final class CoreClient: ObservableObject {
     }
 
     private func configuredRelay() -> RelayServerConfiguration? {
-        let settings = host.networkSettings
+        let settings = networkStore.read()
         return SelfHostedRelayProvider(serverInput: settings.relay, authToken: settings.relayToken).resolveRelayConfiguration()
     }
 
     func refreshStatus() {
         guard connected, !isPreview else { return }
-        let prefs = host.preferences
+        let prefs = host?.preferences
         let updated = CoreStatus(
             app: "ScreenSwoop",
             version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
             id: identity.deviceID,
             platform: "macOS",
-            hostRunning: host.isRunning && prefs.incomingEnabled,
+            hostRunning: host?.isRunning == true && prefs?.incomingEnabled == true,
             screenLocked: false,
             singleDisplay: false,
             virtualDisplayID: "",
-            temporaryPassword: host.temporaryPassword,
-            permanentPasswordSet: host.permanentPasswordSet,
-            approveMode: prefs.passwordMode.rawValue,
+            temporaryPassword: host?.temporaryPassword ?? "",
+            permanentPasswordSet: host?.permanentPasswordSet ?? false,
+            approveMode: prefs?.passwordMode.rawValue ?? "",
             hostPreferences: prefs
         )
         if updated != status { status = updated }
@@ -521,6 +448,7 @@ public final class CoreClient: ObservableObject {
     // MARK: - Host Settings & Permissions
 
     func setPermanentPassword(_ password: String, completion: ((Bool) -> Void)? = nil) {
+        guard let host else { completion?(false); return }
         host.setPermanentPassword(password)
         Task {
             await host.waitForTransition()
@@ -529,6 +457,7 @@ public final class CoreClient: ObservableObject {
     }
 
     func usePasswordApproval(completion: @escaping (Bool) -> Void) {
+        guard let host else { completion(false); return }
         host.setPasswordMode(.both)
         completion(true)
     }
@@ -537,6 +466,7 @@ public final class CoreClient: ObservableObject {
         requesting permission: HostPermission? = nil,
         completion: @escaping (Result<HostPermissionSnapshot, Error>) -> Void
     ) {
+        guard let host else { completion(.failure(CoreError.notConnected)); return }
         let state: HostPermissionState
         if let permission {
             switch permission {
@@ -560,7 +490,7 @@ public final class CoreClient: ObservableObject {
     }
 
     func setHostPreference(_ name: String, value: Any) {
-        guard connected, !isPreview else { return }
+        guard let host, connected, !isPreview else { return }
         savingHostPreference = true
         hostPreferenceError = nil
         if name == "incoming_enabled", let enabled = value as? Bool {
@@ -594,17 +524,15 @@ public final class CoreClient: ObservableObject {
     }
 
     func refreshDirectAccessState() {
-        guard connected, !isPreview else { return }
-        directAccessEnabled = host.networkSettings.directAccessEnabled
-        directAccessPort = host.networkSettings.trimmedDirectAccessPort
+        syncNetworkState()
     }
 
     func setDirectAccessEnabled(_ enabled: Bool) {
+        guard profile.product.hasEmbeddedHost else { return }
         directAccessEnabled = enabled
         guard !isPreview else { return }
-        host.setDirectAccessEnabled(enabled)
-        directAccessEnabled = host.networkSettings.directAccessEnabled
-        directAccessPort = host.networkSettings.trimmedDirectAccessPort
+        networkStore.setDirectAccessEnabled(enabled)
+        syncNetworkState()
         directAccessError = nil
     }
 
@@ -637,7 +565,7 @@ public final class CoreClient: ObservableObject {
     }
 
     func loadNetworkSettings(completion: @escaping (Result<NetworkSettings, Error>) -> Void) {
-        let settings = host.networkSettings
+        let settings = networkStore.read()
         directAccessEnabled = settings.directAccessEnabled
         directAccessPort = settings.trimmedDirectAccessPort
         directAccessError = nil
@@ -649,19 +577,15 @@ public final class CoreClient: ObservableObject {
         changingFrom baseline: NetworkSettings,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        let outcome = host.saveNetworkSettings(network, changingFrom: baseline)
-        directAccessEnabled = host.networkSettings.directAccessEnabled
-        directAccessPort = host.networkSettings.trimmedDirectAccessPort
+        var draft = network
+        if !profile.product.hasEmbeddedHost {
+            draft.directAccessEnabled = baseline.directAccessEnabled
+            draft.directAccessPort = baseline.directAccessPort
+        }
+        let outcome = networkStore.save(draft, changingFrom: baseline)
+        syncNetworkState()
         directAccessError = nil
         lastError = nil
-
-        if host.networkSettings.lanDiscoveryEnabled {
-            if bonjourBrowser == nil { startBonjourBrowser() }
-        } else {
-            bonjourBrowser?.stop()
-            bonjourBrowser = nil
-            discoveredHosts = []
-        }
 
         if let error = outcome.error {
             completion(.failure(error))
@@ -669,7 +593,7 @@ public final class CoreClient: ObservableObject {
         }
 
         Task { @MainActor in
-            await host.waitForTransition()
+            await host?.waitForTransition()
             log("network settings saved")
             completion(.success(()))
         }
@@ -739,20 +663,14 @@ public final class CoreClient: ObservableObject {
                 var effectivePassword = password
 
                 var discoveredID: String?
-                if trimmedPeer.lowercased() == "mock" {
-                    let mockIdentity = DeviceIdentity()
-                    let mockHost = SwiftDeskHost(
-                        configuration: SwiftDeskHostConfiguration(
-                            identity: mockIdentity,
-                            hostName: "Mock Mac (QUIC Loopback)",
-                            port: 0,
-                            password: "",
-                            advertiseBonjour: false,
-                            frameSource: SyntheticFrameSource(width: 1280, height: 720, scaleFactor: 2.0)
-                        )
-                    )
-                    let port = try await mockHost.start()
-                    self.mockLoopbackHost = mockHost
+                let isMockPeer = self.host != nil && trimmedPeer.lowercased() == "mock"
+                if isMockPeer, let server = self.host?.makeDemoServer() {
+                    let port = try await server.start()
+                    guard self.sessionID == newSessionID, !Task.isCancelled else {
+                        await server.stop()
+                        return
+                    }
+                    self.demoServer = server
                     targetEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
                     effectivePassword = ""
                 } else if !forceRelay, let bonjourMatch = self.discoveredHosts.first(where: {
@@ -769,7 +687,6 @@ public final class CoreClient: ObservableObject {
                     targetEndpoint = try Self.parseEndpoint(trimmedPeer)
                 }
 
-                let isMockPeer = trimmedPeer.lowercased() == "mock"
                 let canLoadSavedPassword = (useSavedPassword ?? rememberPassword) && !isMockPeer
                 let canSavePassword = rememberPassword && !isMockPeer
                 if canLoadSavedPassword, password.isEmpty {
@@ -932,13 +849,13 @@ public final class CoreClient: ObservableObject {
 
         let client = activeClient
         activeClient = nil
-        let mockHost = mockLoopbackHost
-        mockLoopbackHost = nil
+        let demo = demoServer
+        demoServer = nil
 
-        if client != nil || mockHost != nil {
+        if client != nil || demo != nil {
             Task {
                 await client?.disconnect()
-                await mockHost?.stop()
+                await demo?.stop()
             }
         }
         clearSession()

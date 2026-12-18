@@ -6,12 +6,9 @@ import Foundation
 import ScreenSwoopCommon
 import SwiftDesk
 import SwiftDeskCore
-import SwiftDeskHostBasic
 import SwiftUI
 
-/// Mac App Store distribution entry point (App Sandbox, 100% Apple Public APIs).
-/// Links ONLY `SwiftDeskClient` + `SwiftDeskHostBasic` + `SwiftDeskHostIntegration`.
-/// Compile-time isolated from `SwiftDeskHostFull`.
+/// Sandboxed remote desktop client.
 @main
 struct ScreenSwoopStoreApp: App {
     @NSApplicationDelegateAdaptor(ScreenSwoopAppDelegate.self) private var appDelegate
@@ -24,7 +21,6 @@ struct ScreenSwoopStoreApp: App {
             identityRelativePath: "ScreenSwoop/device-identity.key",
             logRelativePath: "ScreenSwoop/screenswoop.log",
             keychainService: "xyz.pan1c.remote.store.connection",
-            makeHostRuntime: { BasicHostRuntime() },
             relaunchApp: nil
         ))
         ScreenSwoopAppDelegate.onLaunchHook = nil

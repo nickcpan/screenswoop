@@ -30,7 +30,6 @@ public struct HostSessionSummary: Codable, Sendable, Equatable, Identifiable {
 /// Platform/edition runtime abstraction that decouples `SwiftDeskHost` from concrete capture,
 /// input injection, virtual display, cursor, and lock-screen implementations.
 ///
-/// - `BasicHostRuntime` (in `SwiftDeskHostBasic`) implements this using only public, App Sandbox-safe APIs.
 /// - `FullHostRuntime` (in `SwiftDeskHostFull`) implements this with virtual displays, window relocation,
 ///   input injection, cursor sync, and lock-screen support.
 /// - `FrameSourceHostRuntime` adapts `SyntheticFrameSource` or test doubles for headless testing.

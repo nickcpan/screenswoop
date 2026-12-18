@@ -6,6 +6,8 @@ import Darwin
 @testable import ScreenSwoopCommon
 import SwiftDeskCore
 import SwiftDeskClient
+import ScreenSwoopHosting
+import SwiftDeskHostCore
 @testable import SwiftDesk
 
 @MainActor
@@ -42,15 +44,6 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         let name = "ScreenSwoopTests.\(label).\(UUID().uuidString)"
         defaultSuites.append(name)
         return try XCTUnwrap(UserDefaults(suiteName: name))
-    }
-
-    private func waitUntil(timeout: TimeInterval = 4, _ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
     }
 
     // MARK: - Shared Device Identity
@@ -147,295 +140,131 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         XCTAssertTrue(profile.fallbackIdentityFileURL.path.hasSuffix("ScreenSwoop/device-identity.key"))
     }
 
-    // MARK: - Shared Host Settings
-
-    func testSharedHostCredentialsSyncAcrossStoreAndHostWhileIncomingStaysPerApp() async throws {
-        let storeDefaults = try makeDefaults("store")
-        let hostDefaults = try makeDefaults("host")
-        let sharedDefaults = try makeDefaults("shared")
-        let storeProfile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let hostProfile = AppDistributionProfile.syntheticFallback(channel: .standaloneHost)
-
-        let store = HostServiceController(profile: storeProfile, defaults: storeDefaults, sharedDefaults: sharedDefaults)
-        store.setPermanentPassword("abcdef")
-        store.setPasswordMode(.permanent)
-        store.setPermission(.clipboard, enabled: false)
-        store.saveNetworkSettings(NetworkSettings(
-            relay: "relay.example.com",
-            relayToken: "secret-token",
-            directAccessEnabled: true,
-            directAccessPort: "24801",
-            lanDiscoveryEnabled: true
-        ), changingFrom: NetworkSettings())
-        await store.waitForTransition()
-
-        let host = HostServiceController(profile: hostProfile, defaults: hostDefaults, sharedDefaults: sharedDefaults)
-        XCTAssertTrue(host.permanentPasswordSet)
-        XCTAssertEqual(host.preferences.passwordMode, .permanent)
-        XCTAssertEqual(host.preferences.permissions[IncomingPermission.clipboard.rawValue], false)
-        XCTAssertEqual(host.networkSettings.relay, "relay.example.com")
-        XCTAssertEqual(host.networkSettings.relayToken, "secret-token")
-        XCTAssertEqual(host.networkSettings.directAccessPort, "24801")
-        XCTAssertTrue(host.networkSettings.lanDiscoveryEnabled)
-        XCTAssertTrue(host.isHostingPaused)
-
-        // Changes made in Host are visible to a newly launched Store controller, and vice versa.
-        host.setPermission(.clipboard, enabled: true)
-        host.setPermanentPassword("ghijkl")
-        await host.waitForTransition()
-        let relaunchedStore = HostServiceController(profile: storeProfile, defaults: storeDefaults, sharedDefaults: sharedDefaults)
-        XCTAssertTrue(relaunchedStore.permanentPasswordSet)
-        XCTAssertEqual(relaunchedStore.preferences.permissions[IncomingPermission.clipboard.rawValue], true)
-
-        // Incoming opt-in stays local to each app so Store ↔ Host handoff never flips another app's toggle.
-        store.setIncomingEnabled(true)
-        await store.waitForTransition()
-        let hostAfterStoreOptIn = HostServiceController(profile: hostProfile, defaults: hostDefaults, sharedDefaults: sharedDefaults)
-        XCTAssertTrue(hostAfterStoreOptIn.isHostingPaused)
-        XCTAssertEqual(storeDefaults.object(forKey: "native.host.incomingEnabled") as? Bool, true)
-        XCTAssertNil(hostDefaults.object(forKey: "native.host.incomingEnabled"))
-        let restoredStore = HostServiceController(profile: storeProfile, defaults: storeDefaults, sharedDefaults: sharedDefaults)
-        XCTAssertTrue(restoredStore.preferences.incomingEnabled)
+    func testSharedClientEditsPreserveUnrelatedChangesAndRejectStaleCredentials() throws {
+        let defaults = try makeDefaults("network")
+        let directory = try makeTempDirectory()
+        let store = NetworkSettingsStore(defaults: defaults, directory: directory)
+        let direct = NetworkSettingsStore(defaults: defaults, directory: directory)
+        let original = store.read()
+        var edited = original
+        edited.relay = "relay.example.com"
+        edited.relayToken = "token"
+        edited.directAccessEnabled = false
+        XCTAssertEqual(direct.save(edited, changingFrom: original), .applied)
+        var stale = original
+        stale.lanDiscoveryEnabled = true
+        XCTAssertEqual(store.save(stale, changingFrom: original), .applied)
+        edited.lanDiscoveryEnabled = true
+        XCTAssertEqual(store.read(), edited)
+        stale.relayToken = "old-token"
+        XCTAssertEqual(store.save(stale, changingFrom: original), .conflict)
+        XCTAssertEqual(direct.read(), edited)
+        direct.setDirectAccessEnabled(true)
+        edited.directAccessEnabled = true
+        XCTAssertEqual(store.read(), edited)
     }
 
-    // MARK: - Cross-Process Shared State Application
+    func testClientDiscoveryCannotEnableDirectBroadcastAndRelayUpdatesAreObserved() async throws {
+        let shared = try makeDefaults("common")
+        let directory = try makeTempDirectory()
+        let store = NetworkSettingsStore(defaults: shared, directory: directory, localDefaults: try makeDefaults("store"))
+        let direct = NetworkSettingsStore(defaults: shared, directory: directory, localDefaults: try makeDefaults("direct"))
+        let refreshed = expectation(description: "The background Direct instance observes relay changes")
+        let subscription = direct.relayChanges.sink {
+            if direct.read().relayToken == "updated" { refreshed.fulfill() }
+        }
+        defer { subscription.cancel() }
+        let draft = NetworkSettings(relay: "relay.example.com", relayToken: "updated", lanDiscoveryEnabled: true)
+        XCTAssertEqual(store.save(draft, changingFrom: store.read()), .applied)
+        await fulfillment(of: [refreshed], timeout: 2)
+        XCTAssertTrue(store.read().lanDiscoveryEnabled)
+        XCTAssertFalse(direct.read().lanDiscoveryEnabled)
+        XCTAssertEqual(direct.read().relay, draft.relay)
+        direct.setDirectAccessEnabled(false)
+        XCTAssertTrue(store.read().directAccessEnabled)
+    }
 
-    func testRunningHostAppliesPermanentPasswordChangedByAnotherApp() async throws {
-        let hostDefaults = try makeDefaults("running-host")
-        let otherDefaults = try makeDefaults("other-app")
-        let shared = try makeDefaults("shared-password")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
+    func testSwitchingEditionsPreservesFavoritesAndRecentConnections() throws {
+        let defaults = try makeDefaults("devices")
+        let directory = try makeTempDirectory()
+        let store = SavedHosts(defaults: defaults, directory: directory)
+        let direct = SavedHosts(defaults: defaults, directory: directory)
+        store.save(id: "1", name: "Office", forceRelay: true, favorite: true)
+        direct.recordConnection(id: "2", hostname: "Home", forceRelay: false)
+        store.recordConnection(id: "1", hostname: "Mac", forceRelay: true)
+        let restored = SavedHosts(defaults: defaults, directory: directory)
+        XCTAssertEqual(restored.hosts.count, 2)
+        XCTAssertEqual(restored.host(for: "1")?.favorite, true)
+        XCTAssertEqual(restored.host(for: "2")?.hostname, "Home")
+    }
 
-        let host = HostServiceController(profile: profile, defaults: hostDefaults, sharedDefaults: shared)
-        host.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: NetworkSettings())
-        await host.waitForTransition()
+    private func directHost(_ defaults: UserDefaults, directory: URL) -> HostServiceController {
+        HostServiceController(
+            identity: DeviceIdentity(), settings: NetworkSettings(directAccessPort: "0"),
+            defaults: defaults, leaseDirectory: directory,
+            makeRuntime: {
+                FrameSourceHostRuntime(frameSource: SyntheticFrameSource(width: 640, height: 360),
+                                       edition: .full, capabilities: .fullDefault, onInputEvent: { _ in })
+            }
+        )
+    }
+
+    func testDirectCanPausePersistAndDrainPendingRestarts() async throws {
+        let defaults = try makeDefaults("sharing")
+        let directory = try makeTempDirectory()
+        let host = directHost(defaults, directory: directory)
         host.startLifecycle()
-        host.setIncomingEnabled(true)
         await host.waitForTransition()
         XCTAssertTrue(host.isRunning)
-        let initialPort = try XCTUnwrap(host.boundPort)
-        let temporaryPassword = host.temporaryPassword
-
-        let initialClient = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
-            identity: DeviceIdentity(), clientName: "Viewer", password: temporaryPassword
-        ))
-        _ = try await initialClient.connect(host: "127.0.0.1", port: initialPort)
-        await initialClient.disconnect()
-
-        // Another ScreenSwoop app on the same Mac sets a permanent password.
-        let other = HostServiceController(profile: profile, defaults: otherDefaults, sharedDefaults: shared)
-        other.setPermanentPassword("changed-secret")
-
-        // The running host automatically reloads the shared settings and restarts with the new password.
-        for _ in 0..<100 {
-            if host.permanentPasswordSet { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertTrue(host.permanentPasswordSet)
+        XCTAssertNotNil(host.boundPort)
+        let other = directHost(defaults, directory: directory)
+        other.startLifecycle()
+        await other.waitForTransition()
+        XCTAssertFalse(other.isRunning)
+        XCTAssertNotNil(other.serviceError)
+        await other.stopLifecycle()
+        host.updateNetworkSettings(NetworkSettings(directAccessEnabled: false))
         await host.waitForTransition()
-        for _ in 0..<100 {
-            if host.isRunning, host.boundPort != nil { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        XCTAssertFalse(host.isRunning)
+        host.updateNetworkSettings(NetworkSettings(directAccessPort: "0"))
+        await host.waitForTransition()
         XCTAssertTrue(host.isRunning)
-        let newPort = try XCTUnwrap(host.boundPort)
-
-        // The superseded temporary password is rejected, the new permanent password works.
-        let staleClient = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
-            identity: DeviceIdentity(), clientName: "Stale", password: temporaryPassword
-        ))
-        do {
-            _ = try await staleClient.connect(host: "127.0.0.1", port: newPort)
-            XCTFail("Running host must reject the superseded password")
-            await staleClient.disconnect()
-        } catch {
-            // Expected authentication rejection.
-        }
-
-        let newClient = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
-            identity: DeviceIdentity(), clientName: "Viewer", password: "changed-secret"
-        ))
-        _ = try await newClient.connect(host: "127.0.0.1", port: newPort)
-        await newClient.disconnect()
-
+        host.setPermission(.audio, enabled: false)
+        host.setIncomingEnabled(false)
         await host.stopLifecycle()
+        XCTAssertFalse(host.isRunning)
+        XCTAssertNil(host.boundPort)
+        let restored = directHost(defaults, directory: directory)
+        XCTAssertFalse(restored.preferences.incomingEnabled)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.audio.rawValue], false)
     }
 
-    func testNetworkSettingsFormWritesOnlyFieldsChangedFromBaseline() async throws {
-        let defaultsA = try makeDefaults("form-a")
-        let defaultsB = try makeDefaults("form-b")
-        let shared = try makeDefaults("shared-form")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let appA = HostServiceController(profile: profile, defaults: defaultsA, sharedDefaults: shared)
-        let appB = HostServiceController(profile: profile, defaults: defaultsB, sharedDefaults: shared)
-
-        let baselineA = appA.networkSettings
-        // App B saves Relay, token, and Direct access.
-        let baselineB = appB.networkSettings
-        var draftB = baselineB
-        draftB.relay = "relay.example.com"
-        draftB.relayToken = "token-b"
-        draftB.directAccessEnabled = false
-        appB.saveNetworkSettings(draftB, changingFrom: baselineB)
-        await appB.waitForTransition()
-
-        // App A still holds its older baseline and only turns on LAN discovery.
-        var draftA = baselineA
-        draftA.lanDiscoveryEnabled = true
-        appA.saveNetworkSettings(draftA, changingFrom: baselineA)
-        await appA.waitForTransition()
-
-        let after = appA.networkSettings
-        XCTAssertTrue(after.lanDiscoveryEnabled)
-        XCTAssertEqual(after.relay, "relay.example.com")
-        XCTAssertEqual(after.relayToken, "token-b")
-        XCTAssertFalse(after.directAccessEnabled)
-        XCTAssertEqual(shared.dictionary(forKey: "native.network.relayCredentials") as? [String: String],
-                       ["server": "relay.example.com", "token": "token-b"])
-        XCTAssertEqual(shared.object(forKey: "native.network.directAccessEnabled") as? Bool, false)
-        XCTAssertEqual(shared.object(forKey: "native.network.lanDiscovery") as? Bool, true)
-    }
-
-    func testDirectAccessToggleWritesOnlyItsOwnField() async throws {
-        let defaultsA = try makeDefaults("toggle-a")
-        let defaultsB = try makeDefaults("toggle-b")
-        let shared = try makeDefaults("shared-toggle")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let appA = HostServiceController(profile: profile, defaults: defaultsA, sharedDefaults: shared)
-        let appB = HostServiceController(profile: profile, defaults: defaultsB, sharedDefaults: shared)
-
-        let baselineB = appB.networkSettings
-        var draftB = baselineB
-        draftB.relay = "relay.example.com"
-        draftB.relayToken = "token-b"
-        appB.saveNetworkSettings(draftB, changingFrom: baselineB)
-        await appB.waitForTransition()
-
-        // App A changes only the Direct toggle without a form round-trip.
-        appA.setDirectAccessEnabled(false)
-        await appA.waitForTransition()
-
-        XCTAssertFalse(appA.networkSettings.directAccessEnabled)
-        XCTAssertEqual(appA.networkSettings.relay, "relay.example.com")
-        XCTAssertEqual(appA.networkSettings.relayToken, "token-b")
-        XCTAssertEqual(shared.dictionary(forKey: "native.network.relayCredentials") as? [String: String],
-                       ["server": "relay.example.com", "token": "token-b"])
-    }
-
-    // MARK: - Regressions
-
-    func testRunningHostAppliesRotatedPermanentPassword() async throws {
-        let hostDefaults = try makeDefaults("rotate-host")
-        let otherDefaults = try makeDefaults("rotate-other")
-        let shared = try makeDefaults("shared-rotate-password")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let host = HostServiceController(profile: profile, defaults: hostDefaults, sharedDefaults: shared)
-        host.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: NetworkSettings())
-        await host.waitForTransition()
+    func testDirectRotatesPermanentPasswordAndRejectsOldCredentials() async throws {
+        let host = directHost(try makeDefaults("password"), directory: try makeTempDirectory())
+        host.setPermanentPassword("first-secret")
         host.startLifecycle()
-        host.setIncomingEnabled(true)
         await host.waitForTransition()
-        XCTAssertTrue(host.isRunning)
-
-        let other = HostServiceController(profile: profile, defaults: otherDefaults, sharedDefaults: shared)
-        other.setPermanentPassword("first-secret")
-        let firstReady = await waitUntil { host.permanentPasswordSet && host.isRunning && host.boundPort != nil }
-        XCTAssertTrue(firstReady)
-        await host.waitForTransition()
-        let firstPort = try XCTUnwrap(host.boundPort)
-
-        let firstClient = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
-            identity: DeviceIdentity(), clientName: "Viewer", password: "first-secret"
-        ))
-        _ = try await firstClient.connect(host: "127.0.0.1", port: firstPort)
-        await firstClient.disconnect()
-        let firstSessionEnded = await waitUntil { host.activeSessions.isEmpty }
-        XCTAssertTrue(firstSessionEnded)
-
-        // Rotate an existing permanent password (both values non-empty).
-        other.setPermanentPassword("second-secret")
-
-        var accepted = false
-        for _ in 0..<120 {
-            guard host.isRunning, let port = host.boundPort else {
-                try await Task.sleep(for: .milliseconds(25))
-                continue
-            }
+        for password in ["first-secret", "second-secret"] {
+            host.setPermanentPassword(password)
+            await host.waitForTransition()
             let client = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
-                identity: DeviceIdentity(), clientName: "Viewer", password: "second-secret"
+                identity: DeviceIdentity(), clientName: "Viewer", password: password
             ))
-            do {
-                _ = try await client.connect(host: "127.0.0.1", port: port)
-                accepted = true
-                await client.disconnect()
-                break
-            } catch {
-                try await Task.sleep(for: .milliseconds(25))
-            }
+            _ = try await client.connect(host: "127.0.0.1", port: try XCTUnwrap(host.boundPort))
+            await client.disconnect()
         }
-        XCTAssertTrue(accepted, "Running host must accept the rotated permanent password")
-        await host.waitForTransition()
-
         let oldClient = SwiftDeskClient(configuration: SwiftDeskClientConfiguration(
             identity: DeviceIdentity(), clientName: "Old", password: "first-secret"
         ))
+        let port = try XCTUnwrap(host.boundPort)
         do {
-            _ = try await oldClient.connect(host: "127.0.0.1", port: try XCTUnwrap(host.boundPort))
-            XCTFail("Superseded permanent password must be rejected after rotation")
+            _ = try await oldClient.connect(host: "127.0.0.1", port: port)
+            XCTFail("Superseded password was accepted")
             await oldClient.disconnect()
         } catch {
-            // Expected authentication rejection.
+            // The host rejected the superseded password.
         }
-
         await host.stopLifecycle()
-    }
-
-    func testRelayAddressAndTokenSaveAsPairAndDetectConflict() async throws {
-        let defaultsA = try makeDefaults("relay-a")
-        let defaultsB = try makeDefaults("relay-b")
-        let shared = try makeDefaults("shared-relay-pair")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let appA = HostServiceController(profile: profile, defaults: defaultsA, sharedDefaults: shared)
-
-        let initial = appA.networkSettings
-        var seed = initial
-        seed.relay = "relay0.example.com"
-        seed.relayToken = "token0"
-        XCTAssertEqual(appA.saveNetworkSettings(seed, changingFrom: initial), .applied)
-        await appA.waitForTransition()
-
-        let appB = HostServiceController(profile: profile, defaults: defaultsB, sharedDefaults: shared)
-        let baselineA = appA.networkSettings
-        let baselineB = appB.networkSettings
-        XCTAssertEqual(baselineA.relayToken, "token0")
-
-        // B saves its own Relay server and token pair.
-        var draftB = baselineB
-        draftB.relay = "relayB.example.com"
-        draftB.relayToken = "tokenB"
-        XCTAssertEqual(appB.saveNetworkSettings(draftB, changingFrom: baselineB), .applied)
-        await appB.waitForTransition()
-        XCTAssertEqual(shared.dictionary(forKey: "native.network.relayCredentials") as? [String: String],
-                       ["server": "relayB.example.com", "token": "tokenB"])
-
-        // A edits only the server address from its stale baseline: must conflict, not mix A + tokenB.
-        var draftA = baselineA
-        draftA.relay = "relayA.example.com"
-        XCTAssertEqual(appA.saveNetworkSettings(draftA, changingFrom: baselineA), .conflict)
-        await appA.waitForTransition()
-        XCTAssertEqual(shared.dictionary(forKey: "native.network.relayCredentials") as? [String: String],
-                       ["server": "relayB.example.com", "token": "tokenB"])
-        XCTAssertEqual(appA.networkSettings.relay, "relayB.example.com")
-        XCTAssertEqual(appA.networkSettings.relayToken, "tokenB")
-
-        // After reloading the latest baseline, saving the edited server keeps a consistent pair.
-        let freshBaseline = appA.networkSettings
-        var retry = freshBaseline
-        retry.relay = "relayA.example.com"
-        XCTAssertEqual(appA.saveNetworkSettings(retry, changingFrom: freshBaseline), .applied)
-        await appA.waitForTransition()
-        XCTAssertEqual(shared.dictionary(forKey: "native.network.relayCredentials") as? [String: String],
-                       ["server": "relayA.example.com", "token": "tokenB"])
     }
 
     func testConcurrentRelayEditorsCommitExactlyOnePair() async throws {
@@ -472,116 +301,5 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         let draft = NetworkSettings(relay: "relay.example.com", relayToken: "token", directAccessEnabled: false)
         XCTAssertEqual(store.save(draft, changingFrom: NetworkSettings()), .unavailable)
         XCTAssertEqual(store.read(), NetworkSettings())
-    }
-
-    func testRelayConflictAppliesRemoteDirectAccessShutdownBeforeNotification() async throws {
-        let shared = try makeDefaults("relay-shutdown")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let host = HostServiceController(profile: profile, defaults: try makeDefaults("listener"), sharedDefaults: shared)
-        host.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: NetworkSettings())
-        host.setIncomingEnabled(true)
-        host.startLifecycle()
-        await host.waitForTransition()
-        XCTAssertTrue(host.isRunning)
-        XCTAssertNotNil(host.boundPort)
-
-        let editor = HostServiceController(profile: profile, defaults: try makeDefaults("editor"), sharedDefaults: shared)
-        let baseline = host.networkSettings
-        var remote = baseline
-        remote.relayToken = "remote"
-        remote.directAccessEnabled = false
-        var stale = baseline
-        stale.relayToken = "stale"
-        stale.lanDiscoveryEnabled = true
-
-        // Keep both saves in one MainActor turn so the conflict sees the change first.
-        XCTAssertEqual(editor.saveNetworkSettings(remote, changingFrom: baseline), .applied)
-        XCTAssertEqual(host.saveNetworkSettings(stale, changingFrom: baseline), .conflict)
-        XCTAssertEqual(host.networkSettings, remote)
-        await host.waitForTransition()
-        XCTAssertFalse(host.isRunning)
-        XCTAssertNil(host.boundPort)
-        await host.stopLifecycle()
-    }
-
-    func testSharedHostLeaseExcludesConcurrentHosts() throws {
-        let directory = try makeTempDirectory()
-        var first: SharedHostLease? = try SharedHostLease(directory: directory)
-        XCTAssertNotNil(first)
-        XCTAssertThrowsError(try SharedHostLease(directory: directory)) { error in
-            let leaseError = error as? SharedHostLease.LeaseError
-            XCTAssertEqual(leaseError?.errorDescription,
-                           "Another ScreenSwoop host is using this Mac. Stop sharing there first.")
-        }
-        first = nil
-        let second = try SharedHostLease(directory: directory)
-        XCTAssertNotNil(second)
-    }
-
-    func testSecondHostControllerIsBlockedBySharedLease() async throws {
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let defaultsA = try makeDefaults("lease-a")
-        let defaultsB = try makeDefaults("lease-b")
-        let shared = try makeDefaults("lease-shared")
-        let first = HostServiceController(profile: profile, defaults: defaultsA, sharedDefaults: shared)
-        let second = HostServiceController(profile: profile, defaults: defaultsB, sharedDefaults: shared)
-
-        first.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: NetworkSettings())
-        await first.waitForTransition()
-        second.saveNetworkSettings(NetworkSettings(directAccessPort: "0"), changingFrom: NetworkSettings())
-        await second.waitForTransition()
-
-        first.startLifecycle()
-        first.setIncomingEnabled(true)
-        await first.waitForTransition()
-        XCTAssertTrue(first.isRunning)
-
-        second.startLifecycle()
-        second.setIncomingEnabled(true)
-        await second.waitForTransition()
-        XCTAssertFalse(second.isRunning)
-        XCTAssertNotNil(second.serviceError)
-
-        await second.stopLifecycle()
-        await first.stopLifecycle()
-    }
-
-    func testCoreClientSyncsNetworkSettingsChangedByAnotherApp() async throws {
-        let localDefaults = try makeDefaults("core-local")
-        let otherDefaults = try makeDefaults("core-other")
-        let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
-        let core = CoreClient(profile: profile, defaults: localDefaults)
-        core.connect()
-
-        let saved = expectation(description: "initial network settings saved")
-        core.saveNetworkSettings(
-            NetworkSettings(directAccessPort: "25000", lanDiscoveryEnabled: true),
-            changingFrom: NetworkSettings()
-        ) { result in
-            if case .failure = result { XCTFail("initial save failed") }
-            saved.fulfill()
-        }
-        await fulfillment(of: [saved], timeout: 5)
-        XCTAssertTrue(core.isDiscoveringLocalHosts)
-        XCTAssertEqual(core.directAccessPort, "25000")
-
-        // Another app turns off LAN discovery and Direct access and changes the port.
-        let other = HostServiceController(profile: profile, defaults: otherDefaults, sharedDefaults: localDefaults)
-        let baseline = other.networkSettings
-        var draft = baseline
-        draft.directAccessEnabled = false
-        draft.directAccessPort = "25001"
-        draft.lanDiscoveryEnabled = false
-        XCTAssertEqual(other.saveNetworkSettings(draft, changingFrom: baseline), .applied)
-        await other.waitForTransition()
-
-        let synced = await waitUntil {
-            core.directAccessEnabled == false
-                && core.directAccessPort == "25001"
-                && !core.isDiscoveringLocalHosts
-        }
-        XCTAssertTrue(synced, "Client must adopt network settings saved by another app")
-
-        await core.shutdownCore()
     }
 }

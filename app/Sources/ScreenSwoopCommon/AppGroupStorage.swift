@@ -1,63 +1,25 @@
 // Copyright 2026 SwiftDesk Contributors
 // Licensed under the Apache License, Version 2.0
 
-import CoreFoundation
 import Darwin
 import Foundation
 import SwiftDeskCore
-import SwiftDeskHostIntegration
+import Security
 
-public extension Notification.Name {
-    /// Posted in-process after shared host settings change (locally or in another ScreenSwoop app).
-    static let sharedHostSettingsDidChange = Notification.Name("xyz.pan1c.remote.sharedHostSettingsDidChange")
-}
-
-/// Cross-process signal for App Group shared host settings. Darwin notifications work in the
-/// App Sandbox and reach other processes immediately; in-process observers are notified directly.
-public enum SharedHostSettingsSignal {
-    private static let darwinName = "xyz.pan1c.remote.sharedHostSettingsChanged" as CFString
-    private static let callback: CFNotificationCallback = { _, _, _, _, _ in
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .sharedHostSettingsDidChange, object: nil)
-        }
-    }
-    private static let center: CFNotificationCenter? = {
-        let center = CFNotificationCenterGetDarwinNotifyCenter()
-        CFNotificationCenterAddObserver(center, nil, callback, darwinName, nil, .deliverImmediately)
-        return center
-    }()
-
-    public static func startObserving() {
-        _ = center
-    }
-
-    public static func post() {
-        NotificationCenter.default.post(name: .sharedHostSettingsDidChange, object: nil)
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName(darwinName),
-            nil, nil, true
-        )
-    }
-}
-
-/// Team-scoped macOS App Group shared by ScreenSwoop Store, Direct, and Standalone Host.
+/// Only the client identity, device list, and network preferences cross distribution channels.
 public enum ScreenSwoopAppGroup {
+    public static func currentIdentifier() -> String? {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String]
+        else { return nil }
+        return groups.first { $0.hasSuffix(identifierSuffix) }
+    }
+
     public static let identifierSuffix = ".screenswoop"
 
-    public static func identifier(teamID: String? = HostAppDiscovery.currentProcessTeamID()) -> String? {
+    public static func identifier(teamID: String?) -> String? {
         guard let teamID, !teamID.isEmpty else { return nil }
         return teamID + identifierSuffix
-    }
-
-    public static func containerURL(teamID: String? = HostAppDiscovery.currentProcessTeamID()) -> URL? {
-        guard let identifier = identifier(teamID: teamID) else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
-    }
-
-    public static func sharedDefaults(teamID: String? = HostAppDiscovery.currentProcessTeamID()) -> UserDefaults? {
-        guard let identifier = identifier(teamID: teamID) else { return nil }
-        return UserDefaults(suiteName: identifier)
     }
 }
 
@@ -124,10 +86,10 @@ public enum SharedDeviceIdentityStore {
 }
 
 /// Cross-process exclusive lock on an existing shared directory.
-struct SharedDirectoryLock {
+public struct SharedDirectoryLock {
     private let descriptor: Int32
 
-    init?(directory: URL) {
+    public init?(directory: URL) {
         let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         while flock(fd, LOCK_EX) != 0 {
@@ -139,47 +101,8 @@ struct SharedDirectoryLock {
         descriptor = fd
     }
 
-    func release() {
+    public func release() {
         _ = flock(descriptor, LOCK_UN)
-        close(descriptor)
-    }
-}
-
-/// Exclusive cross-process lease shared by every ScreenSwoop host on this Mac — Store Basic,
-/// Direct Full, and Standalone Host — so concurrent starts can never host simultaneously.
-/// Lives in the App Group container so the sandboxed Store app takes part in the same lock.
-public final class SharedHostLease {
-    public enum LeaseError: LocalizedError {
-        case busy
-        case unavailable
-
-        public var errorDescription: String? {
-            switch self {
-            case .busy:
-                return "Another ScreenSwoop host is using this Mac. Stop sharing there first."
-            case .unavailable:
-                return "Sharing is unavailable because ScreenSwoop could not coordinate host ownership."
-            }
-        }
-    }
-
-    public static let fileName = "host-lease.lock"
-    private let descriptor: Int32
-
-    public init(directory: URL, fileName: String = SharedHostLease.fileName) throws {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let path = directory.appendingPathComponent(fileName).path
-        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK, 0o600)
-        guard fd >= 0 else {
-            if errno == EWOULDBLOCK || errno == EAGAIN {
-                throw LeaseError.busy
-            }
-            throw LeaseError.unavailable
-        }
-        descriptor = fd
-    }
-
-    deinit {
         close(descriptor)
     }
 }

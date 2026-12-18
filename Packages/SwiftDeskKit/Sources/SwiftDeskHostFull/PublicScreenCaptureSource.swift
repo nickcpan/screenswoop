@@ -9,7 +9,6 @@ import Foundation
 import IOKit.pwr_mgt
 @preconcurrency import ScreenCaptureKit
 import SwiftDeskCore
-import SwiftDeskHostCore
 
 public enum ScreenCaptureError: Error, LocalizedError {
     case permissionDenied
@@ -28,13 +27,8 @@ public enum ScreenCaptureError: Error, LocalizedError {
     }
 }
 
-/// Public-API, App Sandbox-compatible macOS 14+ capture source backed strictly by
-/// `ScreenCaptureKit`, public `CoreGraphics` display queries, and `IOKit` idle-sleep assertions.
-///
-/// Contains zero private frameworks, zero virtual-display APIs, zero accessibility/input APIs,
-/// and zero lock-screen private calls. Used directly by `BasicHostRuntime` (Mac App Store)
-/// and composed by `ScreenCaptureEngine` (`SwiftDeskHostFull`) for actual frame capture.
-public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchecked Sendable {
+/// Captures the selected display and system audio using ScreenCaptureKit.
+final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
     private let stateLock = NSLock()
     private let videoQueue = DispatchQueue(label: "com.swiftdesk.capture.video", qos: .userInteractive)
     private let audioQueue = DispatchQueue(label: "com.swiftdesk.capture.audio", qos: .userInteractive)
@@ -49,95 +43,33 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
     private var lastPixelBuffer: CVPixelBuffer?
     private var lastFramePTS: CMTime = .zero
     private var audioEnabled: Bool = true
-    private var showsCursor: Bool
     private var onVideoFrame: (@Sendable (CVPixelBuffer, CMTime, UInt16) -> Void)?
     private var onAudioPCM: (@Sendable ([Float], UInt64) -> Void)?
     private var audioAccumulator: [Float] = []
     private var sleepAssertionID: IOPMAssertionID = 0
 
-    public var onActiveDisplayChanged: (@Sendable (CGDirectDisplayID) -> Void)?
+    var onActiveDisplayChanged: (@Sendable (CGDirectDisplayID) -> Void)?
 
-    public init(showsCursor: Bool = true) {
-        self.showsCursor = showsCursor
-        super.init()
-    }
-
-    public static func hasScreenRecordingPermission() -> Bool {
+    static func hasScreenRecordingPermission() -> Bool {
         CGPreflightScreenCaptureAccess()
     }
 
     @discardableResult
-    public static func requestScreenRecordingPermission() -> Bool {
+    static func requestScreenRecordingPermission() -> Bool {
         CGRequestScreenCaptureAccess()
     }
 
-    public var activeDisplayID: CGDirectDisplayID? {
+    var activeDisplayID: CGDirectDisplayID? {
         stateLock.withLock { currentDisplayID }
     }
 
-    public var currentCaptureMetrics: (width: Int, height: Int, scaleFactor: Double) {
+    var currentCaptureMetrics: (width: Int, height: Int, scaleFactor: Double) {
         stateLock.withLock {
             (currentCaptureWidth, currentCaptureHeight, Double(currentScalePercent) / 100.0)
         }
     }
 
-    public func availableDisplays() async -> [DisplayDescriptor] {
-        Self.wakeDisplaysIfNeeded()
-        let mainID = CGMainDisplayID()
-        let active = stateLock.withLock { currentDisplayID } ?? mainID
-
-        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-           !content.displays.isEmpty {
-            let ordered = content.displays.sorted { lhs, rhs in
-                let lRank = lhs.displayID == mainID ? 0 : 1
-                let rRank = rhs.displayID == mainID ? 0 : 1
-                return (lRank, lhs.displayID) < (rRank, rhs.displayID)
-            }
-            return ordered.enumerated().map { idx, scDisplay in
-                let mode = CGDisplayCopyDisplayMode(scDisplay.displayID)
-                let rawW = mode?.pixelWidth ?? scDisplay.width
-                let rawH = mode?.pixelHeight ?? scDisplay.height
-                let (pixelW, pixelH) = Self.clampCaptureSize(width: rawW, height: rawH)
-                let scale = scDisplay.width > 0 ? Double(pixelW) / Double(scDisplay.width) : 2.0
-                return DisplayDescriptor(
-                    id: scDisplay.displayID,
-                    name: "Display \(idx + 1)",
-                    width: pixelW,
-                    height: pixelH,
-                    scaleFactor: max(1.0, scale),
-                    isVirtual: false,
-                    isPrimary: scDisplay.displayID == mainID,
-                    isActive: scDisplay.displayID == active
-                )
-            }
-        }
-
-        var count: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &count)
-        guard count > 0 else { return [] }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetActiveDisplayList(count, &ids, &count)
-        return ids.prefix(Int(count)).enumerated().map { idx, id in
-            let bounds = CGDisplayBounds(id)
-            let mode = CGDisplayCopyDisplayMode(id)
-            let rawW = mode?.pixelWidth ?? Int(bounds.width)
-            let rawH = mode?.pixelHeight ?? Int(bounds.height)
-            let (pixelW, pixelH) = Self.clampCaptureSize(width: max(64, rawW), height: max(64, rawH))
-            let scale = bounds.width > 0 ? Double(pixelW) / Double(bounds.width) : 2.0
-            return DisplayDescriptor(
-                id: id,
-                name: "Display \(idx + 1)",
-                width: pixelW,
-                height: pixelH,
-                scaleFactor: max(1.0, scale),
-                isVirtual: false,
-                isPrimary: id == mainID,
-                isActive: id == active
-            )
-        }
-    }
-
-    public func start(
+    func start(
         displayID: UInt32?,
         targetFPS: Int,
         audioEnabled: Bool,
@@ -161,31 +93,12 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         try await startCaptureStream(displayID: displayID)
     }
 
-    public func selectPhysicalDisplay(_ id: UInt32) async throws {
-        let target = id == 0 ? CGMainDisplayID() : id
-        guard CGDisplayIsActive(target) != 0 else {
-            throw ScreenCaptureError.noDisplayAvailable
-        }
-        try await startCaptureStream(displayID: target)
-    }
-
-    public func resizeViewport(_ request: ViewportResizeRequest) async -> ViewportResizeAck {
-        ViewportResizeAck(
-            requestID: request.requestID,
-            accepted: false,
-            actualWidth: 0,
-            actualHeight: 0,
-            actualScaleFactor: request.scaleFactor,
-            errorMessage: "Adaptive virtual displays are not supported by Basic Host."
-        )
-    }
-
-    public func updateTargetFPS(_ fps: Int) async {
+    func updateTargetFPS(_ fps: Int) async {
         let clamped = max(15, min(fps, 120))
-        let snapshot = stateLock.withLock { () -> (SCStream?, Int, Int, Bool, Bool) in
+        let snapshot = stateLock.withLock { () -> (SCStream?, Int, Int, Bool) in
             self.targetFPS = clamped
             self.lastVideoEmitNanos = 0
-            return (self.stream, self.currentCaptureWidth, self.currentCaptureHeight, self.audioEnabled, self.showsCursor)
+            return (self.stream, self.currentCaptureWidth, self.currentCaptureHeight, self.audioEnabled)
         }
         guard let activeStream = snapshot.0 else { return }
         let config = SCStreamConfiguration()
@@ -194,14 +107,14 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(clamped))
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.queueDepth = 3
-        config.showsCursor = snapshot.4
+        config.showsCursor = false
         config.capturesAudio = snapshot.3
         config.sampleRate = Int(AudioToolboxEncoder.sampleRate)
         config.channelCount = Int(AudioToolboxEncoder.channels)
         try? await activeStream.updateConfiguration(config)
     }
 
-    public func reemitLastFrame() {
+    func reemitLastFrame() {
         let snapshot = stateLock.withLock { () -> (CVPixelBuffer?, CMTime, UInt16, (@Sendable (CVPixelBuffer, CMTime, UInt16) -> Void)?) in
             (lastPixelBuffer, lastFramePTS, currentScalePercent, onVideoFrame)
         }
@@ -212,7 +125,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         }
     }
 
-    public func stop() async {
+    func stop() async {
         let (active, assertion) = stateLock.withLock { () -> (SCStream?, IOPMAssertionID) in
             let s = stream
             let a = sleepAssertionID
@@ -230,8 +143,8 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         }
     }
 
-    /// Starts or updates the `SCStream` for a specific display ID. Exposed for composition by `SwiftDeskHostFull`.
-    public func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false) async throws {
+    /// Starts or updates the capture stream for the requested display.
+    func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false) async throws {
         Self.wakeDisplaysIfNeeded()
         stateLock.withLock {
             if self.sleepAssertionID == 0 {
@@ -281,7 +194,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         )
         let scale = selected.width > 0 ? Double(pixelW) / Double(selected.width) : 2.0
 
-        let (fps, wantAudio, includeCursor, existing) = stateLock.withLock { (targetFPS, audioEnabled, showsCursor, stream) }
+        let (fps, wantAudio, existing) = stateLock.withLock { (targetFPS, audioEnabled, stream) }
         func commitSelection() {
             stateLock.withLock {
                 self.lastPixelBuffer = nil
@@ -301,7 +214,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.queueDepth = 3
-        config.showsCursor = includeCursor
+        config.showsCursor = false
         config.capturesAudio = wantAudio
         config.sampleRate = Int(AudioToolboxEncoder.sampleRate)
         config.channelCount = Int(AudioToolboxEncoder.channels)
@@ -316,7 +229,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         let newStream = SCStream(filter: filter, configuration: config, delegate: self)
         try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: videoQueue)
         if wantAudio {
-            // If audio capture fails under strict sandbox/permission conditions, degrade cleanly to video-only.
+            // If audio capture fails, continue with video only.
             if (try? newStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)) == nil {
                 config.capturesAudio = false
                 try? await newStream.updateConfiguration(config)
@@ -327,7 +240,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
         commitSelection()
     }
 
-    public static func wakeDisplaysIfNeeded() {
+    static func wakeDisplaysIfNeeded() {
         var assertionID: IOPMAssertionID = 0
         IOPMAssertionDeclareUserActivity(
             "ScreenSwoop remote session" as CFString,
@@ -338,7 +251,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
 
     /// Caps capture resolution to Apple Silicon hardware HEVC encoder limits (max 3840px on the
     /// longest side, even dimensions) while preserving exact aspect ratio.
-    public static func clampCaptureSize(width: Int, height: Int, maxLongestSide: Int = 3840) -> (Int, Int) {
+    static func clampCaptureSize(width: Int, height: Int, maxLongestSide: Int = 3840) -> (Int, Int) {
         let w = max(64, width)
         let h = max(64, height)
         let longest = max(w, h)
@@ -353,7 +266,7 @@ public final class PublicScreenCaptureSource: NSObject, HostFrameSource, @unchec
 }
 
 extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
-    public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard CMSampleBufferIsValid(sampleBuffer) else { return }
 
         switch type {
@@ -383,7 +296,7 @@ extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    public func stream(_ stream: SCStream, didStopWithError error: Error) {
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
         // Session layer observes stream lifecycle through frame watchdog or explicit stop.
     }
 

@@ -8,10 +8,8 @@ import Foundation
 public enum DistributionChannel: String, Codable, Sendable, Equatable, CaseIterable {
     /// Full macOS client + full host distributed outside the Mac App Store (Developer ID + Notarization).
     case direct
-    /// Sandboxed macOS client + public-API basic host distributed via the Mac App Store.
+    /// Sandboxed macOS client distributed via the Mac App Store.
     case appStore
-    /// Standalone Developer ID + Notarized macOS full host menu bar application.
-    case standaloneHost
     /// iOS / iPadOS client distributed via the App Store.
     case iosAppStore
 }
@@ -25,8 +23,6 @@ public struct ProductCapabilities: Sendable, Equatable {
     public let isSandboxed: Bool
     /// Whether local system-wide `CGEventTap` shortcut interception may be attempted by the client.
     public let supportsSystemShortcutEventTap: Bool
-    /// Whether this app can discover and coordinate with an external Standalone Host app.
-    public let supportsStandaloneHostIntegration: Bool
     /// Whether this app can relaunch itself outside the sandbox after privacy grant changes.
     public let supportsProcessRelaunch: Bool
 
@@ -37,7 +33,6 @@ public struct ProductCapabilities: Sendable, Equatable {
         embeddedHostEdition: HostEdition?,
         isSandboxed: Bool,
         supportsSystemShortcutEventTap: Bool,
-        supportsStandaloneHostIntegration: Bool,
         supportsProcessRelaunch: Bool
     ) {
         self.channel = channel
@@ -46,7 +41,6 @@ public struct ProductCapabilities: Sendable, Equatable {
         self.embeddedHostEdition = embeddedHostEdition
         self.isSandboxed = isSandboxed
         self.supportsSystemShortcutEventTap = supportsSystemShortcutEventTap
-        self.supportsStandaloneHostIntegration = supportsStandaloneHostIntegration
         self.supportsProcessRelaunch = supportsProcessRelaunch
     }
 
@@ -57,30 +51,17 @@ public struct ProductCapabilities: Sendable, Equatable {
         embeddedHostEdition: .full,
         isSandboxed: false,
         supportsSystemShortcutEventTap: true,
-        supportsStandaloneHostIntegration: true,
         supportsProcessRelaunch: true
     )
 
     public static let appStore = ProductCapabilities(
         channel: .appStore,
         hasClient: true,
-        hasEmbeddedHost: true,
-        embeddedHostEdition: .basic,
+        hasEmbeddedHost: false,
+        embeddedHostEdition: nil,
         isSandboxed: true,
         supportsSystemShortcutEventTap: false,
-        supportsStandaloneHostIntegration: true,
         supportsProcessRelaunch: false
-    )
-
-    public static let standaloneHost = ProductCapabilities(
-        channel: .standaloneHost,
-        hasClient: false,
-        hasEmbeddedHost: true,
-        embeddedHostEdition: .full,
-        isSandboxed: false,
-        supportsSystemShortcutEventTap: false,
-        supportsStandaloneHostIntegration: true,
-        supportsProcessRelaunch: true
     )
 
     public static let iosAppStore = ProductCapabilities(
@@ -90,7 +71,6 @@ public struct ProductCapabilities: Sendable, Equatable {
         embeddedHostEdition: nil,
         isSandboxed: true,
         supportsSystemShortcutEventTap: false,
-        supportsStandaloneHostIntegration: false,
         supportsProcessRelaunch: false
     )
 }

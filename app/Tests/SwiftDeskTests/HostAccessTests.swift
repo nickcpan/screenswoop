@@ -1,88 +1,38 @@
 import XCTest
 import SwiftDeskCore
-import SwiftDeskHostIntegration
 @testable import SwiftDesk
 
 final class HostAccessTests: XCTestCase {
-    func testManagedHostRequiresVerifiedRunningStandaloneButMayBePaused() {
-        func managed(channel: DistributionChannel = .standaloneHost, running: Bool = true,
-                     trust: AppSignatureTrust = .verified(teamID: "test"), pid: Int32 = 99,
-                     controls: Bool? = true, incoming: Bool? = false) -> ManagedHost? {
-            let app = DiscoveredScreenSwoopApp(channel: channel, bundleIdentifier: "test.host",
-                bundleURL: URL(fileURLWithPath: "/test.app"), isRunning: running, runningPID: pid, trust: trust)
-            let status = LocalHostStatusSnapshot(
-                bundleIdentifier: app.bundleIdentifier, channel: channel, edition: .full, pid: 99,
-                isSharing: incoming == true, listeningPort: nil, activeSessionCount: 0,
-                bonjourAdvertising: false, relayConfigured: false, deviceID: "test", capabilities: .fullDefault,
-                permissionState: .init(screenRecording: false, accessibility: false, postEvents: false),
-                incomingEnabled: incoming, controlAvailable: controls)
-            return ManagedHost(PeerHostOverview(app: app, status: status))
-        }
-        XCTAssertEqual(managed()?.statusTitle, "Hosting paused")
-        XCTAssertEqual(managed(incoming: true)?.statusTitle, "Screen sharing needs permission")
-        XCTAssertNil(managed(channel: .direct))
-        XCTAssertNil(managed(running: false))
-        XCTAssertNil(managed(trust: .untrusted(reason: "wrong team")))
-        XCTAssertNil(managed(pid: 100))
-        XCTAssertNil(managed(controls: nil))
-        XCTAssertNil(managed(controls: false))
-        XCTAssertNil(managed(incoming: nil))
-    }
-
     @MainActor
-    func testManagedPermissionSetupDoesNotChangeStoreGrantsOrFallBackToLocalControl() async throws {
+    func testStoreOffersNoLocalHostSetup() throws {
         let suite = "HostAccessTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(HostPermission.screenRecording.rawValue, forKey: "hostSetup.pending")
         let core = CoreClient(profile: .syntheticFallback(channel: .appStore), defaults: defaults)
-        let local = HostAccess(core: core, defaults: nil)
-        let managed = HostAccess(core: core, defaults: nil, hostPID: 99)
-        local.applySnapshot(snapshot(screen: false, accessibility: false, input: false))
-        managed.applySnapshot(snapshot(screen: true, accessibility: false, input: false))
-        XCTAssertEqual(local.supportedPermissions, [.screenRecording])
-        XCTAssertEqual(managed.supportedPermissions, [.screenRecording, .accessibility])
-        XCTAssertEqual(managed.expanded, .accessibility)
-        XCTAssertEqual(local.expanded, .screenRecording)
-        XCTAssertFalse(local.isReadyForEmbeddedHost)
-        core.connect()
-        let accepted = await core.controlHost(.setIncoming(true), pid: 99)
-        XCTAssertFalse(accepted)
-        XCTAssertEqual(core.status?.hostingPaused, true)
-        await core.shutdownCore()
+        let access = HostAccess(core: core, defaults: defaults)
+
+        access.applySnapshot(snapshot(screen: true, accessibility: true, input: true))
+        access.refresh()
+        access.request(.screenRecording)
+
+        XCTAssertEqual(access.supportedPermissions, [])
+        XCTAssertNil(access.snapshot)
+        XCTAssertFalse(access.isReadyForEmbeddedHost)
+        XCTAssertFalse(access.busy)
+        XCTAssertNil(access.pendingPermission)
+        XCTAssertNil(access.expanded)
+        XCTAssertEqual(defaults.string(forKey: "hostSetup.pending"), HostPermission.screenRecording.rawValue)
+        XCTAssertEqual(HomePage.host.available(hasEmbeddedHost: core.profile.product.hasEmbeddedHost), .connect)
     }
 
-    func testExternalSharingRequiresHostGrantsEvenWithFullCapabilities() {
-        func sharing(_ grants: HostPermissionState?, allowsInput: Bool? = true) -> ExternalHostSharing {
-            ExternalHostSharing(LocalHostStatusSnapshot(
-                bundleIdentifier: "test.host", channel: .standaloneHost, edition: .full,
-                isSharing: true, listeningPort: 24800, activeSessionCount: 0,
-                bonjourAdvertising: false, relayConfigured: false, deviceID: "test",
-                capabilities: .fullDefault, permissionState: grants, allowsInput: allowsInput
-            ))
-        }
+    @MainActor
+    func testDirectOffersLocalHostSetup() {
+        let core = CoreClient(profile: .syntheticFallback(channel: .direct))
+        let access = HostAccess(core: core, defaults: nil)
 
-        XCTAssertEqual(sharing(nil), .unknown)
-        for screen in [false, true] {
-            for accessibility in [false, true] {
-                for postEvents in [false, true] {
-                    let grants = HostPermissionState(screenRecording: screen, accessibility: accessibility, postEvents: postEvents)
-                    switch (screen, accessibility, postEvents) {
-                    case (false, _, _): XCTAssertEqual(sharing(grants), .needsScreen)
-                    case (true, _, false): XCTAssertEqual(sharing(grants), .needsControl)
-                    case (true, false, true): XCTAssertEqual(sharing(grants), .needsAppControl)
-                    case (true, true, true): XCTAssertEqual(sharing(grants), .full)
-                    }
-                    XCTAssertEqual(HostPermissionSnapshot(grants).granted(.accessibility), accessibility && postEvents)
-                    XCTAssertEqual(HostPermissionSnapshot(grants).granted(.screenRecording), screen)
-                    XCTAssertEqual(sharing(grants, allowsInput: false), screen ? .inputDisabled : .needsScreen)
-                }
-            }
-        }
-        let allowed = HostPermissionState(screenRecording: true, accessibility: true, postEvents: true)
-        XCTAssertEqual(sharing(allowed, allowsInput: nil), .unknown)
-        XCTAssertEqual(sharing(allowed).title, "Full sharing is active.")
-        XCTAssertEqual(ExternalHostSharing.needsScreen.title, "Screen sharing needs permission")
-        XCTAssertEqual(ExternalHostSharing.needsControl.title, "Ready for view-only sharing")
+        XCTAssertEqual(access.supportedPermissions, HostPermission.allCases)
+        XCTAssertEqual(HomePage.host.available(hasEmbeddedHost: core.profile.product.hasEmbeddedHost), .host)
     }
 
     private func snapshot(screen: Bool, accessibility: Bool, input: Bool) -> HostPermissionSnapshot {

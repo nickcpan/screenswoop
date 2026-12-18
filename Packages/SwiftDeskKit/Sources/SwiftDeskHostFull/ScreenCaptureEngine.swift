@@ -8,7 +8,6 @@ import CoreVideo
 import Foundation
 @preconcurrency import ScreenCaptureKit
 import SwiftDeskCore
-import SwiftDeskHostBasic
 import SwiftDeskHostCore
 
 /// Full macOS capture engine composing `PublicScreenCaptureSource` with `VirtualDisplayManager`,
@@ -18,7 +17,7 @@ import SwiftDeskHostCore
 /// Isolated inside `SwiftDeskHostFull` and never compiled into App Store or Mobile targets.
 public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
     private let stateLock = NSLock()
-    private let publicCapture = PublicScreenCaptureSource(showsCursor: false)
+    private let publicCapture = PublicScreenCaptureSource()
     private let virtualDisplayManager = VirtualDisplayManager()
     private let windowRelocator = WindowRelocator()
 

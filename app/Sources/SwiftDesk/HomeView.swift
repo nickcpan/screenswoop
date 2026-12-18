@@ -1,10 +1,15 @@
 import AppKit
 import ScreenSwoopCommon
 import SwiftDeskCore
-import SwiftDeskHostIntegration
 import SwiftUI
 
-enum HomePage: String { case connect, host }
+enum HomePage: String {
+    case connect, host
+
+    func available(hasEmbeddedHost: Bool) -> Self {
+        hasEmbeddedHost ? self : .connect
+    }
+}
 
 struct HomeView: View {
     private enum Field: Hashable { case peerID, password }
@@ -46,14 +51,11 @@ struct HomeView: View {
     @State private var showsReadyPermissions = false
     @State private var showsPausedPermissions = false
 
+    private var hasEmbeddedHost: Bool { core.profile.product.hasEmbeddedHost }
+    private var activePage: HomePage { page.available(hasEmbeddedHost: hasEmbeddedHost) }
     private var hostRunning: Bool { core.connected && core.status?.hostRunning == true }
-    private var hostingPaused: Bool {
-        guard core.connected, core.activeExternalFullHost == nil else { return false }
-        if let host = core.managedHost, !core.basicHostingActive { return !host.incoming }
-        return core.status?.hostingPaused == true
-    }
+    private var hostingPaused: Bool { core.connected && core.status?.hostingPaused == true }
     private var hostReady: Bool { hostRunning && !hostingPaused && access.isReadyForEmbeddedHost }
-    private var isBasicHostEdition: Bool { core.localHostEdition == .basic }
     private var matchingHosts: [SavedHost] { hosts.matching(search, favoritesOnly: favoritesOnly) }
     private var effectiveDirectAccessPort: String {
         core.directAccessPort.isEmpty ? String(NetworkSettings.defaultDirectAccessPort) : core.directAccessPort
@@ -61,13 +63,16 @@ struct HomeView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
-            Divider()
+            if hasEmbeddedHost {
+                sidebar
+                Divider()
+            }
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 25) {
-                        switch page {
+                        switch activePage {
                         case .connect:
+                            if !hasEmbeddedHost { clientHeader }
                             WorkspaceHeading(title: l10n("A little closer to every Mac."),
                                              subtitle: l10n("Find the device ID under Share This Mac on the remote device."),
                                              sketch: .connect)
@@ -96,43 +101,19 @@ struct HomeView: View {
                             }
                             savedMacs
                         case .host:
-                            if core.restartingHost {
-                                ProgressView(l10n("Switching to ScreenSwoop Host…"))
-                            } else if let host = core.managedHost, host.incoming || !core.basicHostingActive {
-                                ManagedHostView(host: host).id(host.id)
-                            } else if let activeExternal = core.activeExternalFullHost, isBasicHostEdition {
-                                let sharing = ExternalHostSharing(activeExternal.status)
-                                let appName = l10n(activeExternal.app.channel == .standaloneHost ? "ScreenSwoop Host" : "ScreenSwoop")
-                                WorkspaceHeading(
-                                    eyebrow: l10n("Share This Mac"),
-                                    title: l10n(sharing.title),
-                                    subtitle: l10n(sharing.detail, appName),
-                                    sketch: .share
-                                )
-                                externalHostStatusCard(activeExternal, appName: appName)
-                            } else if isBasicHostEdition && core.isTransferringHosting {
-                                ProgressView(l10n("Switching to ScreenSwoop Host…"))
-                            } else if hostingPaused {
+                            if hostingPaused {
                                 WorkspaceHeading(eyebrow: l10n("Share This Mac"), title: l10n("Sharing is paused."),
                                                  subtitle: l10n("Turn on incoming connections when you want another Mac or iPad to connect to this Mac."),
                                                  sketch: .share)
-                                if isBasicHostEdition {
-                                    storeCompanionCard
-                                }
                                 pausedHostingCard
                                 pausedPermissionsDisclosure
                             } else if hostReady {
                                 WorkspaceHeading(
                                     eyebrow: l10n("Share This Mac"),
-                                    title: l10n(isBasicHostEdition ? "View-only sharing is ready." : "Share on your terms."),
-                                    subtitle: l10n(isBasicHostEdition
-                                                   ? "Another Mac or iPad can view this Mac’s screen. Share your ID and password with someone you trust."
-                                                   : "This Mac is ready. Share your ID and password with someone you trust."),
+                                    title: l10n("Share on your terms."),
+                                    subtitle: l10n("This Mac is ready. Share your ID and password with someone you trust."),
                                     sketch: .share
                                 )
-                                if isBasicHostEdition {
-                                    storeCompanionCard
-                                }
                                 hostIdentity
                                 accessOptionsCard
                                 readyPermissionsCard
@@ -140,14 +121,9 @@ struct HomeView: View {
                                 WorkspaceHeading(
                                     eyebrow: l10n("Share This Mac"),
                                     title: l10n("Finish setup to share this Mac."),
-                                    subtitle: l10n(isBasicHostEdition
-                                                   ? "Grant Screen Recording below for view-only screen sharing, then share your ID and password."
-                                                   : "Grant Screen Recording and control access below, then share your ID and password."),
+                                    subtitle: l10n("Grant Screen Recording and control access below, then share your ID and password."),
                                     sketch: .share
                                 )
-                                if isBasicHostEdition {
-                                    storeCompanionCard
-                                }
                                 HostSetupView(mode: .guided)
                                 hostIdentity
                                 accessOptionsCard
@@ -189,7 +165,7 @@ struct HomeView: View {
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { copied = nil }
         }
-        .onChange(of: page, initial: true) { _, page in
+        .onChange(of: activePage, initial: true) { _, page in
             showsPassword = false
             showsConnectPassword = false
             copied = nil
@@ -223,13 +199,13 @@ struct HomeView: View {
             navigation(l10n("Share This Mac"), icon: "desktopcomputer", page: .host)
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: page == .connect && hostingPaused ? "pause.circle" : "hand.raised")
+                Image(systemName: activePage == .connect && hostingPaused ? "pause.circle" : "hand.raised")
                     .font(.system(size: 16)).foregroundStyle(.secondary)
-                Text(l10n(page == .connect
+                Text(l10n(activePage == .connect
                           ? (hostingPaused ? "Incoming connections are paused." : "Made for your next connection.")
                           : "Your Mac. Your permissions."))
                     .fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
-                Text(l10n(page == .connect
+                Text(l10n(activePage == .connect
                           ? (hostingPaused
                              ? "Open Share This Mac anytime if you want another device to connect here."
                              : "This Mac doesn’t need screen or control permissions to connect to another one.")
@@ -255,7 +231,7 @@ struct HomeView: View {
     }
 
     private func navigation(_ title: String, icon: String, page target: HomePage) -> some View {
-        let selected = page == target
+        let selected = activePage == target
         return Button { page = target } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 14)).frame(width: 20)
@@ -265,28 +241,13 @@ struct HomeView: View {
                     Text("\(hosts.hosts.count)").font(DeskStyle.detail.weight(.medium)).monospacedDigit()
                         .foregroundStyle(selected ? DeskStyle.accent : .secondary)
                 }
-                if target == .host, core.connected {
-                    if isBasicHostEdition, let peer = core.activeExternalFullHost {
-                        let sharing = ExternalHostSharing(peer.status)
-                        switch sharing {
-                        case .full:
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
-                                .accessibilityLabel(l10n("Ready for remote control"))
-                        case .needsControl, .inputDisabled:
-                            Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(DeskStyle.accent)
-                                .accessibilityLabel(l10n(sharing.title))
-                        case .unknown, .needsScreen, .needsAppControl:
-                            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
-                                .accessibilityLabel(l10n(sharing.title))
-                        }
-                    } else if !hostingPaused, access.snapshot != nil {
-                        if !access.isReadyForEmbeddedHost {
-                            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
-                                .accessibilityLabel(l10n("Setup needed to share this Mac"))
-                        } else if hostRunning {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
-                                .accessibilityLabel(l10n(isBasicHostEdition ? "Ready for view-only sharing" : "Ready for remote control"))
-                        }
+                if target == .host, core.connected, !hostingPaused, access.snapshot != nil {
+                    if !access.isReadyForEmbeddedHost {
+                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                            .accessibilityLabel(l10n("Setup needed to share this Mac"))
+                    } else if hostRunning {
+                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                            .accessibilityLabel(l10n("Ready for remote control"))
                     }
                 }
             }
@@ -493,7 +454,7 @@ struct HomeView: View {
             }
             if matchingHosts.isEmpty {
                 emptyHosts
-                if hosts.hosts.isEmpty {
+                if hasEmbeddedHost, hosts.hosts.isEmpty {
                     shareThisMacPrompt
                 }
             } else {
@@ -564,6 +525,40 @@ struct HomeView: View {
             .disabled(waitingForSession || core.sessionID != nil).accessibilityLabel(l10n("Options for %@", host.displayName))
         }
         .padding(.horizontal, 17).padding(.vertical, 15)
+    }
+
+    private var clientHeader: some View {
+        HStack(spacing: 10) {
+            BrandMark().frame(width: 28, height: 28)
+            Text(l10n("ScreenSwoop")).font(.system(size: 17, weight: .semibold, design: .rounded))
+            Spacer(minLength: 12)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(l10n("Want to access this Mac remotely?")).foregroundStyle(.secondary)
+                    learnMore
+                }.fixedSize()
+                learnMore
+            }
+            Divider().frame(height: 15).padding(.horizontal, 4)
+            Button { openSettings() } label: {
+                Image(systemName: "gearshape").font(.system(size: 15))
+            }
+            .buttonStyle(.plain)
+            .help(l10n("Open ScreenSwoop Settings"))
+            .accessibilityLabel(l10n("Settings"))
+        }
+        .font(DeskStyle.detail)
+    }
+
+    private var learnMore: some View {
+        Link(destination: core.profile.hostHelpURL) {
+            HStack(spacing: 3) {
+                Text(l10n("Learn More"))
+                Image(systemName: "arrow.up.right").imageScale(.small)
+            }
+        }
+        .accessibilityIdentifier("connect.host-help")
+        .help(l10n("Want to access this Mac remotely?"))
     }
 
     private var shareThisMacPrompt: some View {
@@ -675,132 +670,13 @@ struct HomeView: View {
 
     @ViewBuilder
     private var capabilityBadges: some View {
-        ForEach(access.supportedPermissions) { permission in
+        ForEach(HostPermission.allCases) { permission in
             let allowed = core.connected && access.snapshot?.granted(permission) == true
             let unknown = !core.connected || access.snapshot == nil
             let title = permission == .screenRecording ? "Screen" : "Control"
             let state = unknown ? "Unknown" : allowed ? "Allowed" : "Off"
             StatusBadge(title: l10n("%@: %@", l10n(title), l10n(state)), color: allowed ? .green : .secondary,
                         icon: allowed ? "checkmark.circle.fill" : "circle.fill")
-        }
-        if isBasicHostEdition {
-            StatusBadge(title: l10n("Mode: View-only"), color: DeskStyle.accent, icon: "eye")
-        }
-    }
-
-    private func externalHostStatusCard(_ peer: PeerHostOverview, appName: String) -> some View {
-        DeskCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(l10n("Managed by %@", appName)).font(DeskStyle.sectionTitle)
-                externalHostPermissions(peer.status?.permissionState)
-                if let status = peer.status {
-                    Divider()
-                    HStack(spacing: 18) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(l10n("Device ID")).font(DeskStyle.detail).foregroundStyle(.secondary)
-                            Text(status.deviceID).font(.system(size: 15, weight: .medium, design: .monospaced))
-                                .textSelection(.enabled)
-                        }
-                        if let port = status.listeningPort {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(l10n("UDP port")).font(DeskStyle.detail).foregroundStyle(.secondary)
-                                Text(String(port)).font(.system(size: 15, weight: .medium, design: .monospaced))
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(l10n("Active sessions")).font(DeskStyle.detail).foregroundStyle(.secondary)
-                            Text(String(status.activeSessionCount)).font(.system(size: 15, weight: .medium).monospacedDigit())
-                        }
-                        Spacer()
-                    }
-                }
-                HStack(spacing: 10) {
-                    Button(l10n("Open %@", appName)) {
-                        core.openPeerHostApp(peer)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button(l10n("Check again")) {
-                        Task { await core.refreshPeerLocalHosts() }
-                    }
-                    Spacer()
-                }
-            }
-        }
-    }
-
-    private func externalHostPermissions(_ grants: HostPermissionState?) -> some View {
-        let snapshot = grants.map(HostPermissionSnapshot.init)
-        return ForEach(HostPermission.allCases) { permission in
-            HStack {
-                Text(l10n(permission.title)).fontWeight(.medium)
-                Spacer()
-                if let snapshot {
-                    let allowed = snapshot.granted(permission)
-                    StatusBadge(title: l10n(allowed ? "Allowed" : "Needs access"),
-                                color: allowed ? .green : .orange,
-                                icon: allowed ? "checkmark.circle.fill" : "circle.fill")
-                } else {
-                    StatusBadge(title: l10n("Unknown"))
-                }
-            }
-        }
-    }
-
-    private var storeCompanionCard: some View {
-        DeskCard {
-            VStack(alignment: .leading, spacing: 12) {
-                if let standalone = core.trustedStandaloneHost {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "menubar.rectangle")
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(DeskStyle.accent)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(l10n("ScreenSwoop Host is installed")).fontWeight(.semibold)
-                            Text(l10n(standalone.app.isRunning
-                                      ? "Enable incoming connections in ScreenSwoop Host. Sharing switches automatically after the last viewer disconnects."
-                                      : "Start ScreenSwoop Host in the background to manage remote control here."))
-                                .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 10)
-                        if let host = core.managedHost {
-                            Button(l10n("Use ScreenSwoop Host")) {
-                                Task { await core.controlHost(.setIncoming(true), pid: host.id) }
-                            }.disabled(core.managingHost)
-                        } else if !standalone.app.isRunning {
-                            Button(l10n("Start ScreenSwoop Host")) {
-                                core.startBackgroundHost(standalone)
-                            }.disabled(core.managingHost)
-                        } else {
-                            Button(l10n("Check again")) {
-                                Task { await core.refreshPeerLocalHosts() }
-                            }
-                        }
-                    }
-                    if let error = core.managementError {
-                        Label(l10n.message(error), systemImage: "exclamationmark.circle").foregroundStyle(.orange)
-                    }
-                    if let grants = standalone.status?.permissionState, !grants.readyForRemoteControl {
-                        externalHostPermissions(grants)
-                    }
-                } else {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(DeskStyle.accent)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(l10n("Built-in basic screen sharing (View-only)")).fontWeight(.semibold)
-                            Text(l10n("Mac App Store builds include view-only screen sharing with optional audio and clipboard sync. You can still control any full-featured remote Mac with adaptive Retina displays from Connect. For full incoming remote control on this Mac, use the standalone ScreenSwoop Host app."))
-                                .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 10)
-                        Button(l10n("Learn More…")) {
-                            NSWorkspace.shared.open(core.profile.hostHelpURL)
-                        }
-                        .buttonStyle(.link)
-                        .font(DeskStyle.detail)
-                    }
-                }
-            }
         }
     }
 
@@ -812,7 +688,7 @@ struct HomeView: View {
                     Spacer()
                     if hostReady {
                         StatusBadge(
-                            title: l10n(isBasicHostEdition ? "Ready for view-only sharing" : "Ready for remote control"),
+                            title: l10n("Ready for remote control"),
                             color: .green,
                             icon: "checkmark.circle.fill"
                         )

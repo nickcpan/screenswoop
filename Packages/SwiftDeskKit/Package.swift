@@ -23,21 +23,11 @@ let package = Package(
             name: "SwiftDeskHostCore",
             targets: ["SwiftDeskHostCore"]
         ),
-        // Public-API, App Sandbox-safe basic macOS host (ScreenCaptureKit view-only sharing).
-        .library(
-            name: "SwiftDeskHostBasic",
-            targets: ["SwiftDeskHostBasic"]
-        ),
         // Full macOS host (CGVirtualDisplay, CGSConfigureDisplayEnabled, WindowRelocator, InputInjector,
-        // LockScreenController). Compiled ONLY into Direct and Standalone Host targets.
+        // LockScreenController). Compiled into Direct.
         .library(
             name: "SwiftDeskHostFull",
             targets: ["SwiftDeskHostFull"]
-        ),
-        // Public app discovery, signature verification, read-only local status, and ownership coordination.
-        .library(
-            name: "SwiftDeskHostIntegration",
-            targets: ["SwiftDeskHostIntegration"]
         ),
         // Backward-compatible umbrella (Core + Client + HostCore ONLY — never includes HostFull).
         .library(
@@ -70,25 +60,9 @@ let package = Package(
             ]
         ),
         .target(
-            name: "SwiftDeskHostBasic",
-            dependencies: ["SwiftDeskCore", "SwiftDeskHostCore"],
-            path: "Sources/SwiftDeskHostBasic",
-            swiftSettings: [
-                .swiftLanguageMode(.v5)
-            ]
-        ),
-        .target(
             name: "SwiftDeskHostFull",
-            dependencies: ["SwiftDeskCore", "SwiftDeskHostCore", "SwiftDeskHostBasic"],
-            path: "Sources/SwiftDeskHostFull",
-            swiftSettings: [
-                .swiftLanguageMode(.v5)
-            ]
-        ),
-        .target(
-            name: "SwiftDeskHostIntegration",
             dependencies: ["SwiftDeskCore", "SwiftDeskHostCore"],
-            path: "Sources/SwiftDeskHostIntegration",
+            path: "Sources/SwiftDeskHostFull",
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ]
@@ -108,9 +82,7 @@ let package = Package(
                 "SwiftDeskCore",
                 "SwiftDeskClient",
                 "SwiftDeskHostCore",
-                "SwiftDeskHostBasic",
-                "SwiftDeskHostFull",
-                "SwiftDeskHostIntegration"
+                "SwiftDeskHostFull"
             ],
             path: "Tests/SwiftDeskKitTests",
             swiftSettings: [

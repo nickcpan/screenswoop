@@ -6,15 +6,13 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import SwiftDeskCore
-import SwiftDeskHostBasic
 import SwiftDeskHostCore
 
 /// Full macOS `HostRuntime` providing adaptive Retina virtual displays, window relocation,
 /// remote keyboard/mouse injection, cursor shape sync, physical display management, and
 /// disconnect screen locking.
 ///
-/// Isolated inside `SwiftDeskHostFull` and compiled ONLY into ScreenSwoop Direct and
-/// ScreenSwoop Host (never into ScreenSwoop Store or Mobile).
+/// Linked only by ScreenSwoop Direct.
 public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
     public let edition: HostEdition = .full
     public let captureEngine: ScreenCaptureEngine

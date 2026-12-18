@@ -56,7 +56,7 @@ public protocol SessionTunnel: AnyObject, Sendable {
 
 /// Builds `NWParameters` configured for SwiftDesk's QUIC (TLS 1.3) transport.
 public enum QUICParametersFactory {
-    public static func serverParameters(identity: EphemeralTLSIdentity) -> NWParameters {
+    package static func makeOptions() -> NWProtocolQUIC.Options {
         let quicOptions = NWProtocolQUIC.Options(alpn: [SwiftDeskProtocol.alpn])
         quicOptions.direction = .bidirectional
         quicOptions.idleTimeout = 30_000
@@ -65,33 +65,17 @@ public enum QUICParametersFactory {
         quicOptions.initialMaxData = 16 * 1024 * 1024
         quicOptions.initialMaxStreamDataBidirectionalLocal = 4 * 1024 * 1024
         quicOptions.initialMaxStreamDataBidirectionalRemote = 4 * 1024 * 1024
-
-        let securityOptions = quicOptions.securityProtocolOptions
-        if let secIdentity = sec_identity_create(identity.secIdentity) {
-            sec_protocol_options_set_local_identity(securityOptions, secIdentity)
-        }
-        sec_protocol_options_set_min_tls_protocol_version(securityOptions, .TLSv13)
-
-        let params = NWParameters(quic: quicOptions)
-        params.serviceClass = .interactiveVideo
-        return params
+        sec_protocol_options_set_min_tls_protocol_version(quicOptions.securityProtocolOptions, .TLSv13)
+        return quicOptions
     }
 
     static func clientParameters(
         verifyQueue: DispatchQueue,
         fingerprintBox: PeerFingerprintBox
     ) -> NWParameters {
-        let quicOptions = NWProtocolQUIC.Options(alpn: [SwiftDeskProtocol.alpn])
-        quicOptions.direction = .bidirectional
-        quicOptions.idleTimeout = 30_000
-        quicOptions.initialMaxStreamsBidirectional = 16
-        quicOptions.initialMaxStreamsUnidirectional = 16
-        quicOptions.initialMaxData = 16 * 1024 * 1024
-        quicOptions.initialMaxStreamDataBidirectionalLocal = 4 * 1024 * 1024
-        quicOptions.initialMaxStreamDataBidirectionalRemote = 4 * 1024 * 1024
+        let quicOptions = makeOptions()
 
         let securityOptions = quicOptions.securityProtocolOptions
-        sec_protocol_options_set_min_tls_protocol_version(securityOptions, .TLSv13)
         sec_protocol_options_set_verify_block(securityOptions, { _, trust, completion in
             let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
@@ -388,102 +372,13 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
     }
 }
 
-/// Listens for incoming QUIC sessions and optionally advertises via Bonjour on the LAN.
-public final class QUICServerListener: @unchecked Sendable {
-    public let listener: NWListener
-    public let tlsIdentity: EphemeralTLSIdentity
-    public let queue: DispatchQueue
-
-    public var port: UInt16? {
-        listener.port?.rawValue
-    }
-
-    public init(
-        port: UInt16 = 0,
-        bonjourName: String? = nil,
-        bonjourTXT: [String: String] = [:],
-        tlsIdentity: EphemeralTLSIdentity,
-        queue: DispatchQueue = DispatchQueue(label: "com.swiftdesk.quic.server")
-    ) throws {
-        self.tlsIdentity = tlsIdentity
-        self.queue = queue
-        let params = QUICParametersFactory.serverParameters(identity: tlsIdentity)
-        if port == 0 {
-            self.listener = try NWListener(using: params)
-        } else {
-            guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-                throw QUICTransportError.failedToStartListener("Invalid port \(port).")
-            }
-            self.listener = try NWListener(using: params, on: nwPort)
-        }
-
-        if let bonjourName {
-            let txtRecord = NWTXTRecord(bonjourTXT)
-            listener.service = NWListener.Service(
-                name: bonjourName,
-                type: SwiftDeskProtocol.bonjourServiceType,
-                txtRecord: txtRecord
-            )
-        }
-    }
-
-    public func start(
-        onTunnel: @escaping @Sendable (QUICPeerTunnel) -> Void
-    ) async throws -> UInt16 {
-        let certHash = tlsIdentity.certificateSHA256
-        let queue = self.queue
-
-        listener.newConnectionHandler = { connection in
-            Task {
-                do {
-                    try await QUICPeerTunnel.waitUntilReady(connection, queue: queue, timeoutSeconds: 8.0)
-                    let tunnel = QUICPeerTunnel(connection: connection, queue: queue, channelBinding: certHash)
-                    onTunnel(tunnel)
-                } catch {
-                    connection.cancel()
-                }
-            }
-        }
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let resumed = LockedFlag()
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    if resumed.trySet() {
-                        continuation.resume(returning: ())
-                    }
-                case .failed(let err):
-                    if resumed.trySet() {
-                        continuation.resume(throwing: QUICTransportError.failedToStartListener(err.localizedDescription))
-                    }
-                case .cancelled:
-                    if resumed.trySet() {
-                        continuation.resume(throwing: StreamIOError.closed)
-                    }
-                default:
-                    break
-                }
-            }
-            listener.start(queue: queue)
-        }
-
-        guard let boundPort = listener.port?.rawValue else {
-            throw QUICTransportError.failedToStartListener("Listener ready without an assigned port.")
-        }
-        return boundPort
-    }
-
-    public func stop() {
-        listener.cancel()
-    }
-}
-
-final class LockedFlag: @unchecked Sendable {
+package final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var isSet = false
 
-    func trySet() -> Bool {
+    package init() {}
+
+    package func trySet() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if isSet { return false }

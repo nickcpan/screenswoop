@@ -1,9 +1,8 @@
 PROFILE ?= release
 
 .PHONY: build package notarize \
-        build-direct build-store build-host \
-        package-direct package-host \
-        notarize-direct notarize-host \
+        build-direct build-store \
+        package-direct notarize-direct \
         archive-store test audit-store
 
 # Backward-compatible defaults target Direct distribution
@@ -25,15 +24,6 @@ build-store:
 
 archive-store:
 	./scripts/build-store.sh "$(PROFILE)" --archive
-
-build-host:
-	./scripts/build-host.sh "$(PROFILE)"
-
-package-host:
-	./scripts/build-host.sh "$(PROFILE)" --dmg
-
-notarize-host:
-	./scripts/build-host.sh "$(PROFILE)" --notarize
 
 test:
 	swift test --package-path Packages/SwiftDeskKit

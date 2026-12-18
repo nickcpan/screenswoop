@@ -4,17 +4,20 @@ ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, 
 
 ## ScreenSwoop Host
 
-The Mac App Store edition supports view-only sharing on its own. For remote keyboard and mouse control or adaptive Retina displays, install ScreenSwoop Host separately on the Mac you want to share.
+The Mac App Store edition connects to other Macs. To make a Mac available for incoming connections and remote control, use **ScreenSwoop Direct** on that Mac.
 
-Open ScreenSwoop Host once, then go to **Share This Mac** in ScreenSwoop to manage it while it runs in the background. In **System Settings → Privacy & Security**, give **ScreenSwoop Host** Screen Recording access to share the display and Accessibility access to control the keyboard and mouse. Each app has its own permissions.
+1. Open the Direct `.dmg` and drag `ScreenSwoop.app` to **Applications**. If the Mac already has a copy there, quit it and choose **Replace** when Finder prompts. Use the same manual replacement process when installing a new Direct version.
+2. Open ScreenSwoop on the Mac you want to control and go to **Share This Mac**. Follow the setup steps to allow Screen Recording and Accessibility for ScreenSwoop, then enable incoming connections.
+3. On your controller, open ScreenSwoop and connect using one of the methods below.
+
+Developers can build or package Direct using the [build and release guide](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization).
 
 ## Multi-Channel Distribution Architecture
 
-ScreenSwoop builds **three macOS products** plus **iOS / iPadOS Mobile** from one repository with strict compile-time module isolation:
+ScreenSwoop builds two macOS editions and an iOS / iPadOS client from one repository.
 
 - **ScreenSwoop Direct** (`build/direct/ScreenSwoop.app`): Complete Client + Full Host (adaptive Retina virtual displays, remote keyboard/mouse injection, window relocation, lock-screen handling, audio, clipboard, file transfer), Developer ID signed & Apple notarized.
-- **ScreenSwoop Store** (`build/store/ScreenSwoop.app` / `ScreenSwoopStore.xcarchive`): Mac App Store edition running in **App Sandbox** with 100% Apple public APIs — full remote Client (including remote adaptive Retina when connecting to a Full Host) + built-in view-only Basic Host (`ScreenCaptureKit`), and single-window management of an independently installed ScreenSwoop Host.
-- **ScreenSwoop Host** (`build/host/ScreenSwoop Host.app`): Standalone menu bar Full Host (Developer ID signed & Apple notarized) that runs independently with its own process and permissions, while sharing the Mac's Device ID and host credentials with ScreenSwoop through the team-scoped App Group.
+- **ScreenSwoop Store** (`build/store/ScreenSwoop.app` / `ScreenSwoopStore.xcarchive`): Mac App Store client using public Apple APIs inside **App Sandbox**, with remote control and adaptive Retina when connected to ScreenSwoop Direct.
 - **ScreenSwoop Mobile** (`mobile/`): iOS 17+ / iPadOS 17+ SwiftUI + Metal viewer (depends only on `SwiftDeskCore` + `SwiftDeskClient`).
 
 ### Modular Core (`Packages/SwiftDeskKit`)
@@ -22,15 +25,13 @@ ScreenSwoop builds **three macOS products** plus **iOS / iPadOS Mobile** from on
 - `SwiftDeskCore` — Protocol, wire codec, Ed25519 + TLS 1.3 security, QUIC & zero-knowledge Relay transport, hardware VideoToolbox/AudioToolbox codecs, Metal renderer, and capability models (100% public APIs).
 - `SwiftDeskClient` — Client session engine with true remote capability negotiation.
 - `SwiftDeskHostCore` — Runtime-agnostic host session server (`SwiftDeskHost`) with authoritative server-side capability enforcement and `HostRuntime` protocols.
-- `SwiftDeskHostBasic` — App Sandbox-safe public `ScreenCaptureKit` host runtime (view-only sharing).
 - `SwiftDeskHostFull` — Full macOS host (`CGVirtualDisplay`, `CGSConfigureDisplayEnabled`, `WindowRelocator`, `InputInjector`, `LockScreenController`, `CursorMonitor`). Compile-time excluded from Store and Mobile.
-- `SwiftDeskHostIntegration` — Public app discovery (`NSWorkspace`), code-signature verification (`SecStaticCode`), read-only App Group status, authenticated Store-to-Host controls, and host ownership coordination.
 
-See detailed guides in:
+See the detailed guides.
+
 - [docs/distribution-architecture.md](docs/distribution-architecture.md)
 - [docs/build-and-release.md](docs/build-and-release.md)
 - [docs/app-store-compliance.md](docs/app-store-compliance.md)
-- [docs/host-integration.md](docs/host-integration.md)
 
 ## Build (Zero Third-Party Runtime Dependencies)
 
@@ -48,16 +49,11 @@ make build-store           # -> build/store/ScreenSwoop.app
 make archive-store         # -> build/store/ScreenSwoopStore.xcarchive
 make audit-store           # automated private-API, dependency, entitlement & sandbox audit
 
-# Standalone Full Host (menu bar app)
-make build-host            # -> build/host/ScreenSwoop Host.app
-make package-host          # -> signed DMG in build/host/
-make notarize-host         # -> notarized DMG in build/host/
-
 # Run all SwiftDeskKit + macOS app tests
 make test
 ```
 
-For an instant local smoke test without a second Mac or Screen Recording permission, connect to peer `mock`: ScreenSwoop launches an in-process synthetic QUIC loopback host and streams real hardware-encoded HEVC video + AAC-ELD audio through the full Metal pipeline.
+For a local smoke test in **ScreenSwoop Direct**, connect to peer `mock`. Direct launches an in-process synthetic QUIC loopback host and streams hardware-encoded HEVC video and AAC-ELD audio through the Metal pipeline. This test requires no second Mac or Screen Recording permission.
 
 ### iOS & iPadOS
 
@@ -74,7 +70,7 @@ bash mobile/build-app.sh iphoneos
 
 ## Adaptive Remote Screen
 
-When connected to a Full Host (Direct or Standalone Host), remote sessions from Direct, Store, and Mobile all support **Fit to window** / **Fit to iPad**: the remote host resizes a macOS `CGVirtualDisplay` in place so desktop windows and capture subscriptions survive orientation and window changes cleanly. When connected to a Basic Host (Store built-in sharing), clients automatically adapt UI controls to physical display view-only mode.
+When connected to ScreenSwoop Direct, all three clients support **Fit to window** or **Fit to iPad**. Direct resizes the virtual display in place so desktop windows and capture subscriptions survive orientation and window changes.
 
 ## License
 

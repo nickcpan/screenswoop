@@ -26,10 +26,6 @@ targets:
     dependencies:
       - package: SwiftDeskKit
         product: SwiftDeskCore
-      - package: SwiftDeskKit
-        product: SwiftDeskHostCore
-      - package: SwiftDeskKit
-        product: SwiftDeskHostIntegration
     settings:
       base:
         PRODUCT_MODULE_NAME: ScreenSwoopCommon
@@ -46,13 +42,10 @@ targets:
         product: SwiftDeskCore
       - package: SwiftDeskKit
         product: SwiftDeskClient
-      - package: SwiftDeskKit
-        product: SwiftDeskHostCore
-      - package: SwiftDeskKit
-        product: SwiftDeskHostIntegration
     settings:
       base:
         PRODUCT_MODULE_NAME: SwiftDesk
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) STORE"
         DEFINES_MODULE: YES
 
   ScreenSwoopStore:
@@ -87,12 +80,6 @@ targets:
         product: SwiftDeskCore
       - package: SwiftDeskKit
         product: SwiftDeskClient
-      - package: SwiftDeskKit
-        product: SwiftDeskHostCore
-      - package: SwiftDeskKit
-        product: SwiftDeskHostBasic
-      - package: SwiftDeskKit
-        product: SwiftDeskHostIntegration
     settings:
       base:
         PRODUCT_NAME: ScreenSwoop

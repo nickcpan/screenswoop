@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import SwiftDeskCore
+@testable import SwiftDeskHostCore
 @testable import SwiftDeskKit
 
 final class SecurityTests: XCTestCase {

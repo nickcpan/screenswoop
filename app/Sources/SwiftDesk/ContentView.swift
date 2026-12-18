@@ -100,7 +100,8 @@ struct ContentView: View {
     private var showsDesktop: Bool { frameFormat != nil && core.sessionID != nil }
 
     private var showsWelcome: Bool {
-        !CommandLine.arguments.contains("--local-test")
+        core.profile.product.hasEmbeddedHost
+            && !CommandLine.arguments.contains("--local-test")
             && OnboardingPolicy.shouldShow(
                 completed: onboardingCompleted,
                 hasSavedHosts: !hosts.hosts.isEmpty,
@@ -265,13 +266,15 @@ struct ContentView: View {
             }
             if peerID.isEmpty { peerID = previousPeerID }
             if let host = hosts.host(for: peerID) { forceRelay = host.forceRelay }
-            if !onboardingCompleted, (!hosts.hosts.isEmpty || !previousPeerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+            if core.profile.product.hasEmbeddedHost,
+               !onboardingCompleted,
+               (!hosts.hosts.isEmpty || !previousPeerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 onboardingCompleted = true
             }
             if !core.isPreview { core.connect() }
-            if !core.isPreview { access.refresh() }
+            if core.profile.product.hasEmbeddedHost, !core.isPreview { access.refresh() }
             #if DEBUG
-            if CommandLine.arguments.contains("--local-test") {
+            if core.profile.product.hasEmbeddedHost, CommandLine.arguments.contains("--local-test") {
                 runLocalSelfTest()
             }
             #endif
@@ -298,6 +301,7 @@ struct ContentView: View {
             if core.sessionReady { core.setFPS(effectiveTargetFPS()) }
         }
         .onChange(of: core.connected) { _, connected in
+            guard core.profile.product.hasEmbeddedHost else { return }
             if connected { access.refresh() } else { access.disconnected() }
         }
         .onChange(of: access.snapshot) { _, snapshot in
@@ -335,6 +339,7 @@ struct ContentView: View {
     }
 
     private func handleOnboardingChoice(_ choice: OnboardingChoice) {
+        guard core.profile.product.hasEmbeddedHost else { return }
         onboardingCompleted = true
         switch choice {
         case .connectOnly:
@@ -380,7 +385,8 @@ struct ContentView: View {
     private var windowControls: some ToolbarContent {
         if !showsDesktop, !showsWelcome {
             ToolbarItem(placement: .principal) {
-                Text(l10n(homePage == .connect ? "Connect" : "Share This Mac"))
+                let page = homePage.available(hasEmbeddedHost: core.profile.product.hasEmbeddedHost)
+                Text(l10n(page == .connect ? "Connect" : "Share This Mac"))
                     .font(DeskStyle.body.weight(.medium)).foregroundStyle(.secondary)
             }
         }
@@ -543,7 +549,7 @@ struct ContentView: View {
             if !core.remoteInputAllowed {
                 Label(
                     core.peerHostEdition == .basic
-                        ? l10n("View-only session. The remote Mac is using ScreenSwoop’s basic screen sharing.")
+                        ? l10n("View-only session. The remote Mac only supports screen viewing.")
                         : l10n("View-only session. On the remote Mac, open Share This Mac and enable Accessibility & input, then reconnect."),
                     systemImage: "hand.raised"
                 )

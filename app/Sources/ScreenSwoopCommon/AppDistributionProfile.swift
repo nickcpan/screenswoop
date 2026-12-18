@@ -4,11 +4,8 @@
 import AppKit
 import Foundation
 import SwiftDeskCore
-import SwiftDeskHostCore
-import SwiftDeskHostIntegration
 
-/// Dependency-injection container describing the active ScreenSwoop distribution build
-/// (Direct, Store, or Standalone Host) without scattering `#if STORE` conditionals across UI code.
+/// Only Direct supplies the factory for a local sharing service.
 public final class AppDistributionProfile: @unchecked Sendable {
     public let product: ProductCapabilities
     public let appDisplayName: String
@@ -16,10 +13,9 @@ public final class AppDistributionProfile: @unchecked Sendable {
     public let logRelativePath: String
     public let keychainService: String
     public let appGroupIdentifier: String?
-    public let bundleIdentifiers: ScreenSwoopBundleIdentifiers
     public let entitlements: any PurchaseEntitlements
     public let hostHelpURL: URL
-    public let makeHostRuntime: @Sendable () -> any HostRuntime
+    public let makeHost: HostFactory?
     /// Optional non-sandboxed relaunch action (nil in App Store Sandbox builds so `/bin/sh` is never spawned).
     public let relaunchApp: (@MainActor () -> Bool)?
 
@@ -29,11 +25,10 @@ public final class AppDistributionProfile: @unchecked Sendable {
         identityRelativePath: String,
         logRelativePath: String,
         keychainService: String,
-        appGroupIdentifier: String? = ScreenSwoopAppGroup.identifier(),
-        bundleIdentifiers: ScreenSwoopBundleIdentifiers = .default,
+        appGroupIdentifier: String? = ScreenSwoopAppGroup.currentIdentifier(),
         entitlements: any PurchaseEntitlements = DefaultPurchaseEntitlements.freeAndSelfHosted,
         hostHelpURL: URL = URL(string: "https://github.com/nickcpan/screenswoop#screenswoop-host")!,
-        makeHostRuntime: @escaping @Sendable () -> any HostRuntime,
+        makeHost: HostFactory? = nil,
         relaunchApp: (@MainActor () -> Bool)? = nil
     ) {
         self.product = product
@@ -42,21 +37,20 @@ public final class AppDistributionProfile: @unchecked Sendable {
         self.logRelativePath = logRelativePath
         self.keychainService = keychainService
         self.appGroupIdentifier = appGroupIdentifier
-        self.bundleIdentifiers = bundleIdentifiers
         self.entitlements = entitlements
         self.hostHelpURL = hostHelpURL
-        self.makeHostRuntime = makeHostRuntime
+        self.makeHost = product.hasEmbeddedHost ? makeHost : nil
         self.relaunchApp = relaunchApp
     }
 
-    /// Team-scoped App Group container URL (`<TeamID>.screenswoop`) shared by Store, Direct, and Standalone Host.
+    /// Team-scoped App Group container URL (`<TeamID>.screenswoop`) shared by Store and Direct.
     /// `nil` for ad-hoc builds without the App Group entitlement.
     public var sharedIdentityDirectoryURL: URL? {
         guard let appGroupIdentifier, !appGroupIdentifier.isEmpty else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
     }
 
-    /// Shared defaults domain for host credentials and network settings. `incomingEnabled` stays per-app.
+    /// Client preferences only. Local sharing credentials stay in Direct.
     public var sharedDefaults: UserDefaults? {
         guard let appGroupIdentifier, !appGroupIdentifier.isEmpty else { return nil }
         return UserDefaults(suiteName: appGroupIdentifier)
@@ -75,10 +69,11 @@ public final class AppDistributionProfile: @unchecked Sendable {
             .appendingPathComponent(logRelativePath)
     }
 
-    public var effectiveBundleIdentifier: String {
-        Bundle.main.bundleIdentifier
-            ?? bundleIdentifiers.bundleID(for: product.channel)
-            ?? bundleIdentifiers.direct
+    public func loadIdentity() -> DeviceIdentity {
+        if let directory = sharedIdentityDirectoryURL {
+            return SharedDeviceIdentityStore.loadOrCreate(in: directory)
+        }
+        return (try? DeviceIdentity.loadOrCreate(at: fallbackIdentityFileURL)) ?? DeviceIdentity()
     }
 
     /// Fallback profile used in unit tests and previews when no executable entry point has configured a runtime.
@@ -89,23 +84,15 @@ public final class AppDistributionProfile: @unchecked Sendable {
         switch channel {
         case .direct: product = .direct
         case .appStore: product = .appStore
-        case .standaloneHost: product = .standaloneHost
         case .iosAppStore: product = .iosAppStore
         }
         return AppDistributionProfile(
             product: product,
-            appDisplayName: channel == .standaloneHost ? "ScreenSwoop Host" : "ScreenSwoop",
-            identityRelativePath: channel == .standaloneHost ? "ScreenSwoopHost/device-identity.key" : "ScreenSwoop/device-identity.key",
-            logRelativePath: channel == .standaloneHost ? "ScreenSwoopHost/screenswoop-host.log" : "ScreenSwoop/screenswoop.log",
+            appDisplayName: "ScreenSwoop",
+            identityRelativePath: "ScreenSwoop/device-identity.key",
+            logRelativePath: "ScreenSwoop/screenswoop.log",
             keychainService: channel == .appStore ? "xyz.pan1c.remote.store.connection" : "xyz.pan1c.remote.connection",
-            appGroupIdentifier: nil,
-            makeHostRuntime: {
-                FrameSourceHostRuntime(
-                    frameSource: SyntheticFrameSource(width: 1280, height: 720, scaleFactor: 2.0),
-                    edition: product.embeddedHostEdition ?? .synthetic,
-                    capabilities: product.embeddedHostEdition == .basic ? .basicDefault : .fullDefault
-                )
-            }
+            appGroupIdentifier: nil
         )
     }
 }

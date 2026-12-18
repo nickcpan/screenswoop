@@ -46,6 +46,25 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    func testStoreHostHelpIsLocalized() {
+        let examples: [(AppLanguage, String)] = [
+            (.english, "Learn More"),
+            (.simplifiedChinese, "了解更多"),
+            (.traditionalChinese, "進一步瞭解"),
+            (.japanese, "詳しく見る"),
+            (.german, "Weitere Informationen"),
+            (.french, "En savoir plus"),
+        ]
+        let description = "Want to access this Mac remotely?"
+        for (language, learnMore) in examples {
+            let l10n = Localization(language)
+            XCTAssertEqual(l10n("Learn More"), learnMore)
+            if language != .english {
+                XCTAssertNotEqual(l10n(description), description)
+            }
+        }
+    }
+
     func testExistingErrorCanBeRenderedInAnotherLanguage() {
         let error = LocalizedMessage("Couldn’t check permissions. %@", "Not connected to the ScreenSwoop core")
         XCTAssertEqual(Localization(.english).message(error),
