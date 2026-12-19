@@ -59,6 +59,14 @@ final class SavedHostsTests: XCTestCase {
         XCTAssertEqual(hosts.hosts.map(\.id), ["2"])
     }
 
+    func testDifferentDeviceIDFormatsReferToOneMac() async {
+        let hosts = SavedHosts(preview: [])
+        hosts.save(id: "a4f92b1c8e3d7f01", name: "Studio", forceRelay: true)
+        hosts.recordConnection(id: "A4F9-2B1C-8E3D-7F01", hostname: "Mac", forceRelay: false)
+        XCTAssertEqual(hosts.hosts.count, 1)
+        XCTAssertEqual(hosts.host(for: "a4f9 2b1c 8e3d 7f01")?.name, "Studio")
+    }
+
     func testBlankIDsAreIgnoredAndAddressesKeepTheirSyntax() async {
         let hosts = SavedHosts(preview: [])
         hosts.save(id: "\n ", name: "Blank", forceRelay: false)

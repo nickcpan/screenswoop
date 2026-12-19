@@ -211,7 +211,6 @@
 "Large Text" = "Grand texte";
 "Larger Text" = "Texte plus grand";
 "Last connected %@" = "Dernière connexion : %@";
-"Leave blank to try a saved password." = "Laissez le champ vide pour essayer un mot de passe enregistré.";
 "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute." = "Permettez à vos autres Mac ou à votre iPad d’afficher et de contrôler ce Mac. Configuration guidée en une minute.";
 "Lets an authorized connection click, type and control apps." = "Permet aux connexions autorisées de cliquer, de saisir du texte et de contrôler les applications.";
 "Lets an authorized connection see this Mac’s screen." = "Permet aux connexions autorisées de voir l’écran de ce Mac.";
@@ -309,7 +308,6 @@
 "Direct IP only" = "IP directe uniquement";
 "Save" = "Enregistrer";
 "Save Changes" = "Enregistrer les modifications";
-"After connecting, save this Mac and store its connection password in your keychain." = "Après la connexion, enregistrer ce Mac et conserver son mot de passe dans le trousseau.";
 "Saved IDs and addresses stay on this Mac." = "Les identifiants et adresses enregistrés restent sur ce Mac.";
 "Saved Mac filter" = "Filtrer les Mac enregistrés";
 "Saved Macs" = "Mac enregistrés";
@@ -367,7 +365,6 @@
 "Temporary or permanent" = "Temporaire ou permanent";
 "Temporary password" = "Mot de passe temporaire";
 "The connection closed before the remote screen opened." = "La connexion s’est fermée avant l’affichage de l’écran distant.";
-"Select “Remember this Mac” when connecting to save its password in your keychain." = "Lors de la connexion, choisissez de mémoriser ce Mac pour enregistrer son mot de passe dans le trousseau.";
 "The host screen is locked. Unlock it to control apps and move windows." = "L’écran de l’hôte est verrouillé. Déverrouillez-le pour contrôler les applications et déplacer les fenêtres.";
 "The host service did not respond. Try again." = "Le service hôte ne répond pas. Réessayez.";
 "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect." = "Le service hôte n’a pas démarré. Vérifiez que ScreenSwoop.app contient le service de connexion, puis reconnectez-vous.";
@@ -484,3 +481,19 @@
 "On the same network or VPN, use the IP address shown under Share This Mac." = "Sur le même réseau ou VPN, saisissez l’adresse IP indiquée dans « Partager ce Mac » sur le Mac distant.";
 "Use an IP address on the local network or a device ID over the internet." = "Utilisez l’adresse IP sur le réseau local ou l’identifiant de l’appareil par Internet.";
 "Use an IP address on the local network or a device ID with a relay over the internet." = "Utilisez l’adresse IP sur le réseau local ou un relais et l’identifiant de l’appareil par Internet.";
+"Saved" = "Enregistré";
+"Mac saved" = "Mac enregistré";
+"Password saved" = "Mot de passe enregistré";
+"Remember password" = "Mémoriser le mot de passe";
+"Update saved password" = "Mettre à jour le mot de passe";
+"Save this Mac after connecting." = "Enregistrer ce Mac une fois la connexion établie.";
+"Save the password in your keychain after connecting." = "Enregistrer le mot de passe dans le trousseau une fois la connexion établie.";
+"Select “Remember password” when connecting to save it in your keychain." = "À la connexion, cochez « Mémoriser le mot de passe » pour l’enregistrer dans le trousseau.";
+"The saved password will be used." = "Le mot de passe enregistré sera utilisé.";
+"Forget password…" = "Oublier le mot de passe…";
+"Forget password?" = "Oublier le mot de passe ?";
+"Forget password" = "Oublier le mot de passe";
+"Remove the password for %@ from your keychain and keep the Mac saved?" = "Supprimer le mot de passe de %@ du trousseau ? Le Mac restera enregistré.";
+"Couldn’t remove the password." = "Impossible de supprimer le mot de passe.";
+"Couldn’t save the password to your keychain." = "Impossible d’enregistrer le mot de passe dans le trousseau.";
+"Couldn’t read the saved password. Enter the current password." = "Impossible de lire le mot de passe enregistré. Saisissez le mot de passe actuel.";

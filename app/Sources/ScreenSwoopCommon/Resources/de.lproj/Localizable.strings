@@ -211,7 +211,6 @@
 "Large Text" = "Große Schrift";
 "Larger Text" = "Größere Schrift";
 "Last connected %@" = "Zuletzt verbunden: %@";
-"Leave blank to try a saved password." = "Lass das Feld leer, um ein gespeichertes Passwort zu verwenden.";
 "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute." = "Erlaube deinen anderen Macs oder dem iPad, diesen Mac zu sehen und zu steuern. Dauert etwa eine Minute.";
 "Lets an authorized connection click, type and control apps." = "Erlaubt autorisierten Verbindungen zu klicken, zu tippen und Apps zu steuern.";
 "Lets an authorized connection see this Mac’s screen." = "Erlaubt autorisierten Verbindungen, den Bildschirm dieses Macs zu sehen.";
@@ -309,7 +308,6 @@
 "Direct IP only" = "Nur Direkt-IP";
 "Save" = "Sichern";
 "Save Changes" = "Änderungen sichern";
-"After connecting, save this Mac and store its connection password in your keychain." = "Nach erfolgreicher Verbindung diesen Mac speichern und sein Passwort im Schlüsselbund sichern.";
 "Saved IDs and addresses stay on this Mac." = "Gespeicherte IDs und Adressen bleiben auf diesem Mac.";
 "Saved Mac filter" = "Filter für gespeicherte Macs";
 "Saved Macs" = "Gespeicherte Macs";
@@ -367,7 +365,6 @@
 "Temporary or permanent" = "Temporär oder dauerhaft";
 "Temporary password" = "Temporäres Passwort";
 "The connection closed before the remote screen opened." = "Die Verbindung wurde getrennt, bevor der entfernte Bildschirm angezeigt werden konnte.";
-"Select “Remember this Mac” when connecting to save its password in your keychain." = "Aktiviere beim Verbinden die Option zum Merken dieses Mac, um sein Passwort im Schlüsselbund zu sichern.";
 "The host screen is locked. Unlock it to control apps and move windows." = "Der Host-Bildschirm ist gesperrt. Entsperre ihn, um Apps zu steuern und Fenster zu verschieben.";
 "The host service did not respond. Try again." = "Der Host-Dienst antwortet nicht. Versuche es erneut.";
 "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect." = "Der Host-Dienst wurde nicht gestartet. Prüfe, ob ScreenSwoop.app den Verbindungsdienst enthält, und verbinde dich erneut.";
@@ -484,3 +481,19 @@
 "On the same network or VPN, use the IP address shown under Share This Mac." = "Gib im selben Netzwerk oder VPN die IP-Adresse ein, die auf dem anderen Mac unter „Diesen Mac teilen“ steht.";
 "Use an IP address on the local network or a device ID over the internet." = "Verwende im lokalen Netzwerk die IP-Adresse und über das Internet die Geräte-ID.";
 "Use an IP address on the local network or a device ID with a relay over the internet." = "Verwende lokal die IP-Adresse und über das Internet ein Relay und die Geräte-ID.";
+"Saved" = "Gespeichert";
+"Mac saved" = "Mac gespeichert";
+"Password saved" = "Passwort gespeichert";
+"Remember password" = "Passwort merken";
+"Update saved password" = "Passwort aktualisieren";
+"Save this Mac after connecting." = "Diesen Mac nach erfolgreicher Verbindung speichern.";
+"Save the password in your keychain after connecting." = "Das Passwort nach erfolgreicher Verbindung im Schlüsselbund sichern.";
+"Select “Remember password” when connecting to save it in your keychain." = "Wähle beim Verbinden „Passwort merken“, um es im Schlüsselbund zu sichern.";
+"The saved password will be used." = "Das gespeicherte Passwort wird verwendet.";
+"Forget password…" = "Passwort löschen…";
+"Forget password?" = "Passwort löschen?";
+"Forget password" = "Passwort löschen";
+"Remove the password for %@ from your keychain and keep the Mac saved?" = "Passwort für %@ aus dem Schlüsselbund löschen? Der Mac bleibt gespeichert.";
+"Couldn’t remove the password." = "Das Passwort konnte nicht gelöscht werden.";
+"Couldn’t save the password to your keychain." = "Das Passwort konnte nicht im Schlüsselbund gesichert werden.";
+"Couldn’t read the saved password. Enter the current password." = "Gespeichertes Passwort nicht lesbar. Gib das aktuelle Passwort ein.";

@@ -175,6 +175,9 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var sessionID: UUID?
     @Published private(set) var sessionReady = false
     @Published private(set) var passwordRequested = false
+    @Published var passwordSaveFailed = false
+    @Published private(set) var savedPasswordAccounts = Set<String>()
+    private var passwordLookup: Task<Void, Never>?
     @Published private(set) var connectionState: String = "idle"
     @Published private(set) var sessionQuality = SessionQuality()
     @Published private(set) var lastError: LocalizedMessage?
@@ -373,6 +376,7 @@ public final class CoreClient: ObservableObject {
         guard !connected else { return }
         lastError = nil
         connected = true
+        refreshSavedPasswords()
         syncNetworkState()
         refreshStatus()
         host?.startLifecycle()
@@ -543,8 +547,10 @@ public final class CoreClient: ObservableObject {
         incomingEnabled: Bool = true,
         permanentPasswordSet: Bool = true,
         directAccessEnabled: Bool = true,
-        relayStatus: HostRelayStatus? = nil
+        relayStatus: HostRelayStatus? = nil,
+        savedPasswordAccounts: Set<String> = []
     ) {
+        self.savedPasswordAccounts = savedPasswordAccounts
         connected = true
         hasRelay = relayStatus != nil
         previewRelayStatus = incomingEnabled && directAccessEnabled ? relayStatus ?? .offline : .offline
@@ -605,13 +611,40 @@ public final class CoreClient: ObservableObject {
         }
     }
 
+    func refreshSavedPasswords() {
+        guard connected, !isPreview else { return }
+        passwordLookup?.cancel()
+        let service = profile.keychainService
+        passwordLookup = Task { [weak self] in
+            do {
+                let accounts = try await Task.detached {
+                    try ConnectionCredential.savedAccounts(service: service)
+                }.value
+                guard !Task.isCancelled else { return }
+                self?.savedPasswordAccounts = accounts
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.log("Could not check saved passwords: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func forgetPassword(for peer: String) throws {
+        let account = SavedHosts.normalize(peer)
+        if !isPreview {
+            try ConnectionCredential.remove(for: account, service: profile.keychainService)
+        }
+        savedPasswordAccounts.remove(account)
+        refreshSavedPasswords()
+    }
+
     // MARK: - Remote Viewer Session (SwiftDeskClient over QUIC)
 
     func startSession(
         peer: String,
         password: String,
         rememberPassword: Bool = false,
-        useSavedPassword: Bool? = nil,
+        useSavedPassword: Bool = false,
         forceRelay: Bool,
         audioEnabled: Bool = RemoteAudioPreference.defaultValue,
         clipboardMode: ClipboardSyncMode = ClipboardSyncMode.defaultValue,
@@ -694,19 +727,33 @@ public final class CoreClient: ObservableObject {
                     }
                 }
 
-                let canLoadSavedPassword = (useSavedPassword ?? rememberPassword) && !isMockPeer
+                let service = self.profile.keychainService
+                let canLoadSavedPassword = useSavedPassword && !isMockPeer
                 let canSavePassword = rememberPassword && !isMockPeer
                 if canLoadSavedPassword, password.isEmpty {
+                    let saved: ConnectionCredential?
                     do {
-                        if let saved = try ConnectionCredential.load(for: trimmedPeer) {
-                            effectivePassword = saved.password
-                            if !saved.hostDeviceID.isEmpty {
-                                discoveredID = saved.hostDeviceID
-                            }
-                            usedSavedCredential = true
-                        }
+                        saved = try await Task.detached {
+                            try ConnectionCredential.load(for: trimmedPeer, service: service)
+                        }.value
                     } catch {
+                        guard self.sessionID == newSessionID, !Task.isCancelled else { return }
                         self.log("Could not load saved password: \(error.localizedDescription)")
+                        self.passwordRequested = true
+                        self.lastError = "Couldn’t read the saved password. Enter the current password."
+                        self.connectionState = "authentication required"
+                        return
+                    }
+                    guard self.sessionID == newSessionID, !Task.isCancelled else { return }
+                    if let saved {
+                        usedSavedCredential = true
+                        if looksLikeDeviceID(trimmedPeer), normalizeDeviceID(saved.hostDeviceID) != trimmedPeer {
+                            throw AuthHandshakeError.unexpectedHostDeviceID(expected: trimmedPeer, actual: saved.hostDeviceID)
+                        }
+                        effectivePassword = saved.password
+                        discoveredID = saved.hostDeviceID
+                    } else {
+                        self.savedPasswordAccounts.remove(trimmedPeer)
                     }
                 }
 
@@ -803,8 +850,11 @@ public final class CoreClient: ObservableObject {
                 self.log("connected to \(info.hostName) (\(info.hostDeviceID)) via \(isRelayPath ? "E2EE Relay" : "Direct QUIC") + HEVC")
                 if canSavePassword, !password.isEmpty {
                     do {
-                        try ConnectionCredential(password: password, hostDeviceID: info.hostDeviceID).save(for: trimmedPeer)
+                        try ConnectionCredential(password: password, hostDeviceID: info.hostDeviceID).save(for: trimmedPeer, service: service)
+                        self.savedPasswordAccounts.insert(trimmedPeer)
+                        self.refreshSavedPasswords()
                     } catch {
+                        self.passwordSaveFailed = true
                         self.log("Could not save the connection password: \(error.localizedDescription)")
                     }
                 }

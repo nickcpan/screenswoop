@@ -79,6 +79,7 @@ struct ContentView: View {
     @State private var forceRelay = false
     @AppStorage("rememberConnections") private var rememberHost = true
     @State private var connectionRelay = false
+    @State private var recordHost = false
     @State private var showsSessionControls = false
     @State private var remoteViewSize: CGSize = .zero
     @State private var viewportTask: Task<Void, Never>?
@@ -253,6 +254,7 @@ struct ContentView: View {
                 selectedDisplay = .adaptive
             }
             core.onConnected = {
+                rememberConnection()
                 resetViewportRequest()
                 core.setFPS(effectiveTargetFPS())
                 core.setImageQuality(imageQuality)
@@ -300,6 +302,12 @@ struct ContentView: View {
         .onChange(of: targetFrameRate) { _, _ in
             if core.sessionReady { core.setFPS(effectiveTargetFPS()) }
         }
+        .onChange(of: hosts.hosts) { previous, current in
+            let id = SavedHosts.normalize(previousPeerID)
+            if previous.contains(where: { $0.id == id }), !current.contains(where: { $0.id == id }) {
+                previousPeerID = ""
+            }
+        }
         .onChange(of: core.connected) { _, connected in
             guard core.profile.product.hasEmbeddedHost else { return }
             if connected { access.refresh() } else { access.disconnected() }
@@ -309,11 +317,8 @@ struct ContentView: View {
                 onboardingCompleted = true
             }
         }
-        .onChange(of: core.sessionReady) { _, ready in
-            if ready { rememberConnection() }
-        }
-        .onChange(of: core.peerHostname) { _, _ in
-            if core.sessionReady { rememberConnection() }
+        .alert(l10n("Couldn’t save the password to your keychain."), isPresented: $core.passwordSaveFailed) {
+            Button(l10n("OK")) {}
         }
         .onChange(of: core.peerSupportsAdaptiveDisplay) { _, supported in
             if supported {
@@ -354,19 +359,20 @@ struct ContentView: View {
         }
     }
 
-    private func beginConnection() {
+    private func beginConnection(rememberPassword: Bool) {
         let id = SavedHosts.normalize(peerID)
         guard !id.isEmpty, core.connected else { return }
         let target = core.connectionTarget(id, forceRelay: forceRelay)
         guard target != .deviceID || core.hasRelay else { return }
         peerID = id
         connectionRelay = target == .deviceID && forceRelay
+        recordHost = rememberHost || hosts.host(for: id) != nil
         if core.sessionID != nil { core.closeSession() }
         core.startSession(
             peer: id,
             password: password,
-            rememberPassword: rememberHost,
-            useSavedPassword: rememberHost || hosts.host(for: id) != nil,
+            rememberPassword: recordHost && rememberPassword,
+            useSavedPassword: hosts.host(for: id) != nil || core.savedPasswordAccounts.contains(id),
             forceRelay: connectionRelay,
             audioEnabled: defaultRemoteAudioEnabled,
             clipboardMode: defaultClipboardMode,
@@ -378,7 +384,7 @@ struct ContentView: View {
 
     private func rememberConnection() {
         password = ""
-        guard rememberHost || hosts.host(for: core.peerID) != nil else { return }
+        guard recordHost else { return }
         previousPeerID = core.peerID
         hosts.recordConnection(id: core.peerID, hostname: core.peerHostname, forceRelay: connectionRelay)
     }

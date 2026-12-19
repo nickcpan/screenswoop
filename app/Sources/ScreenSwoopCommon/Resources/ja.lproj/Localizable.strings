@@ -211,7 +211,6 @@
 "Large Text" = "大きい文字";
 "Larger Text" = "文字をかなり大きく";
 "Last connected %@" = "最終接続：%@";
-"Leave blank to try a saved password." = "空欄のままにすると、保存済みのパスワードを試します。";
 "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute." = "他の Mac や iPad からこの Mac を表示・操作できるようにします。設定は約 1 分で完了します。";
 "Lets an authorized connection click, type and control apps." = "許可した接続でクリック、入力、アプリの操作ができます。";
 "Lets an authorized connection see this Mac’s screen." = "許可した接続でこの Mac の画面を閲覧できます。";
@@ -309,7 +308,6 @@
 "Direct IP only" = "ダイレクト IP のみ";
 "Save" = "保存";
 "Save Changes" = "変更を保存";
-"After connecting, save this Mac and store its connection password in your keychain." = "接続に成功したら、このMacを保存し、接続パスワードをキーチェーンに保存します。";
 "Saved IDs and addresses stay on this Mac." = "保存した ID とアドレスはこの Mac に残ります。";
 "Saved Mac filter" = "保存済み Mac の絞り込み";
 "Saved Macs" = "保存済みの Mac";
@@ -367,7 +365,6 @@
 "Temporary or permanent" = "一時パスワードまたは固定パスワード";
 "Temporary password" = "一時パスワード";
 "The connection closed before the remote screen opened." = "リモート画面が表示される前に接続が切れました。";
-"Select “Remember this Mac” when connecting to save its password in your keychain." = "接続時にこのMacを記憶するオプションを選ぶと、パスワードがキーチェーンに保存されます。";
 "The host screen is locked. Unlock it to control apps and move windows." = "ホストの画面はロック中です。アプリの操作やウインドウの移動にはロック解除が必要です。";
 "The host service did not respond. Try again." = "ホストサービスが応答しませんでした。もう一度お試しください。";
 "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect." = "ホストサービスが起動しませんでした。ScreenSwoop.app に接続サービスが含まれていることを確認して再接続してください。";
@@ -484,3 +481,19 @@
 "On the same network or VPN, use the IP address shown under Share This Mac." = "同じネットワークまたは VPN では、相手の「この Mac を共有」に表示される IP アドレスを入力します。";
 "Use an IP address on the local network or a device ID over the internet." = "ローカルネットワークでは IP アドレス、インターネット経由ではデバイス ID を使います。";
 "Use an IP address on the local network or a device ID with a relay over the internet." = "ローカルでは IP アドレス、インターネット経由ではリレーとデバイス ID で接続します。";
+"Saved" = "保存済み";
+"Mac saved" = "保存済みのMac";
+"Password saved" = "パスワード保存済み";
+"Remember password" = "パスワードを保存";
+"Update saved password" = "保存したパスワードを更新";
+"Save this Mac after connecting." = "接続後にこのMacを保存します。";
+"Save the password in your keychain after connecting." = "接続後にパスワードをキーチェーンに保存します。";
+"Select “Remember password” when connecting to save it in your keychain." = "接続時に「パスワードを保存」を選ぶと、キーチェーンに保存されます。";
+"The saved password will be used." = "保存したパスワードで接続します。";
+"Forget password…" = "パスワードを削除…";
+"Forget password?" = "パスワードを削除しますか？";
+"Forget password" = "パスワードを削除";
+"Remove the password for %@ from your keychain and keep the Mac saved?" = "%@ のパスワードをキーチェーンから削除しますか？Macはリストに残ります。";
+"Couldn’t remove the password." = "パスワードを削除できませんでした。";
+"Couldn’t save the password to your keychain." = "パスワードをキーチェーンに保存できませんでした。";
+"Couldn’t read the saved password. Enter the current password." = "保存したパスワードを読み込めません。現在のパスワードを入力してください。";

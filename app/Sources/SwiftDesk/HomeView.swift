@@ -25,7 +25,7 @@ struct HomeView: View {
     @Binding var password: String
     @Binding var forceRelay: Bool
     @Binding var rememberHost: Bool
-    let connect: () -> Void
+    let connect: (_ rememberPassword: Bool) -> Void
 
     @EnvironmentObject private var core: CoreClient
     @EnvironmentObject private var hosts: SavedHosts
@@ -37,6 +37,8 @@ struct HomeView: View {
     @State private var showsConnectionOptions = false
     @State private var showsPassword = false
     @State private var showsConnectPassword = false
+    @State private var rememberPasswordOverride: Bool?
+    @State private var confirmsForgetPassword = false
     @StateObject private var localNetwork = LocalNetworkAddresses()
     @State private var copied: Credential?
     @State private var search = ""
@@ -60,6 +62,28 @@ struct HomeView: View {
     private var target: ConnectionTarget { core.connectionTarget(peerID, forceRelay: forceRelay) }
     private var needsRelay: Bool { target == .deviceID && !core.hasRelay }
     private var matchingHosts: [SavedHost] { hosts.matching(search, favoritesOnly: favoritesOnly) }
+    private var account: String { SavedHosts.normalize(peerID) }
+    private var savedMac: Bool { hosts.host(for: account) != nil }
+    private var hasSavedPassword: Bool { core.savedPasswordAccounts.contains(account) }
+    private var usingSavedPassword: Bool { hasSavedPassword && password.isEmpty && !core.passwordRequested }
+    private var rememberPassword: Bool {
+        (savedMac || rememberHost) && (rememberPasswordOverride ?? hasSavedPassword)
+    }
+
+    private func selectPeer(_ value: String) {
+        if SavedHosts.normalize(value) != account {
+            password = ""
+            showsConnectPassword = false
+            rememberPasswordOverride = nil
+        }
+        peerID = value
+    }
+
+    private func removePassword(for peer: String) throws {
+        try core.forgetPassword(for: peer)
+        if account == peer { rememberPasswordOverride = nil }
+    }
+
     private var effectiveDirectAccessPort: String {
         core.directAccessPort.isEmpty ? String(NetworkSettings.defaultDirectAccessPort) : core.directAccessPort
     }
@@ -88,10 +112,9 @@ struct HomeView: View {
                                         Text(l10n("Local network discovery")).font(DeskStyle.sectionTitle)
                                         ForEach(core.discoveredHosts) { host in
                                             Button {
-                                                if peerID != host.deviceID { password = "" }
-                                                peerID = host.deviceID
+                                                selectPeer(host.deviceID)
                                                 forceRelay = false
-                                                connect()
+                                                connect(rememberPassword)
                                             } label: {
                                                 HStack {
                                                     Label(host.name, systemImage: "desktopcomputer").lineLimit(1)
@@ -149,7 +172,7 @@ struct HomeView: View {
         .confirmationDialog(l10n("Remove saved Mac?"), isPresented: $confirmsRemoval, presenting: removingHost) { host in
             Button(l10n("Remove %@", host.displayName), role: .destructive) {
                 do {
-                    if !core.isPreview { try ConnectionCredential.remove(for: host.id) }
+                    try removePassword(for: host.id)
                     hosts.remove(host)
                 } catch {
                     credentialRemovalError = error.localizedDescription
@@ -159,10 +182,29 @@ struct HomeView: View {
         } message: { _ in
             Text(l10n("This removes the saved Mac and its connection password from your keychain."))
         }
-        .alert(l10n("Remove saved Mac?"), isPresented: Binding(get: { credentialRemovalError != nil }, set: { if !$0 { credentialRemovalError = nil } })) {
+        .confirmationDialog(l10n("Forget password?"), isPresented: $confirmsForgetPassword) {
+            Button(l10n("Forget password"), role: .destructive) {
+                do { try removePassword(for: account) }
+                catch { credentialRemovalError = error.localizedDescription }
+            }
+            Button(l10n("Cancel"), role: .cancel) {}
+        } message: {
+            Text(l10n("Remove the password for %@ from your keychain and keep the Mac saved?", account))
+        }
+        .alert(l10n("Couldn’t remove the password."), isPresented: Binding(get: { credentialRemovalError != nil }, set: { if !$0 { credentialRemovalError = nil } })) {
             Button(l10n("OK")) { credentialRemovalError = nil }
         } message: {
             Text(credentialRemovalError ?? "")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            core.refreshSavedPasswords()
+        }
+        .onAppear { core.refreshSavedPasswords() }
+        .onChange(of: core.sessionReady) { _, ready in
+            if ready {
+                rememberPasswordOverride = nil
+                showsConnectPassword = false
+            }
         }
         .task(id: copied) {
             guard copied != nil else { return }
@@ -182,7 +224,7 @@ struct HomeView: View {
             }
         }
         .onChange(of: core.passwordRequested) { _, needsPassword in
-            if needsPassword { password = ""; focusedField = .password }
+            if needsPassword { password = ""; showsConnectPassword = false; focusedField = .password }
         }
     }
 
@@ -299,21 +341,16 @@ struct HomeView: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 14) {
-                        Toggle(l10n("Remember this Mac"), isOn: $rememberHost).toggleStyle(.checkbox)
-                            .help(l10n("After connecting, save this Mac and store its connection password in your keychain."))
-                        Spacer(minLength: 0)
-                        if core.sessionID != nil {
-                            Button(l10n("Cancel")) { core.closeSession() }.keyboardShortcut(.cancelAction)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            rememberOptions.fixedSize()
+                            Spacer(minLength: 0)
+                            connectButtons.fixedSize()
                         }
-                        Button(action: connect) {
-                            HStack(spacing: 8) {
-                                Text(l10n(core.passwordRequested ? "Try Again" : "Connect"))
-                                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
-                            }.frame(minWidth: 90)
+                        VStack(alignment: .leading, spacing: 12) {
+                            rememberOptions
+                            HStack { Spacer(); connectButtons }
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                        .disabled(!canSubmitQuickConnect)
                     }
                 }
                 if let message = core.lastError, !message.isEmpty {
@@ -346,6 +383,46 @@ struct HomeView: View {
                     connectionOptions
                 }
             }
+        }
+    }
+
+    private var rememberOptions: some View {
+        HStack(spacing: 14) {
+            if savedMac {
+                Label(l10n("Mac saved"), systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+            } else {
+                Toggle(l10n("Remember this Mac"), isOn: $rememberHost)
+                    .help(l10n("Save this Mac after connecting."))
+            }
+            if usingSavedPassword {
+                Button(l10n("Forget password…")) { confirmsForgetPassword = true }
+                    .buttonStyle(.link)
+            } else {
+                Toggle(l10n(hasSavedPassword ? "Update saved password" : "Remember password"), isOn: Binding(
+                    get: { rememberPassword },
+                    set: { rememberPasswordOverride = $0 }
+                ))
+                .disabled(account.isEmpty || (!savedMac && !rememberHost))
+                .help(l10n("Save the password in your keychain after connecting."))
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private var connectButtons: some View {
+        HStack(spacing: 14) {
+            if core.sessionID != nil {
+                Button(l10n("Cancel")) { core.closeSession() }.keyboardShortcut(.cancelAction)
+            }
+            Button { connect(rememberPassword) } label: {
+                HStack(spacing: 8) {
+                    Text(l10n(core.passwordRequested ? "Try Again" : "Connect"))
+                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+                }.frame(minWidth: 90)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+            .disabled(!canSubmitQuickConnect)
         }
     }
 
@@ -402,7 +479,7 @@ struct HomeView: View {
                     Text(l10n(target.label)).font(DeskStyle.detail).foregroundStyle(DeskStyle.accent)
                 }
             }
-            TextField(label, text: $peerID, prompt: Text(l10n(core.hasRelay ? "Enter an ID or address" : "e.g. 192.168.1.105")))
+            TextField(label, text: Binding(get: { peerID }, set: selectPeer), prompt: Text(l10n(core.hasRelay ? "Enter an ID or address" : "e.g. 192.168.1.105")))
                 .font(DeskStyle.body.monospacedDigit()).focused($focusedField, equals: .peerID)
                 .disabled(waitingForSession || core.sessionID != nil)
             if needsRelay {
@@ -418,14 +495,13 @@ struct HomeView: View {
     }
 
     private var passwordField: some View {
-        let canTrySavedPassword = !core.passwordRequested && (rememberHost || hosts.host(for: peerID) != nil)
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(l10n("Connection password")).fontWeight(.medium)
             HStack(spacing: 6) {
                 ConnectionPasswordField(
-                    prompt: l10n("Password, if needed"),
+                    prompt: usingSavedPassword ? "••••••••  " + l10n("Saved") : l10n("Password, if needed"),
                     text: $password,
-                    revealed: showsConnectPassword,
+                    revealed: showsConnectPassword && !usingSavedPassword,
                     isFocused: Binding(
                         get: { focusedField == .password },
                         set: { isFocused in
@@ -437,24 +513,34 @@ struct HomeView: View {
                         }
                     ),
                     onSubmit: {
-                        if canSubmitQuickConnect { connect() }
+                        if canSubmitQuickConnect { connect(rememberPassword) }
                     }
                 )
                 .disabled(waitingForSession)
-                Button {
-                    showsConnectPassword.toggle()
-                } label: {
-                    Image(systemName: showsConnectPassword ? "eye.slash" : "eye")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
+                .onChange(of: usingSavedPassword) { _, usingSaved in
+                    if usingSaved { showsConnectPassword = false }
                 }
-                .buttonStyle(.plain)
-                .disabled(waitingForSession)
-                .help(l10n(showsConnectPassword ? "Hide password" : "Show password"))
-                .accessibilityLabel(l10n(showsConnectPassword ? "Hide password" : "Show password"))
+                if usingSavedPassword {
+                    Image(systemName: "key.fill")
+                        .foregroundStyle(DeskStyle.accent)
+                        .frame(width: 24, height: 24)
+                        .accessibilityLabel(l10n("Password saved"))
+                } else {
+                    Button {
+                        showsConnectPassword.toggle()
+                    } label: {
+                        Image(systemName: showsConnectPassword ? "eye.slash" : "eye")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(waitingForSession)
+                    .help(l10n(showsConnectPassword ? "Hide password" : "Show password"))
+                    .accessibilityLabel(l10n(showsConnectPassword ? "Hide password" : "Show password"))
+                }
             }
-            Text(l10n(canTrySavedPassword ? "Leave blank to try a saved password." : "Enter the current password from the remote Mac."))
+            Text(l10n(usingSavedPassword ? "The saved password will be used." : "Enter the current password from the remote Mac."))
                 .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -532,6 +618,10 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(host.displayName).fontWeight(.medium).lineLimit(1)
+                    if core.savedPasswordAccounts.contains(host.id) {
+                        Image(systemName: "key.fill").font(.system(size: 10)).foregroundStyle(.secondary)
+                            .accessibilityLabel(l10n("Password saved")).help(l10n("Password saved"))
+                    }
                     if host.favorite {
                         Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.orange).accessibilityLabel(l10n("Favorite"))
                     }
@@ -551,12 +641,12 @@ struct HomeView: View {
             if route == .deviceID && !core.hasRelay {
                 relaySetupButton
             } else {
-                Button(l10n("Connect")) { peerID = host.id; password = ""; forceRelay = host.forceRelay; connect() }
+                Button(l10n("Connect")) { selectPeer(host.id); forceRelay = host.forceRelay; connect(rememberPassword) }
                     .disabled(!core.connected || waitingForSession || core.sessionID != nil)
                     .accessibilityLabel(l10n("Connect to %@", host.displayName))
             }
             Menu {
-                Button(l10n("Use in Quick Connect")) { peerID = host.id; password = ""; forceRelay = host.forceRelay; focusedField = .password }
+                Button(l10n("Use in Quick Connect")) { selectPeer(host.id); forceRelay = host.forceRelay; focusedField = .password }
                 Button(l10n(host.favorite ? "Remove from Favorites" : "Add to Favorites")) { hosts.toggleFavorite(host) }
                 Button(l10n("Edit Mac…")) { editor = EditorRequest(host: host) }
                 Button(l10n("Copy ID or Address")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(host.id, forType: .string) }
@@ -1088,7 +1178,7 @@ private struct SavedHostEditor: View {
                 }
             }
             .textFieldStyle(.roundedBorder).controlSize(.large).toggleStyle(.checkbox)
-            Text(l10n("Select “Remember this Mac” when connecting to save its password in your keychain."))
+            Text(l10n("Select “Remember password” when connecting to save it in your keychain."))
                 .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {

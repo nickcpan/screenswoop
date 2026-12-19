@@ -1,4 +1,5 @@
 import AppKit
+import SwiftDeskClient
 import ScreenSwoopCommon
 import Combine
 
@@ -59,9 +60,7 @@ public final class SavedHosts: ObservableObject {
     }
 
     nonisolated static func normalize(_ value: String) -> String {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let unspaced = trimmed.filter { !$0.isWhitespace }
-        return !unspaced.isEmpty && unspaced.allSatisfy(\.isNumber) ? unspaced : trimmed
+        ConnectionCredential.normalizedAccount(for: value)
     }
 
     func host(for id: String) -> SavedHost? {

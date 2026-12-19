@@ -211,7 +211,6 @@
 "Large Text" = "Large Text";
 "Larger Text" = "Larger Text";
 "Last connected %@" = "Last connected %@";
-"Leave blank to try a saved password." = "Leave blank to try a saved password.";
 "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute." = "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute.";
 "Lets an authorized connection click, type and control apps." = "Lets an authorized connection click, type and control apps.";
 "Lets an authorized connection see this Mac’s screen." = "Lets an authorized connection see this Mac’s screen.";
@@ -309,7 +308,6 @@
 "Direct IP only" = "Direct IP only";
 "Save" = "Save";
 "Save Changes" = "Save Changes";
-"After connecting, save this Mac and store its connection password in your keychain." = "After connecting, save this Mac and store its connection password in your keychain.";
 "Saved IDs and addresses stay on this Mac." = "Saved IDs and addresses stay on this Mac.";
 "Saved Mac filter" = "Saved Mac filter";
 "Saved Macs" = "Saved Macs";
@@ -367,7 +365,6 @@
 "Temporary or permanent" = "Temporary or permanent";
 "Temporary password" = "Temporary password";
 "The connection closed before the remote screen opened." = "The connection closed before the remote screen opened.";
-"Select “Remember this Mac” when connecting to save its password in your keychain." = "Select “Remember this Mac” when connecting to save its password in your keychain.";
 "The host screen is locked. Unlock it to control apps and move windows." = "The host screen is locked. Unlock it to control apps and move windows.";
 "The host service did not respond. Try again." = "The host service did not respond. Try again.";
 "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect." = "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect.";
@@ -484,3 +481,19 @@
 "On the same network or VPN, use the IP address shown under Share This Mac." = "On the same network or VPN, use the IP address shown under Share This Mac.";
 "Use an IP address on the local network or a device ID over the internet." = "Use an IP address on the local network or a device ID over the internet.";
 "Use an IP address on the local network or a device ID with a relay over the internet." = "Use an IP address on the local network or a device ID with a relay over the internet.";
+"Saved" = "Saved";
+"Mac saved" = "Mac saved";
+"Password saved" = "Password saved";
+"Remember password" = "Remember password";
+"Update saved password" = "Update saved password";
+"Save this Mac after connecting." = "Save this Mac after connecting.";
+"Save the password in your keychain after connecting." = "Save the password in your keychain after connecting.";
+"Select “Remember password” when connecting to save it in your keychain." = "Select “Remember password” when connecting to save it in your keychain.";
+"The saved password will be used." = "The saved password will be used.";
+"Forget password…" = "Forget password…";
+"Forget password?" = "Forget password?";
+"Forget password" = "Forget password";
+"Remove the password for %@ from your keychain and keep the Mac saved?" = "Remove the password for %@ from your keychain and keep the Mac saved?";
+"Couldn’t remove the password." = "Couldn’t remove the password.";
+"Couldn’t save the password to your keychain." = "Couldn’t save the password to your keychain.";
+"Couldn’t read the saved password. Enter the current password." = "Couldn’t read the saved password. Enter the current password.";

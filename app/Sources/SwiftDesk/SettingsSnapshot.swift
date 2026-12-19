@@ -24,6 +24,7 @@ enum SettingsSnapshot {
         let access = HostAccess(core: core, defaults: nil)
         let relay: HostRelayStatus? = arguments.contains("--snapshot-relay-offline") ? .offline
             : arguments.contains("--snapshot-relay") ? .online : nil
+        let savedPasswords: Set<String> = arguments.contains("--snapshot-saved-password") ? ["8791-04FC-70B1-2BA1"] : []
         if hasEmbeddedHost {
             let ready = arguments.contains("--snapshot-ready")
             let viewOnly = arguments.contains("--snapshot-view-only")
@@ -32,7 +33,7 @@ enum SettingsSnapshot {
                 incomingEnabled: !paused,
                 permanentPasswordSet: ready,
                 directAccessEnabled: !arguments.contains("--snapshot-direct-off"),
-                relayStatus: relay
+                relayStatus: relay, savedPasswordAccounts: savedPasswords
             )
             access.usePreview(HostPermissionSnapshot(
                 screenRecording: ready || viewOnly, accessibility: ready, inputControl: ready
@@ -40,7 +41,7 @@ enum SettingsSnapshot {
             if ready { access.expanded = nil }
             else if viewOnly { access.expanded = .accessibility }
         } else {
-            core.usePreviewStatus(relayStatus: relay)
+            core.usePreviewStatus(relayStatus: relay, savedPasswordAccounts: savedPasswords)
         }
         let hosts = SavedHosts(preview: arguments.contains("--snapshot-empty") ? [] : [
             SavedHost(id: "192.168.1.32", name: "Studio Mac mini", hostname: "Studio", favorite: true,
@@ -115,6 +116,6 @@ private struct SnapshotWorkspace: View {
 
     var body: some View {
         HomeView(page: $page, waitingForSession: false, peerID: $peerID, password: $password,
-                 forceRelay: $relay, rememberHost: $remember, connect: {})
+                 forceRelay: $relay, rememberHost: $remember, connect: { _ in })
     }
 }

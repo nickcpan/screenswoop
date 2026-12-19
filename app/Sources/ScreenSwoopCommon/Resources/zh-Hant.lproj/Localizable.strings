@@ -211,7 +211,6 @@
 "Large Text" = "大字";
 "Larger Text" = "更大的文字";
 "Last connected %@" = "上次連線 %@";
-"Leave blank to try a saved password." = "留空以嘗試使用已儲存的密碼。";
 "Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute." = "讓你的其他 Mac 或 iPad 檢視並控制這部 Mac，引導設定僅需約 1 分鐘。";
 "Lets an authorized connection click, type and control apps." = "允許已授權的連線點按、輸入並控制 App。";
 "Lets an authorized connection see this Mac’s screen." = "允許已授權的連線檢視這部 Mac 的螢幕。";
@@ -309,7 +308,6 @@
 "Direct IP only" = "僅直連模式";
 "Save" = "儲存";
 "Save Changes" = "儲存變更";
-"After connecting, save this Mac and store its connection password in your keychain." = "連線成功後儲存這部 Mac，並將連線密碼存入本機鑰匙圈。";
 "Saved IDs and addresses stay on this Mac." = "已儲存的 ID 和位址保存在此 Mac 上。";
 "Saved Mac filter" = "篩選已儲存的 Mac";
 "Saved Macs" = "已儲存的 Mac";
@@ -367,7 +365,6 @@
 "Temporary or permanent" = "臨時密碼或固定密碼";
 "Temporary password" = "暫用密碼";
 "The connection closed before the remote screen opened." = "遠端螢幕尚未開啟，連線已中斷。";
-"Select “Remember this Mac” when connecting to save its password in your keychain." = "連線時勾選「記住此 Mac」，即可將連線密碼存入本機鑰匙圈。";
 "The host screen is locked. Unlock it to control apps and move windows." = "主機螢幕已鎖定。解鎖後即可控制 App 和移動視窗。";
 "The host service did not respond. Try again." = "主機服務沒有回應，請再試一次。";
 "The host service did not start. Check that ScreenSwoop.app includes its connection service, then reconnect." = "主機服務未啟動。請確認 ScreenSwoop.app 包含連線服務，再重新連線。";
@@ -484,3 +481,19 @@
 "On the same network or VPN, use the IP address shown under Share This Mac." = "在相同區域網路或 VPN 中，輸入對方「共享此 Mac」頁面上的 IP 位址。";
 "Use an IP address on the local network or a device ID over the internet." = "區域網路內使用 IP 位址，外網連線使用裝置 ID。";
 "Use an IP address on the local network or a device ID with a relay over the internet." = "區域網路內使用 IP 位址，外網連線需設定中繼伺服器並使用裝置 ID。";
+"Saved" = "已儲存";
+"Mac saved" = "已儲存此 Mac";
+"Password saved" = "已儲存密碼";
+"Remember password" = "記住密碼";
+"Update saved password" = "更新已儲存的密碼";
+"Save this Mac after connecting." = "連線成功後將此 Mac 加入裝置列表。";
+"Save the password in your keychain after connecting." = "連線成功後將密碼存入本機鑰匙圈。";
+"Select “Remember password” when connecting to save it in your keychain." = "連線時勾選「記住密碼」，即可將密碼存入本機鑰匙圈。";
+"The saved password will be used." = "連線時將使用已儲存的密碼。";
+"Forget password…" = "忘記密碼…";
+"Forget password?" = "忘記密碼？";
+"Forget password" = "忘記密碼";
+"Remove the password for %@ from your keychain and keep the Mac saved?" = "從本機鑰匙圈刪除 %@ 的密碼？這台 Mac 會保留在裝置列表中。";
+"Couldn’t remove the password." = "無法刪除密碼。";
+"Couldn’t save the password to your keychain." = "無法將密碼存入本機鑰匙圈。";
+"Couldn’t read the saved password. Enter the current password." = "無法讀取已儲存的密碼，請輸入目前的密碼。";
