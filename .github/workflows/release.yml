@@ -30,8 +30,8 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "::error::Expected a vMAJOR.MINOR.PATCH tag"
+            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+              echo "::error::Expected a vMAJOR.MINOR.PATCH tag without leading zeros"
               exit 1
             }
             echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
@@ -51,21 +51,32 @@ jobs:
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
         run: bash scripts/ci-notarize.sh
-      - name: Verify assets and create GitHub release
+      - name: Verify the notarized update with the Direct installer
+        shell: bash
+        run: |
+          swiftc -target "$(uname -m)-apple-macosx14.0" \
+            app/Sources/ScreenSwoopUpdates/{Release,Installer}.swift scripts/make-update-manifest.swift \
+            -o "$RUNNER_TEMP/make-update-manifest"
+          cd build/direct
+          dmg="ScreenSwoop-$VERSION.dmg"
+          mv ScreenSwoop-Direct-"$VERSION"-*-notarized-"$BUILD_NUMBER".dmg "$dmg"
+          team="$(codesign -dv --verbose=2 "$dmg" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          [[ "$team" =~ ^[A-Z0-9]{10}$ ]]
+          "$RUNNER_TEMP/make-update-manifest" "$VERSION" "$team"
+          shasum -a 256 -c "$dmg.sha256"
+      - name: Create GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd build/direct
           dmg="ScreenSwoop-$VERSION.dmg"
-          mv ScreenSwoop-Direct-"$VERSION"-*-notarized-"$BUILD_NUMBER".dmg "$dmg"
-          shasum -a 256 "$dmg" > "$dmg.sha256"
-          shasum -a 256 -c "$dmg.sha256"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             args=("$GITHUB_REF_NAME" --verify-tag --generate-notes --title "ScreenSwoop $VERSION")
           else
-            args=("preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --draft --prerelease
+            args=("preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --draft --prerelease --latest=false
                   --target "$GITHUB_SHA" --title "ScreenSwoop Direct test $VERSION"
                   --notes "Unpublished signing and notarization test for $GITHUB_SHA.")
           fi
-          gh release create "${args[@]}" "$dmg" "$dmg.sha256" --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create "${args[@]}" "$dmg" "$dmg.sha256" ScreenSwoop-update.json \
+            --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"

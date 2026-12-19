@@ -49,7 +49,7 @@ bash mobile/build-app.sh iphoneos
    ```
 The notarized DMG is written to `build/direct/ScreenSwoop-Direct-<version>-<arch>-notarized-<build>.dmg`.
 
-The DMG contains `ScreenSwoop.app` and a shortcut to `/Applications`. Installing a newer Direct build is a manual replacement of the existing app in Applications. See the [host setup instructions](../README.md#screenswoop-host).
+Both editions use `/Applications/ScreenSwoop.app`. To switch from Store to Direct, quit ScreenSwoop, open the Direct DMG, drag the app to Applications and confirm **Replace** in Finder. A renamed copy or a copy in a different folder stays in place. Each edition keeps its own bundle identifier and update channel. The Direct updater refuses to overwrite a Store bundle even at the same path. See the [host setup instructions](../README.md#screenswoop-host).
 
 ### GitHub Releases
 
@@ -65,10 +65,22 @@ Branch pushes and pull requests run [CI](../.github/workflows/ci.yml) without si
 
 Restrict the environment to trusted refs and protect release tags. Anyone who can change code on an allowed ref can affect signing. Configure reviewers if others can push to those refs.
 
-- **Rehearse** by running Release Direct manually on `main` or pushing a trusted commit to `codex/release-preview`. Both paths use real Apple notarization and upload the DMG and checksum to an unpublished draft. Discard the test draft after inspection.
-- **Publish** by pushing a new numeric version tag such as `v1.2.3` on a reviewed commit. This creates a public GitHub Release with generated notes, `ScreenSwoop-1.2.3.dmg`, and `ScreenSwoop-1.2.3.dmg.sha256`. Download both files and run `shasum -a 256 -c ScreenSwoop-1.2.3.dmg.sha256` to verify the download.
+- **Rehearse** by running Release Direct manually on `main` or pushing a trusted commit to `codex/release-preview`. Both paths use real Apple notarization and upload all three assets to an unpublished prerelease draft. Discard the test draft after inspection.
+- **Publish** by pushing a new numeric version tag such as `v1.2.3` on a reviewed commit. This creates a public GitHub Release with generated notes, `ScreenSwoop-1.2.3.dmg`, `ScreenSwoop-1.2.3.dmg.sha256` and `ScreenSwoop-update.json`. Download the DMG and checksum and run `shasum -a 256 -c ScreenSwoop-1.2.3.dmg.sha256` to verify the download.
 
 Release builds check both arm64 and x86_64 slices before signing. Use `UNIVERSAL=1 make notarize-direct` to build the same architectures locally.
+
+### Direct updates
+
+The public repository serves the [latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) at `https://github.com/nickcpan/screenswoop/releases/latest/download/ScreenSwoop-update.json`. No website, token or additional signing key is needed. The first release containing the updater must be installed manually. Until a published release has the manifest, a manual check reports that no published update was found.
+
+Use increasing `vMAJOR.MINOR.PATCH` tags with no leading zeros. Keep the most recent stable Direct release marked **Latest** and use drafts or prereleases for testing. The client compares the three numeric components of `CFBundleShortVersionString`. A re-run with only a new build number will not prompt users. The manifest carries the version, minimum macOS version, DMG byte count and SHA-256. The client derives the DMG and release notes URLs from the validated version and fixed repository path. Forks distributing their own builds must change that path and the Direct identifier in the updater.
+
+The release workflow compiles the manifest tool with the client's installer code. Before publishing, it checks the final signed DMG, runs Gatekeeper assessment, mounts read-only, stages a copy and verifies the app's Developer ID team, bundle identity and version. Both release and client enforce a 512 MiB DMG limit. For a rehearsal, use the existing **Release Direct** workflow on `main` and inspect the draft. A draft never changes the public feed.
+
+Direct checks on launch when due and then daily while running. Network errors are silent during automatic checks and retried after an hour. Checks send ordinary HTTPS requests to GitHub without device credentials. The automatic-check setting, skipped version and schedule live in Direct's own preferences. Manual checks bypass the schedule and skip preference. Automatic prompts wait for the app to be active and remote sessions to end.
+
+After the user chooses **Download Update**, Direct checks the file size and SHA-256, verifies the signed DMG and stages the app on the destination volume. **Install and Restart** rechecks the signature and session state, shuts down the core, then swaps the two bundles atomically under a cross-process lock. Direct waits for Launch Services to open a new instance before exiting. If the launch request fails, Direct swaps back and restarts the core. Ad-hoc builds, read-only volumes and installations without write access require manual installation. The updater never requests administrator privileges.
 
 ## 3. ScreenSwoop Store (Mac App Store — App Sandbox + Xcode Archive)
 
