@@ -50,10 +50,22 @@ let package = Package(
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        // Direct executable: Client + Full Host + WindowMover
+        .target(
+            name: "ScreenSwoopUpdates",
+            dependencies: ["ScreenSwoopCommon"],
+            resources: [.process("Resources")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "ScreenSwoopUpdatesTests",
+            dependencies: ["ScreenSwoopUpdates"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Direct executable: Client + Full Host + WindowMover + updater
         .executableTarget(
             name: "ScreenSwoopDirect",
             dependencies: [
+                "ScreenSwoopUpdates",
                 "ScreenSwoopHosting",
                 "ScreenSwoopCommon",
                 "SwiftDesk",

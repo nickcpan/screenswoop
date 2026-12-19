@@ -6,9 +6,11 @@ ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, 
 
 The Mac App Store edition connects to other Macs. To make a Mac available for incoming connections and remote control, use **ScreenSwoop Direct** on that Mac.
 
-1. Open the Direct `.dmg` and drag `ScreenSwoop.app` to **Applications**. If the Mac already has a copy there, quit it and choose **Replace** when Finder prompts. Use the same manual replacement process when installing a new Direct version.
+1. Quit ScreenSwoop. Open the [Direct release](https://github.com/nickcpan/screenswoop/releases/latest) `.dmg` and drag `ScreenSwoop.app` to **Applications**. If the Store edition is installed there, choose **Replace** in Finder to switch to Direct.
 2. Open ScreenSwoop on the Mac you want to control and go to **Share This Mac**. Follow the setup steps to allow Screen Recording and Accessibility for ScreenSwoop, then enable incoming connections.
 3. On your controller, open ScreenSwoop and connect using one of the methods below.
+
+Direct checks GitHub Releases daily. Use **ScreenSwoop → Check for Updates…** to check immediately, or **Settings → About** to turn off automatic checks. You can read the release notes, skip a version, or download it. End remote sessions before choosing **Install and Restart**. The Mac App Store, iPhone and iPad editions update through the App Store.
 
 Developers can build or package Direct using the [build and release guide](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization).
 

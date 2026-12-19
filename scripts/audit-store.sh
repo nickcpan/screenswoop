@@ -90,10 +90,10 @@ def check(label, walk, path, entry):
     walk(path, entry, visited)
     names = {name for _, _, name in visited}
     forbidden = sorted(name for name in names if name.startswith(
-        ("SwiftDeskHost", "ScreenSwoopHost", "ScreenSwoopDirect")
+        ("SwiftDeskHost", "ScreenSwoopHost", "ScreenSwoopDirect", "ScreenSwoopUpdates")
     ))
     if forbidden:
-        raise ValueError(f"{label} reaches host dependencies: {', '.join(forbidden)}")
+        raise ValueError(f"{label} reaches host or Direct-only dependencies: {', '.join(forbidden)}")
     if "SwiftDeskClient" not in names:
         raise ValueError(f"{label} is missing SwiftDeskClient")
     print(f"    {label}: {', '.join(sorted(names))}")
@@ -107,7 +107,7 @@ except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
     sys.exit(f"Client dependency graph check failed: {error}")
 PY
 then
-  pass "Store and Mobile dependency graphs exclude host modules"
+  pass "Store and Mobile dependency graphs exclude host and Direct-only modules"
 else
   fail "Dependency graph isolation check failed"
 fi
@@ -134,6 +134,12 @@ for key in NSScreenCaptureUsageDescription NSAccessibilityUsageDescription NSInp
     fail "Store Info.plist contains a local permission description: $key"
   fi
 done
+
+UPDATE_RESOURCES="$(find "$APP_PATH/Contents" \( -iname '*ScreenSwoopUpdates*' -o \
+  -iname 'ScreenSwoop-update.json' -o -iname 'Updates.strings' \))"
+if [[ -n "$UPDATE_RESOURCES" ]]; then
+  fail "Direct-only update resources found in Store bundle: $UPDATE_RESOURCES"
+fi
 
 echo "[3/5] Checking code signing and App Sandbox entitlements"
 if codesign --verify --deep --strict "$APP_PATH"; then
@@ -179,6 +185,8 @@ FORBIDDEN_PATTERNS=(
   "SwiftDeskHost"
   "ScreenSwoopDirect"
   "ScreenSwoopHost"
+  "ScreenSwoopUpdates"
+  "ScreenSwoop-update.json"
   "FullHostRuntime"
   "QUICServerListener"
   "NWListener"

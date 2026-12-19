@@ -50,6 +50,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    var aboutAccessory: AnyView? = nil
     var previewTab: SettingsTab? = nil
     var previewNetwork: NetworkSettings? = nil
     private var hasEmbeddedHost: Bool { core.profile.product.hasEmbeddedHost }
@@ -628,6 +629,7 @@ struct SettingsView: View {
                     monospaced: true
                 )
             }
+            aboutAccessory
         }
     }
 

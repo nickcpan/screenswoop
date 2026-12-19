@@ -14,6 +14,7 @@ extension SwiftDeskHost: DemoServer {}
 @MainActor
 public final class HostServiceController: ObservableObject, LocalHosting {
     @Published public private(set) var isRunning = false
+    public var hasConnectedViewer: Bool { (hostServer?.activeSessionCount ?? 0) > 0 }
     @Published public private(set) var isTransitioning = false
     @Published public private(set) var boundPort: UInt16?
     @Published public private(set) var serviceError: LocalizedMessage?

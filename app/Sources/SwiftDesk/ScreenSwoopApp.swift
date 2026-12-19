@@ -161,19 +161,22 @@ public struct ScreenSwoopMainScenes: Scene {
     @ObservedObject private var hosts: SavedHosts
     @ObservedObject private var access: HostAccess
     private let appDelegate: ScreenSwoopAppDelegate
+    private let aboutAccessory: AnyView?
 
     public init(
         appDelegate: ScreenSwoopAppDelegate,
         core: CoreClient,
         windowChrome: WindowChromeState,
         hosts: SavedHosts,
-        access: HostAccess
+        access: HostAccess,
+        aboutAccessory: AnyView? = nil
     ) {
         self.appDelegate = appDelegate
         self.core = core
         self.windowChrome = windowChrome
         self.hosts = hosts
         self.access = access
+        self.aboutAccessory = aboutAccessory
     }
 
     public var body: some Scene {
@@ -200,7 +203,7 @@ public struct ScreenSwoopMainScenes: Scene {
         }
 
         Settings {
-            SettingsView()
+            SettingsView(aboutAccessory: aboutAccessory)
                 .environmentObject(core)
                 .environmentObject(access)
                 .tint(DeskStyle.accent)
@@ -281,6 +284,15 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var terminating = false
+    private static var afterShutdown: (@MainActor () async -> Bool)?
+
+    /// Run the Direct edition's pending action once the host has released its
+    /// listening port and display lease. A failed action cancels termination.
+    @MainActor
+    public static func terminate(afterShutdown action: @escaping @MainActor () async -> Bool) {
+        afterShutdown = action
+        NSApp.terminate(nil)
+    }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if CoreClient.shared.isPreview { return .terminateNow }
@@ -288,7 +300,14 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
             terminating = true
             Task { @MainActor in
                 await CoreClient.shared.shutdownCore()
-                sender.reply(toApplicationShouldTerminate: true)
+                let action = Self.afterShutdown
+                Self.afterShutdown = nil
+                let shouldQuit = await action?() ?? true
+                if !shouldQuit {
+                    terminating = false
+                    CoreClient.shared.connect()
+                }
+                sender.reply(toApplicationShouldTerminate: shouldQuit)
             }
         }
         return .terminateLater

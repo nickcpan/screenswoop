@@ -60,6 +60,7 @@ mkdir -p "$BUILD_DIR"
 if [[ -n "$MODE" ]]; then
   STAGING_DIR="$(mktemp -d "$BUILD_DIR/.screenswoop-dmg.XXXXXX")"
   trap 'rm -rf "$STAGING_DIR"' EXIT
+  # Finder offers to replace the Store client at the same path on manual installation.
   APP="$STAGING_DIR/volume/ScreenSwoop.app"
 else
   APP="$BUILD_DIR/ScreenSwoop.app"
@@ -81,6 +82,10 @@ cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$APP_RESOURCES/AppIcon.icns" "$APP_RESOURCES/BrandMark.pdf" "$APP_RESOURCES/MenuBarIcon.pdf" \
    "$APP/Contents/Resources/"
 cp -R "$APP_RESOURCES/"*.lproj "$APP/Contents/Resources/"
+for table in "$ROOT/app/Sources/ScreenSwoopUpdates/Resources/"*.lproj/Updates.strings; do
+  locale="$(basename "$(dirname "$table")")"
+  cp "$table" "$APP/Contents/Resources/$locale/"
+done
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -137,7 +142,7 @@ if [[ -n "$MODE" ]]; then
   IMAGE="$STAGING_DIR/$NAME"
   ln -s /Applications "$STAGING_DIR/volume/Applications"
   echo "==> creating $NAME"
-  hdiutil create -fs HFS+ -format UDZO -volname ScreenSwoop -srcfolder "$STAGING_DIR/volume" "$IMAGE"
+  hdiutil create -fs HFS+ -format UDZO -volname "ScreenSwoop Direct" -srcfolder "$STAGING_DIR/volume" "$IMAGE"
   codesign --sign "$IDENTITY" --identifier "$BUNDLE_ID.dmg" ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} "$IMAGE"
   codesign --verify --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$IMAGE"
   hdiutil verify "$IMAGE"

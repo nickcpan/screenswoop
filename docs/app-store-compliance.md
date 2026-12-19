@@ -8,7 +8,7 @@ The **Learn More** link on the **Connect** page opens the ScreenSwoop documentat
 
 Run `make build-store` followed by `make audit-store`. For an archive, run `make archive-store` before `make audit-store`, or pass the archived app path directly to `scripts/audit-store.sh`.
 
-The audit walks the Store and Mobile dependency graphs through Swift Package Manager and XcodeGen, verifies the Store code signature and App Sandbox entitlements, and checks the Store bundle for host module symbols, private APIs, permission-request symbols, and extra executables. The audit is an engineering check. App Review makes the approval decision.
+The audit walks the Store and Mobile dependency graphs through Swift Package Manager and XcodeGen, verifies the Store code signature and App Sandbox entitlements, and checks the Store bundle for host module symbols, Direct updater code and resources, private APIs, permission-request symbols, and extra executables. The audit is an engineering check. App Review makes the approval decision.
 
 ## App Review handoff
 
@@ -16,6 +16,7 @@ Provide reviewers with a reachable test Mac running ScreenSwoop Direct, its conn
 
 ## Manual verification
 
+- Confirm that Store has no **Check for Updates…** menu item or update controls in **Settings → About**. The App Store manages updates.
 - Start Store on a clean macOS user account and open **Connect**. Confirm **Learn More** opens the host setup documentation and that the app presents no local screen capture or input permission prompts.
 - Connect from Store to Direct on a second Mac. Verify remote keyboard and pointer control and resize the viewer with **Fit to window** enabled.
 - With both editions signed by the same team, save a favorite and change the relay address, then verify the changes in the other edition. Confirm that a password saved in one edition does not autofill in the other.

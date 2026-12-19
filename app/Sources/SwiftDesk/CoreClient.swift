@@ -213,7 +213,7 @@ public final class CoreClient: ObservableObject {
     let profile: AppDistributionProfile
     var isDiscoveringLocalHosts: Bool { bonjourBrowser != nil }
 
-    var hasRemoteSession: Bool { sessionID != nil || connectionState == "connecting" }
+    public var hasRemoteSession: Bool { sessionID != nil || connectionState == "connecting" }
 
     var connectionMessage: LocalizedMessage {
         if let sessionTransport, connectionState == sessionTransport.description { return sessionTransport }

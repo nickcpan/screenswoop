@@ -5,6 +5,7 @@ import AppKit
 import Foundation
 import ScreenSwoopCommon
 import ScreenSwoopHosting
+import ScreenSwoopUpdates
 import SwiftDesk
 import SwiftDeskCore
 import SwiftDeskHostFull
@@ -17,7 +18,14 @@ struct ScreenSwoopDirectApp: App {
     @NSApplicationDelegateAdaptor(ScreenSwoopAppDelegate.self) private var appDelegate
     @StateObject private var appState: ScreenSwoopAppState
 
+    private let updates: UpdateController
+
     init() {
+        weak var host: HostServiceController?
+        let updates = UpdateController(busy: {
+            CoreClient.shared.hasRemoteSession || host?.hasConnectedViewer == true
+        }, terminate: ScreenSwoopAppDelegate.terminate(afterShutdown:))
+        self.updates = updates
         AppDistribution.configure(AppDistributionProfile(
             product: .direct,
             appDisplayName: "ScreenSwoop",
@@ -25,12 +33,15 @@ struct ScreenSwoopDirectApp: App {
             logRelativePath: "ScreenSwoop/screenswoop.log",
             keychainService: "xyz.pan1c.remote.connection",
             makeHost: { identity, settings, defaults, files in
-                HostServiceController(identity: identity, settings: settings, defaults: defaults, fileHandlersBuilder: files)
+                let controller = HostServiceController(identity: identity, settings: settings, defaults: defaults, fileHandlersBuilder: files)
+                host = controller
+                return controller
             },
             relaunchApp: Self.relaunchBundle
         ))
         ScreenSwoopAppDelegate.onLaunchHook = {
             WindowMover.shared.start()
+            updates.start()
         }
         _appState = StateObject(wrappedValue: ScreenSwoopAppState())
     }
@@ -41,8 +52,10 @@ struct ScreenSwoopDirectApp: App {
             core: appState.core,
             windowChrome: appState.windowChrome,
             hosts: appState.hosts,
-            access: appState.access
+            access: appState.access,
+            aboutAccessory: AnyView(UpdateSettings(updates))
         )
+        .commands { UpdateCommands(updates) }
     }
 
     @MainActor
