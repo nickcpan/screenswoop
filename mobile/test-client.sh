@@ -42,6 +42,6 @@ done
 xcodebuild -project "$root/build/ScreenSwoopMobile.xcodeproj" -scheme ScreenSwoop -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$output/ClientDerivedData" \
   -resultBundlePath "$output/ScreenSwoopMobile-$(date +%Y%m%d-%H%M%S).xcresult" \
-  -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+  -parallel-testing-enabled NO test
 wait "$peer"
 cat "$output/client-test-peer.log"

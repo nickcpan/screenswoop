@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftDeskClient
 
 @main
 struct ScreenSwoopMobileApp: App {
@@ -19,9 +20,13 @@ struct MobileRootView: View {
     @State private var password = ""
     @State private var code = ""
     @State private var showPassword = false
+    @State private var savedPasswordKey: String?
+    @State private var passwordChoice: Bool?
+    @State private var passwordsNeedingRetry: Set<String> = []
+    @State private var updatingCredential = false
+    @State private var credentialError: String?
     @State private var forceRelay = false
     @State private var activeAddress = ""
-    @State private var activeForceRelay = false
     @State private var showSettings = false
     @State private var searchQuery = ""
     @State private var favoritesOnly = false
@@ -34,6 +39,14 @@ struct MobileRootView: View {
         MobileTargetKind.classify(address)
     }
 
+    private var credentialKey: String { MobileConnectionCredentials.key(for: address) }
+    private var hasSavedPassword: Bool { savedPasswordKey == credentialKey }
+    private var canUseSavedPassword: Bool {
+        hasSavedPassword && !passwordsNeedingRetry.contains(credentialKey)
+    }
+    private var canRememberPassword: Bool {
+        targetKind != .empty && (prefs.rememberHosts || prefs.host(for: address) != nil)
+    }
     private var isConnecting: Bool {
         session.phase == .connecting || session.phase == .authenticating || session.phase == .verification
     }
@@ -88,6 +101,14 @@ struct MobileRootView: View {
                 Text("Give \(host.subtitleAddress) a memorable label.")
             }
         }
+        .alert("Saved password", isPresented: Binding(
+            get: { credentialError != nil },
+            set: { if !$0 { credentialError = nil } }
+        )) {
+            Button("OK", role: .cancel) { credentialError = nil }
+        } message: {
+            Text(credentialError ?? "")
+        }
         .onAppear {
             if address.isEmpty {
                 selectAddress(!savedAddress.isEmpty ? savedAddress : (prefs.hosts.first?.id ?? ""))
@@ -100,22 +121,18 @@ struct MobileRootView: View {
         .onChange(of: prefs.lanDiscoveryEnabled, initial: true) { _, enabled in
             session.setLANDiscovery(enabled)
         }
+        .task(id: credentialKey) {
+            await refreshSavedPassword()
+        }
         .onChange(of: session.phase) { _, phase in
-            if phase == .awaitingFrame {
-                let target = activeAddress.isEmpty ? address : activeAddress
-                savedAddress = MobileTargetKind.normalize(target)
-                prefs.recordConnection(address: target, hostname: session.name, forceRelay: activeForceRelay)
-                password = ""
-                code = ""
-                focus = nil
-            } else if phase == .verification {
+            if phase == .verification {
                 code = ""
                 focus = .verification
-            }
-        }
-        .onChange(of: session.name) { _, newName in
-            if session.showsDesktop, !newName.isEmpty, !activeAddress.isEmpty {
-                prefs.recordConnection(address: activeAddress, hostname: newName, forceRelay: activeForceRelay)
+            } else if case .failed = phase, session.needsPasswordRetry {
+                passwordsNeedingRetry.insert(MobileConnectionCredentials.key(for: activeAddress))
+                password = ""
+                showPassword = false
+                focus = .password
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -479,9 +496,9 @@ struct MobileRootView: View {
             HStack(spacing: 4) {
                 Group {
                     if showPassword {
-                        TextField("Enter password", text: $password)
+                        TextField("Enter password", text: $password, prompt: passwordPrompt)
                     } else {
-                        SecureField("Enter password", text: $password)
+                        SecureField("Enter password", text: $password, prompt: passwordPrompt)
                     }
                 }
                 .textContentType(.password)
@@ -492,21 +509,46 @@ struct MobileRootView: View {
                 .submitLabel(.go)
                 .onSubmit(connect)
                 .accessibilityIdentifier("connection.password")
-                .disabled(session.phase == .connecting)
-                Button {
-                    showPassword.toggle()
-                } label: {
-                    Image(systemName: showPassword ? "eye.slash" : "eye")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                .disabled(isConnecting)
+                if !password.isEmpty {
+                    Button {
+                        showPassword.toggle()
+                    } label: {
+                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(.trailing, -12)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showPassword ? "Hide password" : "Show password")
                 }
-                .padding(.trailing, -12)
-                .buttonStyle(.plain)
-                .accessibilityLabel(showPassword ? "Hide password" : "Show password")
             }
             .deskField(focused: focus == .password)
+            if hasSavedPassword {
+                Text(canUseSavedPassword ? "Saved password · Leave blank to use it" : "Saved password · Enter the password to retry")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Forget saved password", role: .destructive) {
+                    removePassword(for: address)
+                }
+                .font(.footnote)
+                .disabled(isConnecting || updatingCredential)
+            }
+            if canRememberPassword && (!canUseSavedPassword || !password.isEmpty) {
+                Toggle(hasSavedPassword ? "Update saved password" : "Remember password", isOn: Binding(
+                    get: { passwordChoice ?? hasSavedPassword },
+                    set: { passwordChoice = $0 }
+                ))
+                .font(.subheadline)
+                .disabled(isConnecting)
+                .accessibilityIdentifier("connection.rememberPassword")
+            }
         }
+    }
+
+    private var passwordPrompt: Text {
+        canUseSavedPassword ? Text(verbatim: "••••••••") : Text("Enter password")
     }
 
     private var verificationForm: some View {
@@ -695,7 +737,7 @@ struct MobileRootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isConnecting)
+        .disabled(isConnecting || updatingCredential)
         .contextMenu {
             Button {
                 prefs.toggleFavorite(host)
@@ -717,7 +759,7 @@ struct MobileRootView: View {
             }
             Divider()
             Button(role: .destructive) {
-                prefs.remove(host)
+                removePassword(for: host.id, removing: host)
             } label: {
                 Label("Remove", systemImage: "trash")
             }
@@ -727,7 +769,8 @@ struct MobileRootView: View {
     private var canConnect: Bool {
         targetKind != .empty
             && !targetRequiresRelaySetup
-            && !password.isEmpty
+            && (!password.isEmpty || canUseSavedPassword)
+            && !updatingCredential
             && (session.phase == .idle || isConnectionFailure)
     }
 
@@ -761,32 +804,96 @@ struct MobileRootView: View {
     private func connect() {
         guard canConnect else { return }
         focus = nil
-        activeAddress = MobileTargetKind.normalize(address)
-        activeForceRelay = hasRelay && targetKind == .peerID && forceRelay
+        let target = MobileTargetKind.normalize(address)
+        let relay = hasRelay && targetKind == .peerID && forceRelay
+        let rememberPassword = canRememberPassword && (passwordChoice ?? hasSavedPassword)
+        activeAddress = target
         session.connect(
-            address: activeAddress,
+            address: target,
             password: password,
             clientID: clientID,
             server: prefs.server,
-            forceRelay: activeForceRelay,
+            forceRelay: relay,
             fps: prefs.effectiveFPS,
             quality: prefs.imageQuality,
             audioEnabled: prefs.defaultAudioEnabled
-        )
+        ) { hostname, enteredCredential in
+            prefs.recordConnection(address: target, hostname: hostname, forceRelay: relay)
+            if prefs.host(for: target) != nil {
+                savedAddress = target
+                if rememberPassword, let enteredCredential {
+                    savePassword(enteredCredential, for: target)
+                }
+            }
+            password = ""
+            passwordChoice = nil
+            showPassword = false
+            code = ""
+            focus = nil
+        }
     }
 
     private func selectAddress(_ newAddress: String, forceRelay: Bool? = nil) {
-        let targetChanged = MobileTargetKind.normalize(address) != MobileTargetKind.normalize(newAddress)
+        let targetChanged = credentialKey != MobileConnectionCredentials.key(for: newAddress)
         address = newAddress
         if targetChanged {
             password = ""
+            passwordChoice = nil
             showPassword = false
+            savedPasswordKey = nil
             if isConnectionFailure { session.close() }
         }
         if let forceRelay {
             self.forceRelay = forceRelay
         } else if targetChanged {
             self.forceRelay = prefs.host(for: newAddress)?.forceRelay ?? false
+        }
+    }
+
+    private func refreshSavedPassword() async {
+        let target = address
+        let key = credentialKey
+        guard !key.isEmpty, prefs.host(for: target) != nil else { return }
+        let exists = (try? await MobileConnectionCredentials.shared.exists(for: target)) == true
+        guard !Task.isCancelled, credentialKey == key, prefs.host(for: target) != nil else { return }
+        savedPasswordKey = exists ? key : nil
+    }
+
+    private func savePassword(_ credential: ConnectionCredential, for target: String) {
+        updatingCredential = true
+        Task {
+            defer { updatingCredential = false }
+            do {
+                try await MobileConnectionCredentials.shared.save(credential, for: target)
+                let key = MobileConnectionCredentials.key(for: target)
+                passwordsNeedingRetry.remove(key)
+                if credentialKey == key { savedPasswordKey = key }
+            } catch {
+                credentialError = String(localized: "Couldn’t save the connection password.")
+            }
+        }
+    }
+
+    private func removePassword(for target: String, removing host: MobileSavedHost? = nil) {
+        guard !updatingCredential else { return }
+        updatingCredential = true
+        Task {
+            defer { updatingCredential = false }
+            do {
+                try await MobileConnectionCredentials.shared.remove(for: target)
+                let key = MobileConnectionCredentials.key(for: target)
+                passwordsNeedingRetry.remove(key)
+                if credentialKey == key {
+                    savedPasswordKey = nil
+                    passwordChoice = nil
+                }
+                if let host {
+                    prefs.remove(host)
+                    if MobileConnectionCredentials.key(for: savedAddress) == key { savedAddress = "" }
+                }
+            } catch {
+                credentialError = String(localized: "Couldn’t forget the saved password.")
+            }
         }
     }
 }

@@ -50,3 +50,13 @@
 "Access Token (optional)" = "存取權杖（選填）";
 "Connect directly over LAN or VPN. Choose Self-Hosted to use your own relay." = "在區域網路或 VPN 內可以直接連線。從外網連線請選擇「自架」，並在兩部裝置設定相同的中繼伺服器。";
 "Enter a domain like relay.example.com (uses wss:// on port 443) or ws://host:port for local testing. All video, audio, and input remain end-to-end encrypted." = "請填寫與遠端 Mac 相同的中繼伺服器位址，如 relay.example.com（預設使用 wss://，連接埠 443）。本機測試可使用 ws://主機:連接埠。影片、音訊和輸入均採用端對端加密。";
+
+"Saved password" = "已儲存的密碼";
+"Saved password · Leave blank to use it" = "已儲存密碼 · 留空即可使用";
+"Saved password · Enter the password to retry" = "已儲存密碼 · 請輸入密碼以重試";
+"Forget saved password" = "忘記已儲存的密碼";
+"Remember password" = "記住密碼";
+"Couldn’t load the saved password. Enter the connection password." = "無法讀取已儲存的密碼。請輸入連線密碼。";
+"Couldn’t save the connection password." = "無法儲存連線密碼。";
+"Couldn’t forget the saved password." = "無法移除已儲存的密碼。";
+"Update saved password" = "更新已儲存的密碼";

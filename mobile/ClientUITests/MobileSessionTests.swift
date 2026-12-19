@@ -13,6 +13,9 @@ final class MobileSessionTests: XCTestCase {
         let connect = app.buttons["connection.connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
         XCTAssertFalse(connect.isEnabled)
+        let rememberPassword = app.switches["connection.rememberPassword"]
+        XCTAssertTrue(rememberPassword.exists)
+        XCTAssertEqual(rememberPassword.value as? String, "0")
         app.buttons["connection.settings"].tap()
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
@@ -26,6 +29,11 @@ final class MobileSessionTests: XCTestCase {
         _ = screenshot("Connection form")
         app.buttons["Clear address"].tap()
         XCTAssertFalse(connect.isEnabled)
+        let address = app.textFields["connection.address"]
+        address.tap()
+        address.typeText("another-mac.local")
+        XCTAssertFalse(connect.isEnabled)
+        XCTAssertEqual(rememberPassword.value as? String, "0")
     }
 
     @MainActor

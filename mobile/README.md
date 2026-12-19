@@ -8,6 +8,8 @@ The preview runs on iOS and iPadOS 17 or later. It connects to a ScreenSwoop Mac
 2. Open ScreenSwoop on the iPhone or iPad and enter the Mac’s IP address or local hostname and its connection password. ScreenSwoop uses port `24800` by default. For a different port, enter an address such as `192.168.1.10:24801`. An iPad simulator running on the host Mac can use `127.0.0.1`.
 3. Tap **Connect**. Allow local network access if iOS prompts for it.
 
+**Remember Connected Macs** in Settings adds connected Macs to **Saved Macs**. If this setting is on or the Mac is already saved, you can enable **Remember password** before connecting to save the password for that address. When a password is saved, leave the field blank to use it. To forget the password and keep the Mac, select the Mac and tap **Forget saved password**. Removing a saved Mac also removes its password.
+
 Direct IP uses QUIC over UDP. To find Macs without entering an IP address, enable local network discovery on both devices. Discovery is off by default. For remote access by device ID, configure the same ScreenSwoop Relay on both devices.
 
 Tap a control to click, press and hold to right-click, or drag with one finger. Scroll with two fingers at the default zoom. Pinch to zoom and drag with two fingers to pan.
@@ -35,6 +37,7 @@ bash mobile/build-app.sh iphoneos CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=YOU
 Build the Mac host with `make build`.
 
 The build script generates `build/ScreenSwoopMobile.xcodeproj` with the `ScreenSwoop` scheme.
+Simulator builds use Xcode’s local signing so the app can access the simulator Keychain.
 
 The earlier `mobile/project.yml` probe remains available for testing input method composition independently. Its Pinyin test expects the simulator’s Simplified Chinese Pinyin keyboard.
 ```sh

@@ -50,3 +50,13 @@
 "Access Token (optional)" = "Access Token (optional)";
 "Connect directly over LAN or VPN. Choose Self-Hosted to use your own relay." = "Connect directly over LAN or VPN. Choose Self-Hosted to use your own relay.";
 "Enter a domain like relay.example.com (uses wss:// on port 443) or ws://host:port for local testing. All video, audio, and input remain end-to-end encrypted." = "Enter a domain like relay.example.com (uses wss:// on port 443) or ws://host:port for local testing. All video, audio, and input remain end-to-end encrypted.";
+
+"Saved password" = "Saved password";
+"Saved password · Leave blank to use it" = "Saved password · Leave blank to use it";
+"Saved password · Enter the password to retry" = "Saved password · Enter the password to retry";
+"Forget saved password" = "Forget saved password";
+"Remember password" = "Remember password";
+"Couldn’t load the saved password. Enter the connection password." = "Couldn’t load the saved password. Enter the connection password.";
+"Couldn’t save the connection password." = "Couldn’t save the connection password.";
+"Couldn’t forget the saved password." = "Couldn’t forget the saved password.";
+"Update saved password" = "Update saved password";

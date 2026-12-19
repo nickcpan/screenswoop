@@ -147,7 +147,8 @@ final class MobileSession: ObservableObject {
 
     private struct ResumeContext {
         let address: String
-        let password: String
+        var password: String
+        var expectedHostDeviceID: String?
         let clientID: String
         let server: MobileServerConfig
         let forceRelay: Bool
@@ -157,6 +158,7 @@ final class MobileSession: ObservableObject {
     }
 
     @Published private(set) var phase = Phase.idle
+    private(set) var needsPasswordRetry = false
     @Published private(set) var name = ""
     @Published private(set) var inputAllowed = false
     @Published private(set) var audioAllowed = true
@@ -264,7 +266,8 @@ final class MobileSession: ObservableObject {
         forceRelay: Bool = false,
         fps: Int32 = 60,
         quality: MobileImageQuality = .balanced,
-        audioEnabled: Bool = true
+        audioEnabled: Bool = true,
+        onAuthenticated: ((String, ConnectionCredential?) -> Void)? = nil
     ) {
         close()
         diagnosticLines.removeAll()
@@ -285,7 +288,7 @@ final class MobileSession: ObservableObject {
         resumeContext = ctx
         recordDiagnostic("connect address=\(name) fps=\(fps) quality=\(quality.title) audio=\(audioEnabled)")
         phase = .connecting
-        startNativeSession(with: ctx)
+        startNativeSession(with: ctx, onAuthenticated: onAuthenticated)
     }
 
     func reconnectInPlace(manual: Bool = false) {
@@ -357,7 +360,10 @@ final class MobileSession: ObservableObject {
         }
     }
 
-    private func startNativeSession(with ctx: ResumeContext) {
+    private func startNativeSession(
+        with ctx: ResumeContext,
+        onAuthenticated: ((String, ConnectionCredential?) -> Void)? = nil
+    ) {
         let sessionGen = UUID()
         generation = sessionGen
         let audioPlayerRef = audioPlayer
@@ -382,6 +388,21 @@ final class MobileSession: ObservableObject {
         connectTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
+                var authenticatedContext = ctx
+                let usesSavedPassword = ctx.password.isEmpty
+                if usesSavedPassword {
+                    let credential = try? await MobileConnectionCredentials.shared.load(for: ctx.address)
+                    guard !Task.isCancelled, self.generation == sessionGen else { return }
+                    guard let credential else {
+                        self.handleConnectionError(
+                            String(localized: "Couldn’t load the saved password. Enter the connection password."),
+                            needsPasswordRetry: true
+                        )
+                        return
+                    }
+                    authenticatedContext.password = credential.password
+                    authenticatedContext.expectedHostDeviceID = credential.hostDeviceID
+                }
                 let relayConfig = ctx.server.relayConfiguration
                 let forceRelay = ctx.forceRelay && relayConfig != nil
 
@@ -401,6 +422,11 @@ final class MobileSession: ObservableObject {
                 } else {
                     let endpoint = MobileTargetKind.directHostAndPort(ctx.address)
                     directEndpoint = .hostPort(host: endpoint.host, port: endpoint.port)
+                }
+
+                if let expected = authenticatedContext.expectedHostDeviceID, let discoveredID,
+                   normalizeDeviceID(expected) != normalizeDeviceID(discoveredID) {
+                    throw AuthHandshakeError.unexpectedHostDeviceID(expected: expected, actual: discoveredID)
                 }
 
                 let deviceName = UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "ScreenSwoop for iPad") : String(localized: "ScreenSwoop for iPhone")
@@ -424,8 +450,8 @@ final class MobileSession: ObservableObject {
                     configuration: SwiftDeskClientConfiguration(
                         identity: self.identity,
                         clientName: deviceName,
-                        password: ctx.password,
-                        expectedHostDeviceID: discoveredID,
+                        password: authenticatedContext.password,
+                        expectedHostDeviceID: authenticatedContext.expectedHostDeviceID ?? discoveredID,
                         preferences: prefs
                     )
                 )
@@ -476,6 +502,8 @@ final class MobileSession: ObservableObject {
                 }
 
                 self.activeClient = client
+                authenticatedContext.expectedHostDeviceID = info.hostDeviceID
+                self.resumeContext = authenticatedContext
                 self.isResumingInPlace = false
                 self.reconnectAttempt = 0
                 self.suspendedAt = nil
@@ -496,13 +524,15 @@ final class MobileSession: ObservableObject {
 
                 let (initialDisplay, initialRevision) = layoutBox.setInitial(for: info.displays)
                 self.applyDisplayList(info.displays, current: initialDisplay, revision: initialRevision)
+                let enteredCredential = usesSavedPassword ? nil : ConnectionCredential(password: ctx.password, hostDeviceID: info.hostDeviceID)
+                onAuthenticated?(info.hostName, enteredCredential)
                 self.phase = .awaitingFrame
                 self.recordDiagnostic("connected host=\(info.hostName) quic+hevc displays=\(info.displays.count)")
                 self.watchFirstFrame(generation: sessionGen, client: client)
                 self.startStatsLoop(generation: sessionGen, client: client)
             } catch {
                 guard self.generation == sessionGen else { return }
-                self.handleConnectionError(error.localizedDescription)
+                self.handleConnectionError(error.localizedDescription, needsPasswordRetry: error is AuthHandshakeError)
             }
         }
     }
@@ -682,6 +712,7 @@ final class MobileSession: ObservableObject {
         endKeepAliveBackgroundTask()
         teardownActiveClient()
         resumeContext = nil
+        needsPasswordRetry = false
         suspendedAt = nil
         isResumingInPlace = false
         reconnectAttempt = 0
@@ -713,9 +744,9 @@ final class MobileSession: ObservableObject {
         verificationError = nil
     }
 
-    private func handleConnectionError(_ message: String) {
+    private func handleConnectionError(_ message: String, needsPasswordRetry: Bool = false) {
         recordDiagnostic("error inBackground=\(inBackground) resuming=\(isResumingInPlace) attempt=\(reconnectAttempt) msg=\(message)")
-        let authFailure = Self.isAuthFailure(message)
+        let authFailure = needsPasswordRetry || Self.isAuthFailure(message)
 
         if inBackground, resumeContext != nil, (showsDesktop || isResumingInPlace), !authFailure {
             suspendForBackground(reason: "connection ended in background: \(message)")
@@ -725,6 +756,7 @@ final class MobileSession: ObservableObject {
         if isResumingInPlace {
             if authFailure {
                 close()
+                self.needsPasswordRetry = needsPasswordRetry
                 phase = .failed(message)
                 return
             }
@@ -756,6 +788,7 @@ final class MobileSession: ObservableObject {
         }
 
         close()
+        self.needsPasswordRetry = needsPasswordRetry
         phase = .failed(message)
     }
 

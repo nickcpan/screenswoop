@@ -5,11 +5,9 @@ sdk="${1:-iphonesimulator}"
 case "$sdk" in
   iphonesimulator)
     destination='generic/platform=iOS Simulator'
-    signing=(CODE_SIGNING_ALLOWED=NO)
     ;;
   iphoneos)
     destination='generic/platform=iOS'
-    signing=()
     ;;
   *) echo "Usage: bash mobile/build-app.sh [iphonesimulator|iphoneos] [Xcode build settings]" >&2; exit 2 ;;
 esac
@@ -21,4 +19,4 @@ output="$root/build/mobile"
 xcodegen generate --spec mobile/client.yml --project "$root/build"
 xcodebuild -project "$root/build/ScreenSwoopMobile.xcodeproj" -scheme ScreenSwoop -configuration Release \
   -destination "$destination" -derivedDataPath "$output/ClientDerivedData" \
-  ${signing[@]+"${signing[@]}"} "$@" build
+  "$@" build
