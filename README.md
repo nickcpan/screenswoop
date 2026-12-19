@@ -1,6 +1,6 @@
 # ScreenSwoop · Remote desktop for Mac, iPad and iPhone
 
-[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.1)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.1/ScreenSwoop-0.0.1.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
+[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.2)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.2/ScreenSwoop-0.0.2.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **ScreenSwoop (随屏) lets you control a Mac from an iPad, iPhone or another Mac.** This native remote desktop app works over your local network, a VPN or your own relay. You can inspect the source, build the app yourself and connect without a ScreenSwoop subscription.
 

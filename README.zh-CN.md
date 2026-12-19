@@ -1,6 +1,6 @@
 # 随屏 ScreenSwoop · 用 iPad、iPhone 或另一台 Mac 远程控制 Mac
 
-[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.1）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.1/ScreenSwoop-0.0.1.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
+[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.2）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.2/ScreenSwoop-0.0.2.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **随屏（ScreenSwoop）是一款苹果原生远程桌面应用，可以用 iPad、iPhone 或另一台 Mac 远程控制 Mac。** 在家可以通过局域网直连，出门后可以用 VPN 或自建中继服务器。源码公开，支持自行审阅、编译和部署。
 
