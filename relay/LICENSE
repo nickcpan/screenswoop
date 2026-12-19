@@ -1,0 +1,111 @@
+ScreenSwoop Community License 1.0
+
+1. Scope
+
+This is a source-available license. "Licensor" means each copyright holder
+or authorized licensor offering material under these terms, only to the
+extent of the rights it can grant. "You" means the individual or legal
+entity exercising these permissions.
+
+"Software" means the ScreenSwoop project as a whole and the material
+offered under this license, including the Mac and mobile apps, SwiftDeskKit,
+the relay, build tools, documentation and assets. These terms cover use of
+that material in whole or in part, including in modified or combined works.
+They do not claim rights over independently created material.
+
+Separately licensed components remain subject to their own terms.
+
+2. Community permissions
+
+Subject to the conditions below, Licensor grants you a worldwide,
+non-exclusive, royalty-free copyright license to do the following:
+
+(a) Read, copy, study, test, audit, modify and compile the Software. You may
+    publish findings, including reasonable source excerpts to explain them.
+
+(b) Install and run original or modified builds for personal or family use,
+    or for your organization's own internal operations, including at a
+    for-profit business. You may use the Software to do paid work. You may
+    privately provide copies to family members, employees and contractors
+    solely for those purposes. Contractors must act on your behalf.
+
+(c) Operate a private relay for those users and purposes on your own or
+    rented infrastructure. You may provide unpaid, occasional remote help
+    to friends and family.
+
+(d) Share source code, source forks, documentation and patches without
+    charge for review, collaboration, contribution or the permitted uses
+    above. You may host a public source repository. Each recipient receives
+    the same permissions directly from Licensor for the material it licenses.
+    You must offer your changes in such a fork under these same community
+    terms to the extent you have the rights to do so.
+
+3. Conditions and reserved rights
+
+Unless independently authorized, including by a separate written license
+from the applicable rights holders, you must comply with these conditions:
+
+(a) Do not distribute builds outside the private uses in section 2(b),
+    even for free. This includes publishing on app stores, public beta
+    channels, download sites, package registries or container registries.
+    Builds include executables, compiled libraries, installers, app bundles
+    and runnable images. Section 2(d) permits source sharing only.
+
+(b) Do not develop for external commercial distribution, sell, rent,
+    sublicense, license for a fee, white-label or otherwise commercially
+    offer the Software or a product incorporating it. This includes using
+    the code in a commercial SDK or app, paid bundles, ad-supported releases
+    and offerings that monetize access indirectly. Internal use under
+    section 2(b) remains permitted.
+
+(c) Do not offer a public or third-party hosted relay, remote desktop,
+    remote support or similar service using the Software, whether paid or
+    free, except as allowed in section 2. This applies even if customers
+    never receive a copy. It does not prevent ordinary work performed with
+    the Software where customers receive only the results of that work.
+
+(d) Preserve applicable copyright, license, attribution and disclaimer
+    notices. Include this license with copies you share, including private
+    builds. Clearly mark modified files and identify forks as unofficial.
+    For excerpts in findings, attribution and a link to the applicable
+    terms suffice under this license.
+
+(e) No trademark rights are granted. You may retain embedded branding in
+    permitted private builds and reproduce it as part of a source fork.
+    You may identify the project's origin accurately. Do not imply official
+    status, sponsorship or endorsement, or use ScreenSwoop, 随屏 or project
+    logos as your own branding.
+
+4. Separate products and agreements
+
+This license gives no entitlement to official downloads, signing credentials,
+updates, support, accounts, bandwidth or hosted services. The rights holders
+may offer paid apps, subscriptions and separate commercial licenses. Official
+app purchases and hosted services have their own applicable terms. Buying
+them does not expand the rights granted here.
+
+Contributors retain ownership of their work. Any additional rights to use
+contributions in commercial releases must come from a separate grant.
+No other rights are granted by this license. Nothing here limits rights
+you have under applicable law that cannot be waived or restricted.
+
+5. Termination
+
+Your permissions under this license end automatically if you breach its
+conditions. Stop the unauthorized activity and cease use and distribution
+under this license. For a first breach, permissions are reinstated if you
+fully cure it within 30 days after you first become aware of it. Otherwise
+reinstatement requires written permission from Licensor. Termination does
+not affect compliant recipients' independent grants.
+Sections 1, 3, 4, 5 and 6 survive termination.
+
+6. Warranty and liability
+
+To the maximum extent permitted by applicable law, the Software is provided
+"as is" without warranties of any kind, express or implied, including title,
+non-infringement, merchantability and fitness for a particular purpose.
+To that same extent, neither Licensor nor any contributor is liable for
+damages or losses arising from this license or use of or inability to use
+the Software, including loss of data, profits or business, even if advised
+of the possibility. This does not exclude liability that law forbids
+excluding or affect mandatory consumer rights.

@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       SWIFTDESK_RELAY_LISTEN: ":8443"
-      # Set a shared secret to restrict relay access to your own devices (leave empty for public):
+      # Use a shared secret or private network controls to restrict access to authorized users.
       SWIFTDESK_RELAY_TOKEN: "${SWIFTDESK_RELAY_TOKEN:-}"
       # Optional per-session bandwidth cap in Mbps (0 = unlimited):
       SWIFTDESK_RELAY_MAX_MBPS: "${SWIFTDESK_RELAY_MAX_MBPS:-0}"

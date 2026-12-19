@@ -1,6 +1,8 @@
 # ScreenSwoop Zero-Knowledge Relay
 
-A lightweight, single-binary, zero-dependency Go relay server for ScreenSwoop (Apache-2.0).
+A lightweight, single-binary Go relay for connecting to your Mac by device ID. Run it on your own server or a rented VPS without a ScreenSwoop subscription.
+
+The [ScreenSwoop Community License 1.0](LICENSE) permits private self-hosting for yourself, your family or your organization. Keep access private. Operating a relay for the public or for customers and publishing prebuilt images require separate permission, even at no charge. The planned official hosted relay is a separate, optional subscription.
 
 ## Security Model
 

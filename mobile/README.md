@@ -2,6 +2,10 @@
 
 The preview runs on iOS and iPadOS 17 or later. It connects to a ScreenSwoop Mac over Direct IP and supports touch, pointer input, hardware keyboards and the system software keyboard.
 
+You can build the preview for personal, family or internal use under the [ScreenSwoop Community License 1.0](../LICENSE). Publishing an IPA or distributing a build through a store or public beta requires separate permission. See the [licensing FAQ](../docs/licensing.md) for details on source forks and private builds.
+
+The official mobile app is planned as a one-time App Store purchase. The planned in-app subscription covers the optional hosted relay. Direct connections, VPNs and your own private relay need no subscription.
+
 ## Connect to a Mac
 
 1. On the Mac, enable **Direct IP Access** in **ScreenSwoop → Settings → Network**. Check that ScreenSwoop has Screen Recording and Accessibility permissions.

@@ -497,3 +497,4 @@
 "Couldn’t remove the password." = "パスワードを削除できませんでした。";
 "Couldn’t save the password to your keychain." = "パスワードをキーチェーンに保存できませんでした。";
 "Couldn’t read the saved password. Enter the current password." = "保存したパスワードを読み込めません。現在のパスワードを入力してください。";
+"Source license" = "ソースコードのライセンス";

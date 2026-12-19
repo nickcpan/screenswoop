@@ -35,3 +35,9 @@ jobs:
       - name: Build ScreenSwoop Direct
         if: matrix.check == 'Direct'
         run: CODESIGN_IDENTITY=- make build-direct
+      - name: Check license copies in the package, relay and app
+        if: matrix.check == 'Direct'
+        run: |
+          for dir in Packages/SwiftDeskKit relay build/direct/ScreenSwoop.app/Contents/Resources; do
+            cmp LICENSE "$dir/LICENSE"
+          done

@@ -622,7 +622,7 @@ struct SettingsView: View {
                 SettingsDivider()
                 SettingsValueRow(l10n("Protocol"), value: "QUIC v1 (HEVC + E2EE)", monospaced: true)
                 SettingsDivider()
-                SettingsValueRow(l10n("License"), value: "Apache-2.0", monospaced: true)
+                SettingsValueRow(l10n("Source license"), value: "ScreenSwoop Community License 1.0")
                 SettingsDivider()
                 SettingsValueRow(l10n("Platform"), value: core.status?.platform ?? "macOS", monospaced: true)
                 SettingsDivider()

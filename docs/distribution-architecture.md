@@ -1,6 +1,6 @@
 # ScreenSwoop Distribution Architecture
 
-ScreenSwoop's Apache-2.0 codebase builds two macOS editions and an iOS / iPadOS client. Swift Package Manager and XcodeGen define which modules each edition links.
+ScreenSwoop builds two macOS editions and an iOS / iPadOS client. The [ScreenSwoop Community License 1.0](../LICENSE) covers the source-available project. Swift Package Manager and XcodeGen define which modules each edition links.
 
 | Edition | Distribution | Default bundle ID | Connect to a Mac | Share this Mac |
 |---|---|---|---|---|
@@ -27,4 +27,6 @@ The Direct host intersects environment capabilities, permissions, user policy, a
 - Each edition has its own Keychain service for saved connection passwords. Direct uses `xyz.pan1c.remote.connection` and Store uses `xyz.pan1c.remote.store.connection`. Direct keeps its incoming connection settings and host password separately. LAN discovery is local to each edition so browsing from Store never enables Bonjour advertising in Direct.
 - Ad-hoc builds use per-app storage. Store uses its sandbox container, while Direct uses its application support directory. Store's bundle ID is configurable with `STORE_BUNDLE_ID` at build or archive time.
 
-Local QUIC connections and self-hosted relays work without ScreenSwoop accounts or subscriptions.
+## App purchases and relay access
+
+Local QUIC connections and private self-hosted relays work without ScreenSwoop accounts or subscriptions. The planned mobile app purchase and optional managed relay subscription are separate. The community build enables the mobile client and self-hosting by default. It grants no access to the official relay. The hosted service must verify subscription access on the server independently of the client build.

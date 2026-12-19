@@ -12,6 +12,8 @@ The audit walks the Store and Mobile dependency graphs through Swift Package Man
 
 ## App Review handoff
 
+Check distribution rights before submission. The [community license](../LICENSE) covers source and private builds. Only authorized publishers may submit these apps to a store. Include the source license in the app bundle. Review the [App Store end-user license](https://developer.apple.com/help/app-store-connect/manage-app-information/provide-a-custom-license-agreement/) separately from the source license and hosted service terms.
+
 Provide reviewers with a reachable test Mac running ScreenSwoop Direct, its connection address or device ID, and credentials for a test session. If the session uses a relay, include its URL and any required access token in the review notes. Describe where to find **Learn More** and mention that the test Mac provides the capture and input capabilities for the session.
 
 ## Manual verification

@@ -16,6 +16,8 @@ targets:
     sources:
       - Client
       - KeyboardProbe/RemoteViewport.swift
+      - path: ../LICENSE
+        buildPhase: resources
     dependencies:
       - package: SwiftDeskKit
         product: SwiftDeskCore

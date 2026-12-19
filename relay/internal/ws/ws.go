@@ -1,5 +1,5 @@
-// Copyright 2026 SwiftDesk Contributors
-// Licensed under the Apache License, Version 2.0
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
 
 // Package ws implements a minimal, zero-dependency RFC 6455 WebSocket server and
 // client focused on low-latency binary framing and zero-allocation hot paths.

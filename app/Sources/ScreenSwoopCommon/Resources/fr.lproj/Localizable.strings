@@ -497,3 +497,4 @@
 "Couldn’t remove the password." = "Impossible de supprimer le mot de passe.";
 "Couldn’t save the password to your keychain." = "Impossible d’enregistrer le mot de passe dans le trousseau.";
 "Couldn’t read the saved password. Enter the current password." = "Impossible de lire le mot de passe enregistré. Saisissez le mot de passe actuel.";
+"Source license" = "Licence du code source";

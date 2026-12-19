@@ -1,5 +1,5 @@
-// Copyright 2026 SwiftDesk Contributors
-// Licensed under the Apache License, Version 2.0
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
 
 // Package auth provides cryptographic Ed25519 device-ID verification and an
 // extensible Authorizer hook for self-hosted tokens or future managed bandwidth plans.

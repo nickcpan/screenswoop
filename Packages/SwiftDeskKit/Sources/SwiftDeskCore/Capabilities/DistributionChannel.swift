@@ -1,5 +1,5 @@
-// Copyright 2026 SwiftDesk Contributors
-// Licensed under the Apache License, Version 2.0
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
 
 import Foundation
 
@@ -82,7 +82,7 @@ public protocol PurchaseEntitlements: Sendable {
     var hasManagedRelayAccess: Bool { get }
 }
 
-/// Default entitlements for open-source / self-hosted builds where all local and self-hosted features are free.
+/// Community builds support direct connections and private relays without a hosted subscription.
 public struct DefaultPurchaseEntitlements: PurchaseEntitlements, Sendable, Equatable {
     public let hasMobileClientAccess: Bool
     public let hasManagedRelayAccess: Bool

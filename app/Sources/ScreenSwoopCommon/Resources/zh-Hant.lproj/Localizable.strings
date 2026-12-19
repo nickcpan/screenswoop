@@ -497,3 +497,4 @@
 "Couldn’t remove the password." = "無法刪除密碼。";
 "Couldn’t save the password to your keychain." = "無法將密碼存入本機鑰匙圈。";
 "Couldn’t read the saved password. Enter the current password." = "無法讀取已儲存的密碼，請輸入目前的密碼。";
+"Source license" = "原始碼授權";

@@ -1,5 +1,5 @@
-// Copyright 2026 SwiftDesk Contributors
-// Licensed under the Apache License, Version 2.0
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
 
 // Compatibility umbrella module for consumers of Core, Client, and HostCore.
 // Client-only builds depend on SwiftDeskClient directly.

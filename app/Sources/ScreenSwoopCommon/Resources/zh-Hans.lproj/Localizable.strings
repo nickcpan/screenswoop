@@ -497,3 +497,4 @@
 "Couldn’t remove the password." = "无法删除密码。";
 "Couldn’t save the password to your keychain." = "无法将密码存入本机钥匙串。";
 "Couldn’t read the saved password. Enter the current password." = "无法读取已保存的密码，请输入当前密码。";
+"Source license" = "源码许可";

@@ -1,5 +1,11 @@
 # Building, Packaging, Archiving, and Releasing ScreenSwoop
 
+The [ScreenSwoop Community License 1.0](../LICENSE) allows private builds and source forks. Public binary distribution, including free downloads, requires separate permission. The publishing instructions below are for authorized distributors. See the [licensing FAQ](licensing.md) for examples.
+
+## Build outputs
+
+Include `LICENSE` in distributed builds. The Direct and Store apps bundle it in `Contents/Resources`, the mobile app includes it as a resource, and the relay image stores it under `/usr/share/licenses/swiftdesk-relay/`. For a standalone relay executable, place `LICENSE` alongside it.
+
 All macOS build outputs use isolated subdirectories under `build/` so artifacts never overwrite each other:
 - `build/direct/` — ScreenSwoop Direct `.app` and signed/notarized DMGs (`build/ScreenSwoop.app` symlink preserved for backward compatibility)
 - `build/store/` — Generated `ScreenSwoopStore.xcodeproj`, `ScreenSwoop.app`, and `ScreenSwoopStore.xcarchive`

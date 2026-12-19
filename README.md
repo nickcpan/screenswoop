@@ -1,6 +1,6 @@
 # ScreenSwoop · 随屏
 
-ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, and iPad — built from scratch with **Swift, Metal, VideoToolbox, ScreenCaptureKit, AudioToolbox, CryptoKit, and Network.framework QUIC**, with **zero third-party runtime dependencies** and licensed under **Apache-2.0**.
+ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, and iPad — built from scratch with **Swift, Metal, VideoToolbox, ScreenCaptureKit, AudioToolbox, CryptoKit, and Network.framework QUIC**, with **zero third-party runtime dependencies** and licensed under **ScreenSwoop Community License 1.0**.
 
 ## ScreenSwoop Host
 
@@ -76,4 +76,4 @@ When connected to ScreenSwoop Direct, all three clients support **Fit to window*
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [ScreenSwoop Community License 1.0](LICENSE).

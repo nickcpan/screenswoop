@@ -497,3 +497,4 @@
 "Couldn’t remove the password." = "Das Passwort konnte nicht gelöscht werden.";
 "Couldn’t save the password to your keychain." = "Das Passwort konnte nicht im Schlüsselbund gesichert werden.";
 "Couldn’t read the saved password. Enter the current password." = "Gespeichertes Passwort nicht lesbar. Gib das aktuelle Passwort ein.";
+"Source license" = "Quellcodelizenz";

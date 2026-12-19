@@ -8,5 +8,6 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /swiftdesk-r
 FROM scratch
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=builder /swiftdesk-relay /swiftdesk-relay
+COPY LICENSE /usr/share/licenses/swiftdesk-relay/
 EXPOSE 8443
 ENTRYPOINT ["/swiftdesk-relay"]
