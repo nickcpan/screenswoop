@@ -19,8 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: direct-release
-  cancel-in-progress: false
+  group: direct-release-${{ github.ref }}
+  queue: max
 
 env:
   VERSION: ${{ inputs.version }}
@@ -44,7 +44,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     needs: ci
     runs-on: macos-26-intel
     timeout-minutes: 60

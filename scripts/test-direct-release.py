@@ -12,7 +12,8 @@ import direct_release as release
 
 class DirectReleaseTests(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch",
+        env = patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true",
+                         GITHUB_EVENT_NAME="workflow_dispatch",
                          GITHUB_REPOSITORY="owner/repo", GITHUB_SHA="a" * 40, GITHUB_RUN_ID="123",
                          GITHUB_RUN_ATTEMPT="2", VERSION="0.0.10", MODE="Publish")
         env.start()
@@ -26,7 +27,7 @@ class DirectReleaseTests(unittest.TestCase):
 
     def test_rejects_invalid_requests_before_api_calls(self):
         for key, value in [("GITHUB_REF", "refs/heads/topic"), ("GITHUB_REF", "refs/tags/main"),
-                           ("GITHUB_EVENT_NAME", "push"), ("MODE", "publish"),
+                           ("GITHUB_REF_PROTECTED", "false"), ("GITHUB_EVENT_NAME", "push"), ("MODE", "publish"),
                            ("VERSION", "0.1"), ("VERSION", "01.0.0"), ("VERSION", "v1.0.0"),
                            ("VERSION", "0.1.0\n"), ("VERSION", "9223372036854775808.0.0")]:
             with self.subTest(key=key, value=value), patch.dict(os.environ, {key: value}), self.assertRaises(SystemExit):

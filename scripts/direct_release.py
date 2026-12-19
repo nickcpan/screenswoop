@@ -16,8 +16,10 @@ def gh(*args):
 
 
 def check():
-    if os.environ["GITHUB_REF"] != "refs/heads/main" or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
-        raise SystemExit("Run Release Direct manually on main.")
+    if (os.environ["GITHUB_REF"] != "refs/heads/main"
+            or os.environ.get("GITHUB_REF_PROTECTED") != "true"
+            or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
+        raise SystemExit("Run Release Direct manually on protected main.")
     version = os.environ["VERSION"]
     mode = os.environ["MODE"]
     if mode not in ("Draft", "Publish") or not VERSION.fullmatch(version):

@@ -90,8 +90,10 @@ Protect `main` and set the `release` environment to **Protected branches only**.
 
 1. Open **Actions → Release Direct → Run workflow** and select `main`. Enter an increasing three-part version such as `0.0.3` without a leading `v` or leading zeros. The workflow rejects existing and older versions before CI and checks again before publication.
 2. Choose **Draft** (default) for a rehearsal. This uses real Apple signing and notarization. Inspect the three assets on the unpublished `preview-<run>-<attempt>` prerelease draft. It does not reserve the version or change the public feed. Discard the rehearsal after inspection.
-3. To ship, run **Release Direct** with **Publish** on `main`. This builds the commit selected at dispatch, which can differ from an earlier rehearsal. After verification the workflow creates `v0.0.3` at that exact commit and publishes the latest release with generated notes and three assets. If publication fails after creating the tag, inspect the tag and any partial release before continuing. The workflow never overwrites a tag.
+3. To ship, run **Release Direct** with **Publish** on `main`. This builds the commit selected at dispatch, which can differ from an earlier rehearsal. After verification the workflow creates `v0.0.3` at that exact commit and publishes the latest release with generated notes and three assets. The workflow never overwrites a tag.
 4. Download the DMG and checksum and run `shasum -a 256 -c ScreenSwoop-0.0.3.dmg.sha256`. Confirm that the public `ScreenSwoop-update.json` points to the new version.
+
+If a run stops after creating a tag, compare the tag's commit with the run SHA and check whether the release is public. Do not reuse a published version or move an existing tag. If the release is incomplete, leave it unpublished, investigate the failure and dispatch a higher version from the corrected `main` commit.
 
 To test the release policy locally without credentials or network requests, run `python3 -B scripts/test-direct-release.py`.
 
