@@ -13,7 +13,7 @@ enum HomePage: String {
 
 struct HomeView: View {
     private enum Field: Hashable { case peerID, password }
-    private enum Credential: Equatable { case deviceID, password }
+    private enum Credential: Equatable { case address(String), deviceID, password }
     private struct EditorRequest: Identifiable {
         let id = UUID()
         var host: SavedHost?
@@ -37,6 +37,7 @@ struct HomeView: View {
     @State private var showsConnectionOptions = false
     @State private var showsPassword = false
     @State private var showsConnectPassword = false
+    @StateObject private var localNetwork = LocalNetworkAddresses()
     @State private var copied: Credential?
     @State private var search = ""
     @State private var favoritesOnly = false
@@ -56,6 +57,8 @@ struct HomeView: View {
     private var hostRunning: Bool { core.connected && core.status?.hostRunning == true }
     private var hostingPaused: Bool { core.connected && core.status?.hostingPaused == true }
     private var hostReady: Bool { hostRunning && !hostingPaused && access.isReadyForEmbeddedHost }
+    private var target: ConnectionTarget { core.connectionTarget(peerID, forceRelay: forceRelay) }
+    private var needsRelay: Bool { target == .deviceID && !core.hasRelay }
     private var matchingHosts: [SavedHost] { hosts.matching(search, favoritesOnly: favoritesOnly) }
     private var effectiveDirectAccessPort: String {
         core.directAccessPort.isEmpty ? String(NetworkSettings.defaultDirectAccessPort) : core.directAccessPort
@@ -74,7 +77,9 @@ struct HomeView: View {
                         case .connect:
                             if !hasEmbeddedHost { clientHeader }
                             WorkspaceHeading(title: l10n("A little closer to every Mac."),
-                                             subtitle: l10n("Find the device ID under Share This Mac on the remote device."),
+                                             subtitle: l10n(core.hasRelay
+                                                ? "Use an IP address on the local network or a device ID over the internet."
+                                                : "On the same network or VPN, use the IP address shown under Share This Mac."),
                                              sketch: .connect)
                             connectionCard
                             if !core.discoveredHosts.isEmpty {
@@ -91,10 +96,9 @@ struct HomeView: View {
                                                 HStack {
                                                     Label(host.name, systemImage: "desktopcomputer").lineLimit(1)
                                                     Spacer()
-                                                    Text(host.deviceID).font(DeskStyle.detail.monospaced()).foregroundStyle(.secondary)
                                                     Image(systemName: "arrow.up.right").foregroundStyle(DeskStyle.accent)
                                                 }.contentShape(Rectangle())
-                                            }.buttonStyle(.plain).disabled(!core.connected || waitingForSession)
+                                            }.buttonStyle(.plain).disabled(!core.connected || waitingForSession || core.sessionID != nil)
                                         }
                                     }
                                 }
@@ -107,11 +111,11 @@ struct HomeView: View {
                                                  sketch: .share)
                                 pausedHostingCard
                                 pausedPermissionsDisclosure
-                            } else if hostReady {
+                            } else if access.isReadyForEmbeddedHost {
                                 WorkspaceHeading(
                                     eyebrow: l10n("Share This Mac"),
                                     title: l10n("Share on your terms."),
-                                    subtitle: l10n("This Mac is ready. Share your ID and password with someone you trust."),
+                                    subtitle: l10n("Share these only with someone you trust. They’ll enter them in Connect on their device."),
                                     sketch: .share
                                 )
                                 hostIdentity
@@ -121,7 +125,7 @@ struct HomeView: View {
                                 WorkspaceHeading(
                                     eyebrow: l10n("Share This Mac"),
                                     title: l10n("Finish setup to share this Mac."),
-                                    subtitle: l10n("Grant Screen Recording and control access below, then share your ID and password."),
+                                    subtitle: l10n("Start with Screen Recording below. You can enable remote control separately."),
                                     sketch: .share
                                 )
                                 HostSetupView(mode: .guided)
@@ -140,7 +144,7 @@ struct HomeView: View {
         .font(DeskStyle.body)
         .tint(DeskStyle.accent)
         .sheet(item: $editor) { request in
-            SavedHostEditor(host: request.host).environmentObject(hosts)
+            SavedHostEditor(host: request.host).environmentObject(hosts).environmentObject(core)
         }
         .confirmationDialog(l10n("Remove saved Mac?"), isPresented: $confirmsRemoval, presenting: removingHost) { host in
             Button(l10n("Remove %@", host.displayName), role: .destructive) {
@@ -280,10 +284,6 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 14) { addressField; passwordField }
                 }
                 .textFieldStyle(.roundedBorder).controlSize(.large)
-                Text(l10n("For direct connections, enable Direct IP Access under Share This Mac on the remote Mac. Use an IP address (UDP %@ by default), IP:port or domain:port.",
-                          String(NetworkSettings.defaultDirectAccessPort)))
-                    .font(DeskStyle.detail).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if waitingForSession {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack(spacing: 10) {
@@ -332,8 +332,19 @@ struct HomeView: View {
                         Button(l10n("Reconnect")) { core.connect() }
                     }
                 }
-                Divider()
-                connectionOptions
+                if !core.hasRelay && !needsRelay {
+                    Divider()
+                    HStack(spacing: 8) {
+                        Image(systemName: "globe")
+                        Text(l10n("Connecting over the internet?"))
+                        Spacer(minLength: 6)
+                        relaySetupButton
+                    }
+                    .font(DeskStyle.detail).foregroundStyle(.secondary)
+                } else if core.hasRelay && target != .direct {
+                    Divider()
+                    connectionOptions
+                }
             }
         }
     }
@@ -371,17 +382,39 @@ struct HomeView: View {
         .disabled(waitingForSession)
     }
 
+    private var relaySetupButton: some View {
+        Button(l10n("Set Up Relay…")) {
+            settingsTab = .network
+            openSettings()
+        }
+        .buttonStyle(.link)
+        .foregroundStyle(DeskStyle.accent)
+        .font(DeskStyle.detail.weight(.medium))
+    }
+
     private var addressField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(l10n("Device ID / IP address")).fontWeight(.medium)
-            TextField(l10n("Device ID / IP address"), text: $peerID, prompt: Text(l10n("Enter an ID or address")))
+        let label = l10n(core.hasRelay ? "Device ID / IP address" : "IP address")
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label).fontWeight(.medium)
+                Spacer(minLength: 4)
+                if !SavedHosts.normalize(peerID).isEmpty && !needsRelay {
+                    Text(l10n(target.label)).font(DeskStyle.detail).foregroundStyle(DeskStyle.accent)
+                }
+            }
+            TextField(label, text: $peerID, prompt: Text(l10n(core.hasRelay ? "Enter an ID or address" : "e.g. 192.168.1.105")))
                 .font(DeskStyle.body.monospacedDigit()).focused($focusedField, equals: .peerID)
                 .disabled(waitingForSession || core.sessionID != nil)
+            if needsRelay {
+                Text(l10n("Set up a relay to connect by device ID."))
+                    .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                relaySetupButton
+            }
         }
     }
 
     private var canSubmitQuickConnect: Bool {
-        core.connected && !SavedHosts.normalize(peerID).isEmpty && (!core.passwordRequested || !password.isEmpty)
+        core.connected && !needsRelay && !SavedHosts.normalize(peerID).isEmpty && (!core.passwordRequested || !password.isEmpty)
     }
 
     private var passwordField: some View {
@@ -492,7 +525,8 @@ struct HomeView: View {
     }
 
     private func savedHostRow(_ host: SavedHost) -> some View {
-        HStack(spacing: 13) {
+        let route = core.connectionTarget(host.id, forceRelay: host.forceRelay)
+        return HStack(spacing: 13) {
             Image(systemName: "desktopcomputer").font(.system(size: 20, weight: .light)).foregroundStyle(DeskStyle.accent)
                 .frame(width: 36, height: 40).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
@@ -502,17 +536,25 @@ struct HomeView: View {
                         Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.orange).accessibilityLabel(l10n("Favorite"))
                     }
                 }
-                HStack(spacing: 6) { Text(host.id).monospacedDigit(); if host.forceRelay { Text(l10n("· ID relay")) } }
-                    .font(DeskStyle.detail).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(host.id).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                    Text("·")
+                    Text(l10n(route.label))
+                }
+                .font(DeskStyle.detail).foregroundStyle(.secondary)
                 Text(host.lastConnected.map {
                     l10n("Last connected %@", $0.formatted(.relative(presentation: .named).locale(l10n.locale)))
                 } ?? l10n("Not connected yet"))
                     .font(DeskStyle.detail).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button(l10n("Connect")) { peerID = host.id; password = ""; forceRelay = host.forceRelay; connect() }
-                .disabled(!core.connected || waitingForSession || core.sessionID != nil)
-                .accessibilityLabel(l10n("Connect to %@", host.displayName))
+            if route == .deviceID && !core.hasRelay {
+                relaySetupButton
+            } else {
+                Button(l10n("Connect")) { peerID = host.id; password = ""; forceRelay = host.forceRelay; connect() }
+                    .disabled(!core.connected || waitingForSession || core.sessionID != nil)
+                    .accessibilityLabel(l10n("Connect to %@", host.displayName))
+            }
             Menu {
                 Button(l10n("Use in Quick Connect")) { peerID = host.id; password = ""; forceRelay = host.forceRelay; focusedField = .password }
                 Button(l10n(host.favorite ? "Remove from Favorites" : "Add to Favorites")) { hosts.toggleFavorite(host) }
@@ -653,11 +695,10 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(l10n(!hostRunning ? "Host service is unavailable" : access.snapshot?.summary ?? "Checking this Mac’s access…"))
                         .fontWeight(.semibold)
-                    Text(l10n(!hostRunning ? "Reconnect the service to receive connections."
-                         : access.snapshot?.readyForControl == true ? "Ready for remote control"
-                         : access.snapshot?.screenRecording == true ? "Others can see your screen. Enable Accessibility & input to let them control it."
-                         : "Start with Screen Recording below. You can enable remote control separately."))
-                        .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if !hostRunning && core.directAccessEnabled != false {
+                        Text(l10n("Reconnect the service to receive connections."))
+                            .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -682,7 +723,7 @@ struct HomeView: View {
 
     private var hostIdentity: some View {
         DeskCard {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text(l10n("Connect to this Mac")).font(DeskStyle.sectionTitle)
                     Spacer()
@@ -717,15 +758,16 @@ struct HomeView: View {
                     Label(l10n("Allow Screen Recording above so remote devices can see your screen."), systemImage: "info.circle")
                         .font(DeskStyle.detail).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(alignment: .top, spacing: 18) {
-                    credential(l10n("Device ID"), value: core.status?.id ?? "", kind: .deviceID)
-                    if core.status?.hostPreferences?.passwordMode != .permanent {
-                        Rectangle().fill(DeskStyle.border).frame(width: 1, height: 60)
-                        credential(l10n("Temporary password"), value: core.status?.temporaryPassword ?? "", kind: .password)
-                    }
+                Divider()
+                localAccess
+                Divider()
+                internetAccess
+                if core.hasRelay && hostRunning && showsTemporaryPassword {
+                    Divider()
+                    credential(l10n("Temporary password"), value: core.status?.temporaryPassword ?? "", kind: .password)
+                    Text(l10n("Use the same password for both connection methods."))
+                        .font(DeskStyle.detail).foregroundStyle(.secondary)
                 }
-                Text(l10n("Share these only with someone you trust. They’ll enter them in Connect on their device."))
-                    .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if core.status?.approveMode == "click" {
                     Label(l10n("This Mac uses manual approval, which isn’t available yet. Enable password access in Security Settings."), systemImage: "exclamationmark.circle")
                         .font(DeskStyle.detail).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -734,30 +776,140 @@ struct HomeView: View {
         }
     }
 
+    private var showsTemporaryPassword: Bool { core.status?.hostPreferences?.passwordMode != .permanent }
+
+    private func addressMenu(_ current: LocalNetworkAddresses.InterfaceAddress) -> some View {
+        Menu {
+            Picker(l10n("IP address"), selection: Binding(
+                get: { current.address },
+                set: { localNetwork.selectedIP = $0 }
+            )) {
+                ForEach(localNetwork.addresses) { item in
+                    let suffix = item == localNetwork.addresses.first ? " · " + l10n("Default") : ""
+                    Text(verbatim: "\(item.displayName)   \(item.address)\(suffix)").tag(item.address)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Text(verbatim: current.displayName).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 175, alignment: .leading)
+        }
+        .menuStyle(.borderlessButton)
+        .font(DeskStyle.detail)
+        .foregroundStyle(DeskStyle.accent)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(l10n("Other IP addresses"))
+        .accessibilityValue(current.displayName)
+    }
+
+    private var localAccess: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(l10n("Local network"), systemImage: "point.3.connected.trianglepath.dotted").fontWeight(.semibold)
+            if core.directAccessEnabled == false {
+                HStack {
+                    Text(l10n("Direct IP access is off. Turn it on to accept connections."))
+                        .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(l10n("Enable Direct IP")) { core.setDirectAccessEnabled(true) }
+                        .disabled(!core.connected || core.savingDirectAccess)
+                }
+            } else if !hostRunning {
+                Text(core.hostServiceError.map { l10n.message($0) } ?? l10n(core.connectingToCore ? "Starting ScreenSwoop…" : "Host stopped"))
+                    .font(DeskStyle.detail).foregroundStyle(.secondary)
+            } else if let current = localNetwork.current {
+                let port = UInt16(core.directAccessPort) ?? SwiftDeskProtocol.defaultPort
+                let endpoint = LocalNetworkAddresses.endpoint(current.address, port: port)
+                let stack = current.isIPv6 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                           : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                stack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        credential(l10n("IP address"), value: endpoint, kind: .address(endpoint))
+                        if localNetwork.addresses.count > 1 { addressMenu(current) }
+                    }
+                    if !core.hasRelay && showsTemporaryPassword {
+                        if !current.isIPv6 { Rectangle().fill(DeskStyle.border).frame(width: 1, height: 60) }
+                        credential(l10n("Temporary password"), value: core.status?.temporaryPassword ?? "", kind: .password)
+                    }
+                }
+                if !core.hasRelay {
+                    Text(l10n("Connect to this Mac by IP address over your local network or VPN."))
+                        .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text(l10n("No IP address available. Connect to a local network or VPN."))
+                    .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear {
+            if core.isPreview { localNetwork.update(SettingsSnapshot.networkAddresses) }
+            else { localNetwork.start() }
+        }
+        .onDisappear { localNetwork.stop() }
+    }
+
+    private var internetAccess: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(l10n("Internet"), systemImage: "globe").fontWeight(.semibold)
+                Spacer()
+                if !core.hasRelay {
+                    Text(l10n("Not configured")).font(DeskStyle.detail).foregroundStyle(.secondary)
+                } else {
+                    switch core.hostRelayStatus {
+                    case .online: StatusBadge(title: l10n("Relay online"), color: .green)
+                    case .connecting: StatusBadge(title: l10n("Connecting to relay…"))
+                    case .offline: StatusBadge(title: l10n("Relay offline"), color: .orange)
+                    }
+                }
+            }
+            if core.hasRelay {
+                credential(l10n("Device ID"), value: core.status?.id ?? "", kind: .deviceID)
+            } else {
+                HStack {
+                    Text(l10n("To connect by device ID over the internet, set up the same relay on both devices."))
+                        .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    relaySetupButton
+                }
+            }
+        }
+    }
+
+    private func copyButton(_ value: String, kind: Credential) -> some View {
+        let title: String
+        switch kind {
+        case .address: title = "Copy IP Address"
+        case .deviceID: title = "Copy Device ID"
+        case .password: title = "Copy Temporary Password"
+        }
+        let copyTitle = l10n(copied == kind ? "Copied" : title)
+        return Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+            copied = kind
+        } label: { Image(systemName: copied == kind ? "checkmark" : "doc.on.doc") }
+        .help(copyTitle).accessibilityLabel(copyTitle).buttonStyle(.borderless)
+        .disabled(value.isEmpty || !core.connected)
+    }
+
     private func credential(_ title: String, value: String, kind: Credential) -> some View {
         let isPassword = kind == .password
         let hidden = isPassword && (!showsPassword || !core.connected)
         let displayed = !core.connected || value.isEmpty ? "—" : hidden ? "••••••" : value
-        let copyTitle = l10n(copied == kind ? "Copied" : isPassword ? "Copy Temporary Password" : "Copy Device ID")
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(title).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text(displayed).font(.system(size: 23, weight: .medium, design: .monospaced))
+                    .textSelection(.enabled).lineLimit(2).minimumScaleFactor(0.65)
+                    .accessibilityLabel(hidden && !value.isEmpty ? l10n("Hidden password") : displayed)
                 if isPassword {
                     let revealTitle = l10n(showsPassword ? "Hide password" : "Show password")
                     Button { showsPassword.toggle() } label: { Image(systemName: showsPassword ? "eye.slash" : "eye") }
                         .help(revealTitle).accessibilityLabel(revealTitle)
                         .disabled(value.isEmpty || !core.connected)
                 }
-                Button {
-                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string); copied = kind
-                } label: { Image(systemName: copied == kind ? "checkmark" : "doc.on.doc") }
-                .help(copyTitle).accessibilityLabel(copyTitle)
-                .disabled(value.isEmpty || !core.connected)
+                copyButton(value, kind: kind)
             }.buttonStyle(.borderless)
-            Text(displayed).font(.system(size: 23, weight: .medium, design: .monospaced))
-                .textSelection(.enabled).lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityLabel(hidden && !value.isEmpty ? l10n("Hidden password") : displayed)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -890,6 +1042,7 @@ struct HomeView: View {
 
 private struct SavedHostEditor: View {
     let host: SavedHost?
+    @EnvironmentObject private var core: CoreClient
     @EnvironmentObject private var hosts: SavedHosts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
@@ -898,6 +1051,8 @@ private struct SavedHostEditor: View {
     @State private var relay = false
     @State private var favorite = false
     @FocusState private var focused: Bool
+    private var target: ConnectionTarget { core.connectionTarget(peerID, forceRelay: relay) }
+    private var needsRelay: Bool { host == nil && target == .deviceID && !core.hasRelay }
     private var duplicate: Bool { host == nil && hosts.host(for: peerID) != nil }
 
     var body: some View {
@@ -915,16 +1070,22 @@ private struct SavedHostEditor: View {
                     TextField(l10n("e.g. Studio Mac mini"), text: $name).focused($focused)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(l10n("Device ID / IP address")).fontWeight(.medium)
-                    TextField(l10n("Device ID / IP address"), text: $peerID, prompt: Text(l10n("Enter an ID or address")))
+                    let label = l10n(core.hasRelay || host != nil ? "Device ID / IP address" : "IP address")
+                    Text(label).fontWeight(.medium)
+                    TextField(label, text: $peerID, prompt: Text(l10n(core.hasRelay ? "Enter an ID or address" : "e.g. 192.168.1.105")))
                         .disabled(host != nil).monospacedDigit()
-                    if duplicate {
+                    if needsRelay {
+                        Text(l10n("Set up a relay to connect by device ID."))
+                            .font(DeskStyle.detail).foregroundStyle(.secondary)
+                    } else if duplicate {
                         Text(l10n("This ID or address is already saved. Edit the existing Mac from its options menu."))
                             .font(DeskStyle.detail).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Toggle(l10n("Add to Favorites"), isOn: $favorite)
-                Toggle(l10n("Always use a relay for device IDs"), isOn: $relay)
+                if core.hasRelay && target != .direct {
+                    Toggle(l10n("Always use a relay for device IDs"), isOn: $relay)
+                }
             }
             .textFieldStyle(.roundedBorder).controlSize(.large).toggleStyle(.checkbox)
             Text(l10n("Select “Remember this Mac” when connecting to save its password in your keychain."))
@@ -934,10 +1095,10 @@ private struct SavedHostEditor: View {
                 Button(l10n("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(l10n(host == nil ? "Add Mac" : "Save Changes")) {
-                    hosts.save(id: peerID, name: name, forceRelay: relay, favorite: favorite); dismiss()
+                    hosts.save(id: peerID, name: name, forceRelay: target == .deviceID && relay, favorite: favorite); dismiss()
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                .disabled(SavedHosts.normalize(peerID).isEmpty || duplicate)
+                .disabled(SavedHosts.normalize(peerID).isEmpty || duplicate || needsRelay)
             }
         }
         .padding(28).frame(width: 410).font(DeskStyle.body).tint(DeskStyle.accent)

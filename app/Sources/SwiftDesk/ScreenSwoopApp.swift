@@ -339,7 +339,7 @@ private struct MenuBarContent: View {
         }
         Divider()
         if core.profile.product.hasEmbeddedHost, let status = core.status {
-            Text(l10n("ID %@", status.id))
+            if core.hostRelayStatus == .online { Text(l10n("ID %@", status.id)) }
             Text(l10n(status.hostStatusTitle))
             if let snapshot = access.snapshot {
                 Text(l10n(snapshot.summary))

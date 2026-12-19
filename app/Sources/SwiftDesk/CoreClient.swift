@@ -182,6 +182,9 @@ public final class CoreClient: ObservableObject {
     var hostServiceError: LocalizedMessage? { host?.serviceError }
     @Published private(set) var savingHostPreference = false
     @Published private(set) var hostPreferenceError: LocalizedMessage?
+    @Published private(set) var hasRelay = false
+    private var previewRelayStatus: HostRelayStatus = .offline
+    var hostRelayStatus: HostRelayStatus { isPreview ? previewRelayStatus : host?.relayStatus ?? .offline }
     @Published private(set) var directAccessEnabled: Bool?
     @Published private(set) var directAccessPort: String = ""
     @Published private(set) var savingDirectAccess = false
@@ -378,6 +381,7 @@ public final class CoreClient: ObservableObject {
     private func syncNetworkState() {
         guard connected, !isPreview else { return }
         let settings = networkStore.read()
+        hasRelay = settings.relayConfiguration != nil
         host?.updateNetworkSettings(settings)
         if directAccessEnabled != settings.directAccessEnabled {
             directAccessEnabled = settings.directAccessEnabled
@@ -420,9 +424,8 @@ public final class CoreClient: ObservableObject {
         bonjourBrowser = browser
     }
 
-    private func configuredRelay() -> RelayServerConfiguration? {
-        let settings = networkStore.read()
-        return SelfHostedRelayProvider(serverInput: settings.relay, authToken: settings.relayToken).resolveRelayConfiguration()
+    func connectionTarget(_ address: String, forceRelay: Bool) -> ConnectionTarget {
+        ConnectionTarget(address, forceRelay: forceRelay, discoveredHosts: discoveredHosts)
     }
 
     func refreshStatus() {
@@ -539,9 +542,12 @@ public final class CoreClient: ObservableObject {
     func usePreviewStatus(
         incomingEnabled: Bool = true,
         permanentPasswordSet: Bool = true,
-        directAccessEnabled: Bool = true
+        directAccessEnabled: Bool = true,
+        relayStatus: HostRelayStatus? = nil
     ) {
         connected = true
+        hasRelay = relayStatus != nil
+        previewRelayStatus = incomingEnabled && directAccessEnabled ? relayStatus ?? .offline : .offline
         self.directAccessEnabled = directAccessEnabled
         self.directAccessPort = ""
         status = CoreStatus(
@@ -549,7 +555,7 @@ public final class CoreClient: ObservableObject {
             version: "0.1.0",
             id: "A4F9-2B1C-8E3D-7F01",
             platform: "macOS",
-            hostRunning: incomingEnabled,
+            hostRunning: incomingEnabled && directAccessEnabled,
             screenLocked: false,
             singleDisplay: false,
             virtualDisplayID: "",
@@ -673,18 +679,19 @@ public final class CoreClient: ObservableObject {
                     self.demoServer = server
                     targetEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
                     effectivePassword = ""
-                } else if !forceRelay, let bonjourMatch = self.discoveredHosts.first(where: {
-                    $0.deviceID.caseInsensitiveCompare(trimmedPeer) == .orderedSame
-                }) {
-                    targetEndpoint = bonjourMatch.endpoint
-                    discoveredID = bonjourMatch.deviceID
-                } else if looksLikeDeviceID(trimmedPeer) || forceRelay {
-                    guard let relayCfg = self.configuredRelay() else {
-                        throw CoreError.requestFailed("Configure your ScreenSwoop Relay server in Settings → Network to connect by Device ID.")
-                    }
-                    useRelayConfig = relayCfg
                 } else {
-                    targetEndpoint = try Self.parseEndpoint(trimmedPeer)
+                    switch self.connectionTarget(trimmedPeer, forceRelay: forceRelay) {
+                    case .nearby(let host):
+                        targetEndpoint = host.endpoint
+                        discoveredID = host.deviceID
+                    case .deviceID:
+                        guard let relayCfg = self.networkStore.read().relayConfiguration else {
+                            throw CoreError.requestFailed("Configure your ScreenSwoop Relay server in Settings → Network to connect by Device ID.")
+                        }
+                        useRelayConfig = relayCfg
+                    case .direct:
+                        targetEndpoint = try Self.parseEndpoint(trimmedPeer)
+                    }
                 }
 
                 let canLoadSavedPassword = (useSavedPassword ?? rememberPassword) && !isMockPeer

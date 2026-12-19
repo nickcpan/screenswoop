@@ -52,11 +52,16 @@ public struct HostPreferences: Equatable, Sendable {
 public typealias HostFileHandlers = (@escaping @Sendable () -> Bool, @escaping @Sendable () -> Bool) -> FileTransferHandlers?
 public typealias HostFactory = @MainActor (DeviceIdentity, NetworkSettings, UserDefaults, @escaping HostFileHandlers) -> any LocalHosting
 
+public enum HostRelayStatus: Sendable {
+    case offline, connecting, online
+}
+
 /// Only the Direct executable links the implementation. Client code owns identity and networking.
 @MainActor
 public protocol LocalHosting: AnyObject {
     var objectWillChange: ObservableObjectPublisher { get }
     var isRunning: Bool { get }
+    var relayStatus: HostRelayStatus { get }
     var isTransitioning: Bool { get }
     var serviceError: LocalizedMessage? { get }
     var preferences: HostPreferences { get }

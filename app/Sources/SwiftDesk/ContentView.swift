@@ -357,15 +357,17 @@ struct ContentView: View {
     private func beginConnection() {
         let id = SavedHosts.normalize(peerID)
         guard !id.isEmpty, core.connected else { return }
+        let target = core.connectionTarget(id, forceRelay: forceRelay)
+        guard target != .deviceID || core.hasRelay else { return }
         peerID = id
-        connectionRelay = forceRelay
+        connectionRelay = target == .deviceID && forceRelay
         if core.sessionID != nil { core.closeSession() }
         core.startSession(
             peer: id,
             password: password,
             rememberPassword: rememberHost,
             useSavedPassword: rememberHost || hosts.host(for: id) != nil,
-            forceRelay: forceRelay,
+            forceRelay: connectionRelay,
             audioEnabled: defaultRemoteAudioEnabled,
             clipboardMode: defaultClipboardMode,
             fileCopyPaste: defaultClipboardFileSync,

@@ -87,7 +87,7 @@ struct SettingsView: View {
     private var canEditNetwork: Bool { core.connected && savedNetwork != nil && !savingNetwork }
 
     private var isSelfHosted: Bool {
-        !network.relay.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        network.relayConfiguration != nil
     }
 
     var body: some View {
@@ -242,6 +242,9 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
 
             SettingsCard(l10n("Server")) {
+                Text(l10n("To connect by device ID over the internet, set up the same relay on both devices."))
+                    .font(DeskStyle.detail).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 SettingsField(
                     l10n("Relay"),
                     placeholder: "relay.example.com",

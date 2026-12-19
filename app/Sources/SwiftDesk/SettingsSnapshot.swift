@@ -4,12 +4,26 @@ import SwiftUI
 /// Deterministic rendering of our own views. Never requests privacy access or starts a core.
 @MainActor
 enum SettingsSnapshot {
+    static var networkAddresses: [LocalNetworkAddresses.InterfaceAddress] {
+        let flags = UInt32(IFF_UP | IFF_RUNNING)
+        let wifi = LocalNetworkAddresses.InterfaceAddress(name: "en0", address: "192.168.1.105", flags: flags, serviceName: "Wi-Fi")
+        guard CommandLine.arguments.contains("--snapshot-multiple-interfaces") else { return [wifi] }
+        return [
+            wifi,
+            .init(name: "en4", address: "10.0.0.25", flags: flags, serviceName: "Ethernet"),
+            .init(name: "utun3", address: "100.85.12.36", flags: flags, serviceName: "VPN"),
+            .init(name: "bridge100", address: "192.168.64.1", flags: flags)
+        ]
+    }
+
     static func save(to path: String) {
         let arguments = CommandLine.arguments
         let core = CoreClient.shared
         core.isPreview = true
         let hasEmbeddedHost = core.profile.product.hasEmbeddedHost
         let access = HostAccess(core: core, defaults: nil)
+        let relay: HostRelayStatus? = arguments.contains("--snapshot-relay-offline") ? .offline
+            : arguments.contains("--snapshot-relay") ? .online : nil
         if hasEmbeddedHost {
             let ready = arguments.contains("--snapshot-ready")
             let viewOnly = arguments.contains("--snapshot-view-only")
@@ -17,20 +31,23 @@ enum SettingsSnapshot {
             core.usePreviewStatus(
                 incomingEnabled: !paused,
                 permanentPasswordSet: ready,
-                directAccessEnabled: ready
+                directAccessEnabled: !arguments.contains("--snapshot-direct-off"),
+                relayStatus: relay
             )
             access.usePreview(HostPermissionSnapshot(
                 screenRecording: ready || viewOnly, accessibility: ready, inputControl: ready
             ))
             if ready { access.expanded = nil }
             else if viewOnly { access.expanded = .accessibility }
+        } else {
+            core.usePreviewStatus(relayStatus: relay)
         }
         let hosts = SavedHosts(preview: arguments.contains("--snapshot-empty") ? [] : [
-            SavedHost(id: "160634991", name: "Studio Mac mini", hostname: "Studio", favorite: true,
+            SavedHost(id: "192.168.1.32", name: "Studio Mac mini", hostname: "Studio", favorite: true,
                       lastConnected: Date().addingTimeInterval(-600)),
-            SavedHost(id: "286759104", name: "Office MacBook Pro", favorite: true, forceRelay: true,
+            SavedHost(id: "8791-04FC-70B1-2BA1", name: "Office MacBook Pro", favorite: true, forceRelay: true,
                       lastConnected: Date().addingTimeInterval(-86400)),
-            SavedHost(id: "510922873", name: "Living room iMac", lastConnected: Date().addingTimeInterval(-259200)),
+            SavedHost(id: "imac.local", name: "Living room iMac", lastConnected: Date().addingTimeInterval(-259200)),
         ])
         core.usePreviewLog([
             "15:40:12.104  → session.start peer=160634991 relay=false",
@@ -89,7 +106,12 @@ private struct SnapshotWorkspace: View {
     @State private var relay = false
     @State private var remember = true
 
-    init(isHost: Bool) { _page = State(initialValue: isHost ? .host : .connect) }
+    init(isHost: Bool) {
+        _page = State(initialValue: isHost ? .host : .connect)
+        if CommandLine.arguments.contains("--snapshot-device-id") {
+            _peerID = State(initialValue: "8791-04FC-70B1-2BA1")
+        }
+    }
 
     var body: some View {
         HomeView(page: $page, waitingForSession: false, peerID: $peerID, password: $password,

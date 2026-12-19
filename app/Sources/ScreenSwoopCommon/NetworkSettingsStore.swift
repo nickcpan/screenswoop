@@ -29,6 +29,11 @@ public struct NetworkSettings: Equatable, Sendable {
         self.lanDiscoveryEnabled = lanDiscoveryEnabled
     }
 
+    public var relayConfiguration: RelayServerConfiguration? {
+        let config = SelfHostedRelayProvider(serverInput: relay, authToken: relayToken).resolveRelayConfiguration()
+        return config?.baseURL.host?.isEmpty == false ? config : nil
+    }
+
     public var trimmedDirectAccessPort: String {
         directAccessPort.trimmingCharacters(in: .whitespacesAndNewlines)
     }

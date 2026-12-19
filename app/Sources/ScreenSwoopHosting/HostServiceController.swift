@@ -14,6 +14,7 @@ extension SwiftDeskHost: DemoServer {}
 @MainActor
 public final class HostServiceController: ObservableObject, LocalHosting {
     @Published public private(set) var isRunning = false
+    @Published public private(set) var relayStatus: HostRelayStatus = .offline
     public var hasConnectedViewer: Bool { (hostServer?.activeSessionCount ?? 0) > 0 }
     @Published public private(set) var isTransitioning = false
     @Published public private(set) var boundPort: UInt16?
@@ -159,11 +160,8 @@ public final class HostServiceController: ObservableObject, LocalHosting {
             )
             : nil
 
-        let relayProvider = SelfHostedRelayProvider(
-            serverInput: networkSettings.relay,
-            authToken: networkSettings.relayToken
-        )
-        let relayConfig = relayProvider.resolveRelayConfiguration()
+        let relayConfig = networkSettings.relayConfiguration
+        if relayConfig != nil { relayStatus = .connecting }
         let hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
 
         let permanentPassword = defaults.string(forKey: Keys.permanentPassword) ?? ""
@@ -177,6 +175,12 @@ public final class HostServiceController: ObservableObject, LocalHosting {
             advertiseBonjour: networkSettings.lanDiscoveryEnabled,
             lockScreenOnDisconnect: true,
             relay: relayConfig,
+            onRelayStatusChange: { [weak self] online, _ in
+                Task { @MainActor in
+                    guard let self, self.revision == requested else { return }
+                    self.relayStatus = online ? .online : .offline
+                }
+            },
             runtime: runtime,
             policy: policy
         ))
@@ -199,6 +203,7 @@ public final class HostServiceController: ObservableObject, LocalHosting {
     }
 
     private func stopHost() async {
+        relayStatus = .offline
         serviceError = nil
         let current = hostServer
         hostServer = nil

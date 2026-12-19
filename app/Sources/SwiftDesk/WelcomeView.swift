@@ -93,7 +93,7 @@ struct WelcomeView: View {
         RoleChoiceCard(
             icon: "rectangle.connected.to.line.below",
             title: l10n("Control another Mac"),
-            description: l10n("Connect to remote Macs with a device ID or IP address. No local permissions needed."),
+            description: l10n("Use an IP address on the local network or a device ID with a relay over the internet."),
             footnoteIcon: "pause.circle",
             footnote: l10n("Pauses incoming connections to this Mac")
         ) {
