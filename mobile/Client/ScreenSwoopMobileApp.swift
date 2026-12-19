@@ -34,6 +34,26 @@ struct MobileRootView: View {
         MobileTargetKind.classify(address)
     }
 
+    private var isConnecting: Bool {
+        session.phase == .connecting || session.phase == .authenticating || session.phase == .verification
+    }
+
+    private var hasRelay: Bool {
+        prefs.server.relayConfiguration != nil
+    }
+
+    private var targetRequiresRelaySetup: Bool {
+        requiresRelaySetup(for: address, kind: targetKind)
+    }
+
+    private var connectsLocallyByDeviceID: Bool {
+        targetKind == .peerID && !(hasRelay && forceRelay) && session.discoveredHost(for: address) != nil
+    }
+
+    private var usesRelay: Bool {
+        hasRelay && targetKind == .peerID && !connectsLocallyByDeviceID
+    }
+
     private var filteredHosts: [MobileSavedHost] {
         prefs.matchingHosts(query: searchQuery, favoritesOnly: favoritesOnly)
     }
@@ -70,7 +90,7 @@ struct MobileRootView: View {
         }
         .onAppear {
             if address.isEmpty {
-                address = !savedAddress.isEmpty ? savedAddress : (prefs.hosts.first?.id ?? "")
+                selectAddress(!savedAddress.isEmpty ? savedAddress : (prefs.hosts.first?.id ?? ""))
             }
             if let existing = prefs.host(for: address) {
                 forceRelay = existing.forceRelay
@@ -290,7 +310,7 @@ struct MobileRootView: View {
                 passwordField
             }
 
-            if targetKind == .peerID {
+            if hasRelay && targetKind == .peerID {
                 Toggle(isOn: $forceRelay) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Force Relay")
@@ -300,7 +320,7 @@ struct MobileRootView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .disabled(session.phase == .connecting)
+                .disabled(isConnecting)
             }
 
             if session.phase == .connecting {
@@ -308,9 +328,9 @@ struct MobileRootView: View {
                     ProgressView()
                         .tint(MobileTheme.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(targetKind == .peerID ? "Connecting via \(prefs.server.badgeSummary)…" : "Connecting directly…")
+                        Text(usesRelay ? "Connecting via \(prefs.server.badgeSummary)…" : "Connecting directly…")
                             .font(.subheadline.weight(.medium))
-                        Text(MobileTargetKind.formattedDisplayID(address))
+                        Text(MobileTargetKind.normalize(address))
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
@@ -360,36 +380,68 @@ struct MobileRootView: View {
                     .disabled(!canConnect)
                     .accessibilityIdentifier("connection.connect")
                 }
+                if !hasRelay && !targetRequiresRelaySetup {
+                    Divider()
+                    HStack(spacing: 6) {
+                        Image(systemName: "globe")
+                        Text("Connecting over the internet?")
+                        Spacer(minLength: 4)
+                        relaySetupButton
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
             }
         }
+    }
+
+    private var relaySetupButton: some View {
+        Button {
+            focus = nil
+            showSettings = true
+        } label: {
+            Text("Configure Relay")
+                .font(.footnote.weight(.semibold))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(MobileTheme.accent)
+        .accessibilityIdentifier("connection.configureRelay")
     }
 
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Device ID or address")
+                Text(hasRelay ? "Address or Device ID" : "IP address")
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 4)
                 if targetKind != .empty {
-                    Text(targetKind == .directIP ? "Direct IP" : "Device ID")
+                    Text(connectsLocallyByDeviceID ? "Local Network" : targetKind.label)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(MobileTheme.accent)
                 }
             }
             HStack(spacing: 4) {
-                TextField("IP address or hostname", text: $address)
+                TextField(hasRelay ? "LAN IP or Device ID" : "LAN or VPN IP address", text: Binding(
+                    get: { address },
+                    set: { selectAddress($0) }
+                ))
                     .textContentType(.URL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($focus, equals: .address)
                     .submitLabel(.next)
-                    .onSubmit { focus = .password }
+                    .onSubmit {
+                        guard !targetRequiresRelaySetup else { return }
+                        focus = .password
+                    }
                     .accessibilityIdentifier("connection.address")
-                    .disabled(session.phase == .connecting)
-                if !address.isEmpty && session.phase != .connecting {
+                    .disabled(isConnecting)
+                if !address.isEmpty && !isConnecting {
                     Button {
-                        address = ""
+                        selectAddress("")
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -402,6 +454,21 @@ struct MobileRootView: View {
                 }
             }
             .deskField(focused: focus == .address)
+            if targetRequiresRelaySetup {
+                Text("Configure your ScreenSwoop Relay server in Settings to connect by Device ID.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("connection.relayRequired")
+            } else {
+                Text(hasRelay
+                     ? "Use a LAN IP or hostname locally, or a Device ID over the internet."
+                     : "Use a LAN or VPN IP address or a hostname.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if targetRequiresRelaySetup { relaySetupButton }
         }
     }
 
@@ -484,16 +551,13 @@ struct MobileRootView: View {
                 Text("Local Network").font(.headline)
                 ForEach(session.discoveredHosts) { host in
                     Button {
-                        if address != host.deviceID { password = "" }
-                        address = host.deviceID
-                        forceRelay = false
-                        if password.isEmpty { focus = .password } else { connect() }
+                        selectAddress(host.deviceID, forceRelay: false)
+                        if canConnect { connect() } else { focus = .password }
                     } label: {
                         HStack {
                             Image(systemName: "desktopcomputer").foregroundStyle(MobileTheme.accent)
                             VStack(alignment: .leading) {
                                 Text(host.name).lineLimit(1)
-                                Text(host.deviceID).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "arrow.up.right").foregroundStyle(MobileTheme.accent)
@@ -501,7 +565,7 @@ struct MobileRootView: View {
                         .padding(16)
                         .deskCard()
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(session.phase == .connecting)
+                    }.buttonStyle(.plain).disabled(isConnecting)
                 }
             }
             HStack(spacing: 10) {
@@ -568,7 +632,7 @@ struct MobileRootView: View {
         }
     }
 
-    private var emptyHostsMessage: String {
+    private var emptyHostsMessage: LocalizedStringKey {
         if !prefs.hosts.isEmpty { return "No matching Macs." }
         return prefs.rememberHosts
             ? "Macs you connect to will appear here."
@@ -576,11 +640,11 @@ struct MobileRootView: View {
     }
 
     private func savedHostRow(_ host: MobileSavedHost) -> some View {
-        let isSelected = MobileTargetKind.normalize(address).caseInsensitiveCompare(host.id) == .orderedSame
+        let isSelected = MobileTargetKind.normalize(address).caseInsensitiveCompare(host.subtitleAddress) == .orderedSame
+        let needsRelay = requiresRelaySetup(for: host.id, kind: host.kind)
         return Button {
-            address = host.id
-            forceRelay = host.forceRelay
-            focus = .password
+            selectAddress(host.id, forceRelay: host.forceRelay)
+            focus = needsRelay ? .address : .password
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "desktopcomputer")
@@ -603,8 +667,11 @@ struct MobileRootView: View {
                         if host.displayName != host.subtitleAddress {
                             Text(host.subtitleAddress).lineLimit(1).truncationMode(.middle)
                         }
-                        Text(host.kind == .peerID ? (host.forceRelay ? "Relay" : "ID") : "Direct IP")
-                            .fixedSize()
+                        Text(hasRelay && host.kind == .peerID && host.forceRelay ? "Relay" : host.kind.label)
+                        if needsRelay {
+                            Text("Relay required")
+                                .foregroundStyle(.orange)
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -628,6 +695,7 @@ struct MobileRootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isConnecting)
         .contextMenu {
             Button {
                 prefs.toggleFavorite(host)
@@ -640,7 +708,7 @@ struct MobileRootView: View {
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
-            if host.kind == .peerID {
+            if hasRelay && host.kind == .peerID {
                 Button {
                     prefs.toggleForceRelay(host)
                 } label: {
@@ -657,13 +725,23 @@ struct MobileRootView: View {
     }
 
     private var canConnect: Bool {
-        !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        targetKind != .empty
+            && !targetRequiresRelaySetup
             && !password.isEmpty
-            && session.phase != .connecting
+            && (session.phase == .idle || isConnectionFailure)
+    }
+
+    private var isConnectionFailure: Bool {
+        if case .failed = session.phase { return true }
+        return false
+    }
+
+    private func requiresRelaySetup(for address: String, kind: MobileTargetKind) -> Bool {
+        !hasRelay && kind == .peerID && session.discoveredHost(for: address) == nil
     }
 
     private func shouldSuggestForceRelay(for message: String) -> Bool {
-        guard targetKind == .peerID, !forceRelay else { return false }
+        guard hasRelay, targetKind == .peerID, !forceRelay else { return false }
         let lower = message.lowercased()
         let nonTransportMarkers = [
             "password", "offline", "does not exist", "key mismatch", "license",
@@ -683,8 +761,8 @@ struct MobileRootView: View {
     private func connect() {
         guard canConnect else { return }
         focus = nil
-        activeAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        activeForceRelay = targetKind == .peerID ? forceRelay : false
+        activeAddress = MobileTargetKind.normalize(address)
+        activeForceRelay = hasRelay && targetKind == .peerID && forceRelay
         session.connect(
             address: activeAddress,
             password: password,
@@ -695,6 +773,21 @@ struct MobileRootView: View {
             quality: prefs.imageQuality,
             audioEnabled: prefs.defaultAudioEnabled
         )
+    }
+
+    private func selectAddress(_ newAddress: String, forceRelay: Bool? = nil) {
+        let targetChanged = MobileTargetKind.normalize(address) != MobileTargetKind.normalize(newAddress)
+        address = newAddress
+        if targetChanged {
+            password = ""
+            showPassword = false
+            if isConnectionFailure { session.close() }
+        }
+        if let forceRelay {
+            self.forceRelay = forceRelay
+        } else if targetChanged {
+            self.forceRelay = prefs.host(for: newAddress)?.forceRelay ?? false
+        }
     }
 }
 

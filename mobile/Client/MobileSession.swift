@@ -237,6 +237,11 @@ final class MobileSession: ObservableObject {
         self.bonjourBrowser = browser
     }
 
+    func discoveredHost(for address: String) -> DiscoveredHost? {
+        let id = MobileTargetKind.normalize(address)
+        return discoveredHosts.first { MobileTargetKind.normalize($0.deviceID) == id }
+    }
+
     var showsDesktop: Bool {
         switch phase {
         case .awaitingFrame, .viewing, .suspended, .reconnecting, .reconnectFailed:
@@ -377,29 +382,25 @@ final class MobileSession: ObservableObject {
         connectTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let relayConfig: RelayServerConfiguration? = ctx.server.isSelfHostedActive
-                    ? RelayServerConfiguration(
-                        userInput: ctx.server.effectiveRelayServer,
-                        authToken: ctx.server.effectivePublicKey
-                    )
-                    : nil
+                let relayConfig = ctx.server.relayConfiguration
+                let forceRelay = ctx.forceRelay && relayConfig != nil
 
                 var directEndpoint: NWEndpoint?
                 var useRelay: RelayServerConfiguration?
 
                 var discoveredID: String?
-                if !ctx.forceRelay, let bonjour = self.discoveredHosts.first(where: {
-                    $0.deviceID.caseInsensitiveCompare(ctx.address) == .orderedSame
-                }) {
+                if !forceRelay, let bonjour = self.discoveredHost(for: ctx.address) {
                     directEndpoint = bonjour.endpoint
                     discoveredID = bonjour.deviceID
-                } else if looksLikeDeviceID(ctx.address) || ctx.forceRelay {
+                } else if MobileTargetKind.classify(ctx.address) == .peerID || forceRelay {
                     guard let relayConfig else {
                         throw RelayTransportError.protocolError(String(localized: "Configure your ScreenSwoop Relay server in Settings to connect by Device ID."))
                     }
                     useRelay = relayConfig
+                    discoveredID = normalizeDeviceID(ctx.address)
                 } else {
-                    directEndpoint = Self.parseEndpoint(ctx.address)
+                    let endpoint = MobileTargetKind.directHostAndPort(ctx.address)
+                    directEndpoint = .hostPort(host: endpoint.host, port: endpoint.port)
                 }
 
                 let deviceName = UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "ScreenSwoop for iPad") : String(localized: "ScreenSwoop for iPhone")
@@ -981,16 +982,6 @@ final class MobileSession: ObservableObject {
         return mods
     }
 
-    private static func parseEndpoint(_ address: String) -> NWEndpoint {
-        let parts = address.split(separator: ":", omittingEmptySubsequences: false)
-        if parts.count == 2, let portVal = UInt16(parts[1]), portVal > 0 {
-            return .hostPort(host: NWEndpoint.Host(String(parts[0])), port: NWEndpoint.Port(rawValue: portVal)!)
-        }
-        return .hostPort(
-            host: NWEndpoint.Host(address),
-            port: NWEndpoint.Port(rawValue: SwiftDeskProtocol.defaultPort)!
-        )
-    }
 }
 
 private final class DisplayLayoutSnapshotBox: @unchecked Sendable {

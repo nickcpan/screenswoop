@@ -1,43 +1,57 @@
 import Combine
 import CoreGraphics
 import Foundation
+import Network
+import SwiftDeskCore
 import SwiftUI
 import UIKit
 
 enum MobileTargetKind: Equatable {
     case empty
     case directIP
+    case hostname
     case peerID
 
     static func classify(_ raw: String) -> MobileTargetKind {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .empty }
-        if trimmed.contains(".") || trimmed.contains(":") {
-            return .directIP
+        if looksLikeDeviceID(trimmed) { return .peerID }
+        switch directHostAndPort(trimmed).host {
+        case .ipv4, .ipv6: return .directIP
+        default: return .hostname
         }
-        return .peerID
     }
 
     static func normalize(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if classify(trimmed) == .peerID {
-            let compact = trimmed.filter { !$0.isWhitespace }
-            return compact.allSatisfy(\.isNumber) ? compact : trimmed
-        }
-        return trimmed
+        return looksLikeDeviceID(trimmed) ? normalizeDeviceID(trimmed) : trimmed
     }
 
-    static func formattedDisplayID(_ raw: String) -> String {
-        let compact = raw.filter { !$0.isWhitespace }
-        guard compact.count >= 6, compact.allSatisfy(\.isNumber) else { return raw }
-        var groups: [String] = []
-        var index = compact.startIndex
-        while index < compact.endIndex {
-            let next = compact.index(index, offsetBy: 3, limitedBy: compact.endIndex) ?? compact.endIndex
-            groups.append(String(compact[index..<next]))
-            index = next
+    static func directHostAndPort(_ address: String) -> (host: NWEndpoint.Host, port: NWEndpoint.Port) {
+        if address.hasPrefix("["), let closing = address.firstIndex(of: "]") {
+            let host = String(address[address.index(after: address.startIndex)..<closing])
+            let suffix = address[address.index(after: closing)...]
+            if suffix.isEmpty {
+                return (NWEndpoint.Host(host), NWEndpoint.Port(rawValue: SwiftDeskProtocol.defaultPort)!)
+            }
+            if suffix.hasPrefix(":"), let port = UInt16(suffix.dropFirst()), port > 0 {
+                return (NWEndpoint.Host(host), NWEndpoint.Port(rawValue: port)!)
+            }
         }
-        return groups.joined(separator: " ")
+        let parts = address.split(separator: ":", omittingEmptySubsequences: false)
+        if parts.count == 2, let portValue = UInt16(parts[1]), portValue > 0 {
+            return (NWEndpoint.Host(String(parts[0])), NWEndpoint.Port(rawValue: portValue)!)
+        }
+        return (NWEndpoint.Host(address), NWEndpoint.Port(rawValue: SwiftDeskProtocol.defaultPort)!)
+    }
+
+    var label: LocalizedStringKey {
+        switch self {
+        case .empty: ""
+        case .directIP: "Direct IP"
+        case .hostname: "Hostname"
+        case .peerID: "Device ID"
+        }
     }
 }
 
@@ -145,9 +159,9 @@ enum MobileImageQuality: Int32, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .best: "Best"
-        case .balanced: "Balanced"
-        case .low: "Data Saver"
+        case .best: String(localized: "Best")
+        case .balanced: String(localized: "Balanced")
+        case .low: String(localized: "Data Saver")
         }
     }
 
@@ -196,8 +210,14 @@ struct MobileServerConfig: Codable, Equatable {
         useCustomServer ? publicKey.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
-    var isSelfHostedActive: Bool {
-        useCustomServer && !effectiveRelayServer.isEmpty
+    var relayConfiguration: RelayServerConfiguration? {
+        guard useCustomServer,
+              let configuration = RelayServerConfiguration(
+                userInput: effectiveRelayServer,
+                authToken: effectivePublicKey
+              ),
+              let host = configuration.baseURL.host, !host.isEmpty else { return nil }
+        return configuration
     }
 
     var keyIsValid: Bool {
@@ -205,15 +225,10 @@ struct MobileServerConfig: Codable, Equatable {
     }
 
     var badgeSummary: String {
-        if isSelfHostedActive {
-            let host = effectiveRelayServer
-                .replacingOccurrences(of: "wss://", with: "")
-                .replacingOccurrences(of: "https://", with: "")
-                .replacingOccurrences(of: "ws://", with: "")
-                .split(separator: "/").first.map(String.init) ?? effectiveRelayServer
-            return "Relay · \(host)"
+        if let host = relayConfiguration?.baseURL.host {
+            return String(localized: "Relay · \(host)")
         }
-        return "Direct IP Only"
+        return String(localized: "Direct connection")
     }
 }
 
@@ -230,11 +245,11 @@ struct MobileSavedHost: Codable, Equatable, Identifiable {
     var displayName: String {
         if !name.isEmpty { return name }
         if !hostname.isEmpty { return hostname }
-        return MobileTargetKind.formattedDisplayID(id)
+        return subtitleAddress
     }
 
     var subtitleAddress: String {
-        MobileTargetKind.formattedDisplayID(id)
+        MobileTargetKind.normalize(id)
     }
 }
 
@@ -317,7 +332,7 @@ final class MobilePreferences: ObservableObject {
 
     func host(for rawAddress: String) -> MobileSavedHost? {
         let key = MobileTargetKind.normalize(rawAddress)
-        return hosts.first { $0.id.caseInsensitiveCompare(key) == .orderedSame }
+        return hosts.first { MobileTargetKind.normalize($0.id).caseInsensitiveCompare(key) == .orderedSame }
     }
 
     func matchingHosts(query: String, favoritesOnly: Bool = false) -> [MobileSavedHost] {
@@ -339,7 +354,7 @@ final class MobilePreferences: ObservableObject {
     func recordConnection(address: String, hostname: String, forceRelay: Bool) {
         let key = MobileTargetKind.normalize(address)
         guard !key.isEmpty else { return }
-        if let index = hosts.firstIndex(where: { $0.id.caseInsensitiveCompare(key) == .orderedSame }) {
+        if let index = hosts.firstIndex(where: { MobileTargetKind.normalize($0.id).caseInsensitiveCompare(key) == .orderedSame }) {
             if !hostname.isEmpty { hosts[index].hostname = hostname }
             hosts[index].forceRelay = forceRelay
             hosts[index].lastConnected = Date()

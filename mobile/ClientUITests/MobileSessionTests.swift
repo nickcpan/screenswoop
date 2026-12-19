@@ -29,6 +29,21 @@ final class MobileSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testDeviceIDRequiresRelayBeforeConnecting() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-mobile.lastAddress", "A4F9-2B1C-8E3D-7F01", "-mobile.serverConfig.v1", ""]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["connection.relayRequired"].waitForExistence(timeout: 10))
+        let password = app.secureTextFields["connection.password"]
+        password.tap()
+        password.typeText("preview")
+        XCTAssertFalse(app.buttons["connection.connect"].isEnabled)
+        app.buttons["connection.configureRelay"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testRemoteKeyboardAndFitToWindow() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
