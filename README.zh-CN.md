@@ -1,6 +1,6 @@
 # 随屏 ScreenSwoop · 用 iPad、iPhone 或另一台 Mac 远程控制 Mac
 
-[English](README.md) · [设置被控 Mac](#设置被控-mac) · [体验预览版](docs/build-and-release.md#try-the-preview) · [查看发布版本](https://github.com/nickcpan/screenswoop/releases)
+[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.1）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.1/ScreenSwoop-0.0.1.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **随屏（ScreenSwoop）是一款苹果原生远程桌面应用，可以用 iPad、iPhone 或另一台 Mac 远程控制 Mac。** 在家可以通过局域网直连，出门后可以用 VPN 或自建中继服务器。源码公开，支持自行审阅、编译和部署。
 
@@ -21,7 +21,9 @@
 
 在需要远程访问的 Mac 上安装 **ScreenSwoop Direct**。Direct 也能连接其他 Mac。Mac App Store 版、iPhone 版和 iPad 版仅用于控制其他 Mac。
 
-**当前预览版可从源码构建。** 参阅 [Mac 版构建指南](docs/build-and-release.md#try-the-preview)或 [iPhone 和 iPad 版构建指南](mobile/README.md#build-the-preview)。Direct 安装包将在 [GitHub Releases](https://github.com/nickcpan/screenswoop/releases) 发布。已有安装包可直接查看[安装步骤](docs/connecting.md#install-screenswoop-direct)。
+[最新版安装包](https://github.com/nickcpan/screenswoop/releases/latest)适用于 Apple 芯片和 Intel 机型，需要 macOS 14 或更高版本。打开 DMG，将 **ScreenSwoop** 拖到「应用程序」文件夹，再从那里启动。Direct 默认会自动检查更新。
+
+[安装帮助](docs/connecting.md#install-screenswoop-direct) · [从源码构建 Mac 版](docs/build-and-release.md#try-the-preview) · [体验 iPhone 和 iPad 预览版](mobile/README.md#build-the-preview)
 
 首次连接，建议让两台设备接入同一个 Wi-Fi。
 

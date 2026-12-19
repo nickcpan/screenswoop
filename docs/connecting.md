@@ -2,7 +2,7 @@
 
 ## Install ScreenSwoop Direct
 
-On the Mac you want to reach, [build the preview](build-and-release.md#try-the-preview) or install Direct from a disk image. To install a disk image, quit ScreenSwoop, open the `.dmg` and drag `ScreenSwoop.app` to **Applications**. If you’re switching from the Store edition, choose **Replace** when Finder prompts.
+On the Mac you want to reach, download the DMG from the [latest Direct release](https://github.com/nickcpan/screenswoop/releases/latest) or [build from source](build-and-release.md#try-the-preview). To install the DMG, quit ScreenSwoop, open the disk image and drag `ScreenSwoop.app` to **Applications**. If you’re switching from the Store edition, choose **Replace** when Finder prompts. Open ScreenSwoop from **Applications** so Direct can install future updates.
 
 Follow the [ScreenSwoop Host setup](../README.md#screenswoop-host). Keep Direct running and leave **Allow incoming connections** and **Direct IP Access** on. In the current preview, turning off Direct IP Access also stops the host’s relay connection.
 

@@ -1,6 +1,6 @@
 # ScreenSwoop · Remote desktop for Mac, iPad and iPhone
 
-[简体中文](README.zh-CN.md) · [Set up your Mac](#screenswoop-host) · [Try the preview](docs/build-and-release.md#try-the-preview) · [Releases](https://github.com/nickcpan/screenswoop/releases)
+[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.1)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.1/ScreenSwoop-0.0.1.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **ScreenSwoop (随屏) lets you control a Mac from an iPad, iPhone or another Mac.** This native remote desktop app works over your local network, a VPN or your own relay. You can inspect the source, build the app yourself and connect without a ScreenSwoop subscription.
 
@@ -21,7 +21,9 @@
 
 Install **ScreenSwoop Direct** on the Mac you want to control. Direct can both share this Mac and connect to other Macs. The Mac App Store, iPhone and iPad editions work as controllers only.
 
-**The preview is available from source.** [Build the Mac app](docs/build-and-release.md#try-the-preview) or [try the iPhone and iPad preview](mobile/README.md#build-the-preview). Packaged Direct builds will appear on [GitHub Releases](https://github.com/nickcpan/screenswoop/releases). If you already have a Direct disk image, [follow the installation steps](docs/connecting.md#install-screenswoop-direct).
+The [latest Mac release](https://github.com/nickcpan/screenswoop/releases/latest) runs on Apple silicon and Intel Macs with macOS 14 or later. Open the DMG, drag **ScreenSwoop** to **Applications**, then launch it from there. Direct checks for updates automatically.
+
+[Installation help](docs/connecting.md#install-screenswoop-direct) · [Build the Mac app](docs/build-and-release.md#try-the-preview) · [Try the iPhone and iPad preview](mobile/README.md#build-the-preview)
 
 For your first connection, put both devices on the same Wi-Fi network.
 
@@ -35,7 +37,7 @@ For your first connection, put both devices on the same Wi-Fi network.
 
 ### Do I need a subscription?
 
-No subscription is required for direct connections or your own relay. You can build the preview for personal, family or internal business use at no charge. We plan to offer the official iPhone and iPad app as a one-time purchase, with a separate, optional in-app subscription for ScreenSwoop’s hosted relay.
+No subscription is required for direct connections or your own relay. You can build ScreenSwoop from source for personal, family or internal business use at no charge. We plan to offer the official iPhone and iPad app as a one-time purchase, with a separate, optional in-app subscription for ScreenSwoop’s hosted relay.
 
 ### Can I control my Mac without an internet connection?
 
