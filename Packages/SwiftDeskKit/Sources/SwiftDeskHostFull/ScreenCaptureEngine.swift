@@ -269,7 +269,8 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             )
             try await publicCapture.startCaptureStream(displayID: result.displayID, waitForRequestedDisplay: true)
 
-            if !virtualDisplayManager.hasPromotedPrimary {
+            let initialFit = !virtualDisplayManager.hasPromotedPrimary
+            if initialFit {
                 await windowRelocator.snapshotOriginalFrames(excluding: result.displayID)
             }
             guard virtualDisplayManager.isolateToVirtualDisplay(
@@ -278,7 +279,7 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                 disablePhysicalDisplays: true
             ) else { throw VirtualDisplayError.settingsRejected }
             try? await Task.sleep(nanoseconds: 180_000_000)
-            await windowRelocator.relocateWindows(to: result.displayID)
+            await windowRelocator.relocateWindows(to: result.displayID, initialFit: initialFit)
 
             return ViewportResizeAck(
                 requestID: request.requestID,
