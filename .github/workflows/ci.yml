@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [codex/release-preview]
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -32,6 +32,9 @@ jobs:
       - name: Run package tests
         if: matrix.check != 'Direct'
         run: swift test --package-path "${{ matrix.check }}"
+      - name: Test release policy without signing or publishing
+        if: matrix.check == 'Direct'
+        run: python3 -B scripts/test-direct-release.py
       - name: Build ScreenSwoop Direct
         if: matrix.check == 'Direct'
         run: CODESIGN_IDENTITY=- make build-direct

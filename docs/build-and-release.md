@@ -76,7 +76,7 @@ Both editions use `/Applications/ScreenSwoop.app`. To switch from Store to Direc
 
 ### GitHub Releases
 
-Branch pushes and pull requests run [CI](../.github/workflows/ci.yml) without signing credentials. [Release Direct](../.github/workflows/release.yml) runs the same checks before using the `release` environment on a fresh GitHub-hosted Mac.
+Pull requests and pushes to `main` run [CI](../.github/workflows/ci.yml) without signing credentials. [Release Direct](../.github/workflows/release.yml) runs the same checks before using the `release` environment on a fresh GitHub-hosted Mac.
 
 | Environment setting | Type | Value |
 | --- | --- | --- |
@@ -86,10 +86,14 @@ Branch pushes and pull requests run [CI](../.github/workflows/ci.yml) without si
 | `ASC_KEY_ID` | Variable | Key ID for that team key |
 | `ASC_ISSUER_ID` | Variable | Issuer ID for that team key |
 
-Restrict the environment to trusted refs and protect release tags. Anyone who can change code on an allowed ref can affect signing. Configure reviewers if others can push to those refs.
+Protect `main` and set the `release` environment to **Protected branches only**. Require the three GitHub Actions checks (`Packages/SwiftDeskKit`, `app`, `Direct`) on pull requests. Squash merge the changes you want to ship before starting a release. Regular merges and tag pushes do not publish builds.
 
-- **Rehearse** by running Release Direct manually on `main` or pushing a trusted commit to `codex/release-preview`. Both paths use real Apple notarization and upload all three assets to an unpublished prerelease draft. Discard the test draft after inspection.
-- **Publish** by pushing a new numeric version tag such as `v1.2.3` on a reviewed commit. This creates a public GitHub Release with generated notes, `ScreenSwoop-1.2.3.dmg`, `ScreenSwoop-1.2.3.dmg.sha256` and `ScreenSwoop-update.json`. Download the DMG and checksum and run `shasum -a 256 -c ScreenSwoop-1.2.3.dmg.sha256` to verify the download.
+1. Open **Actions → Release Direct → Run workflow** and select `main`. Enter an increasing three-part version such as `0.0.3` without a leading `v` or leading zeros. The workflow rejects existing and older versions before CI and checks again before publication.
+2. Choose **Draft** (default) for a rehearsal. This uses real Apple signing and notarization. Inspect the three assets on the unpublished `preview-<run>-<attempt>` prerelease draft. It does not reserve the version or change the public feed. Discard the rehearsal after inspection.
+3. To ship, run **Release Direct** with **Publish** on `main`. This builds the commit selected at dispatch, which can differ from an earlier rehearsal. After verification the workflow creates `v0.0.3` at that exact commit and publishes the latest release with generated notes and three assets. If publication fails after creating the tag, inspect the tag and any partial release before continuing. The workflow never overwrites a tag.
+4. Download the DMG and checksum and run `shasum -a 256 -c ScreenSwoop-0.0.3.dmg.sha256`. Confirm that the public `ScreenSwoop-update.json` points to the new version.
+
+To test the release policy locally without credentials or network requests, run `python3 -B scripts/test-direct-release.py`.
 
 Release builds check both arm64 and x86_64 slices before signing. Use `UNIVERSAL=1 make notarize-direct` to build the same architectures locally.
 
