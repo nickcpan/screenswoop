@@ -118,11 +118,9 @@ PLIST
 
 xattr -cr "$APP" 2>/dev/null || true
 echo "==> signing ScreenSwoop.app (Direct)"
-SIGN_FLAGS=()
 VERIFY_FLAGS=()
 if [[ "$IDENTITY" != - ]]; then
   if [[ "$MODE" == --notarize ]]; then
-    SIGN_FLAGS=(--timestamp)
     VERIFY_FLAGS=(-R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
   fi
   source "$ROOT/scripts/sign-distribution.sh"

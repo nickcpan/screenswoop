@@ -36,6 +36,8 @@ bash mobile/build-app.sh iphoneos
 
 ## 2. ScreenSwoop Direct (Developer ID + Notarization)
 
+For local development, use `CODESIGN_IDENTITY=- make build-direct` for ad-hoc signing or select an Apple Development identity to use the system's timestamp defaults. Automatic selection prefers Developer ID Application when available. Developer ID builds request a secure timestamp for the app and any DMG, so they need access to Apple's timestamp service even without notarization.
+
 1. Install a **Developer ID Application** certificate in Keychain.
 2. Store notarization credentials once:
    ```sh
