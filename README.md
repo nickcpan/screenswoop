@@ -1,79 +1,60 @@
-# ScreenSwoop · 随屏
+# ScreenSwoop · Remote desktop for Mac, iPad and iPhone
 
-ScreenSwoop is a clean-room, Apple-native remote desktop app for macOS, iPhone, and iPad — built from scratch with **Swift, Metal, VideoToolbox, ScreenCaptureKit, AudioToolbox, CryptoKit, and Network.framework QUIC**, with **zero third-party runtime dependencies** and licensed under **ScreenSwoop Community License 1.0**.
+[简体中文](README.zh-CN.md) · [Set up your Mac](#screenswoop-host) · [Try the preview](docs/build-and-release.md#try-the-preview) · [Releases](https://github.com/nickcpan/screenswoop/releases)
+
+**ScreenSwoop (随屏) lets you control a Mac from an iPad, iPhone or another Mac.** This native remote desktop app works over your local network, a VPN or your own relay. You can inspect the source, build the app yourself and connect without a ScreenSwoop subscription.
+
+**Your Mac desktop fits the screen in your hands.** Read a document in portrait, then turn your iPad sideways to see more columns in a spreadsheet. **Fit to Window** resizes the remote desktop as you rotate your iPad or resize a window on another Mac.
+
+<p align="center">
+  <img src="docs/images/screenswoop-mac.png" width="620" alt="ScreenSwoop on macOS showing Quick connect and saved Macs reachable by local IP address or device ID">
+</p>
+
+## What you can do with ScreenSwoop
+
+- **Use Mac apps on your iPad or iPhone.** Tap to click, press and hold to right-click, and scroll with two fingers. Type on the screen or use a hardware keyboard and pointer.
+- **Reach your Mac mini while you're away.** Set a permanent connection password for unattended access. Save the Mac as a favorite and choose separately whether to remember its password in Keychain.
+- **Move work between Macs.** Copy text on one Mac and paste it on the other, transfer files and listen to remote audio when the shared Mac allows it.
+- **Help someone with their Mac.** They can share a temporary password so you can see the problem, enable keyboard and mouse control if needed, then turn off incoming connections when you're done.
 
 ## ScreenSwoop Host
 
-The Mac App Store edition connects to other Macs. To make a Mac available for incoming connections and remote control, use **ScreenSwoop Direct** on that Mac.
+Install **ScreenSwoop Direct** on the Mac you want to control. Direct can both share this Mac and connect to other Macs. The Mac App Store, iPhone and iPad editions work as controllers only.
 
-1. Quit ScreenSwoop. Open the [Direct release](https://github.com/nickcpan/screenswoop/releases/latest) `.dmg` and drag `ScreenSwoop.app` to **Applications**. If the Store edition is installed there, choose **Replace** in Finder to switch to Direct.
-2. Open ScreenSwoop on the Mac you want to control and go to **Share This Mac**. Follow the setup steps to allow Screen Recording and Accessibility for ScreenSwoop, then enable incoming connections.
-3. On your controller, open ScreenSwoop and connect using one of the methods below.
+**The preview is available from source.** [Build the Mac app](docs/build-and-release.md#try-the-preview) or [try the iPhone and iPad preview](mobile/README.md#build-the-preview). Packaged Direct builds will appear on [GitHub Releases](https://github.com/nickcpan/screenswoop/releases). If you already have a Direct disk image, [follow the installation steps](docs/connecting.md#install-screenswoop-direct).
 
-Direct checks GitHub Releases daily. Use **ScreenSwoop → Check for Updates…** to check immediately, or **Settings → About** to turn off automatic checks. You can read the release notes, skip a version, or download it. End remote sessions before choosing **Install and Restart**. The Mac App Store, iPhone and iPad editions update through the App Store.
+For your first connection, put both devices on the same Wi-Fi network.
 
-Developers can build or package Direct using the [build and release guide](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization).
+1. **On the Mac you want to control**, open **Share This Mac**. Allow **Screen Recording** to share the screen. Enable **Accessibility & input** for remote control.
+2. Turn on **Allow incoming connections** and keep **Direct IP Access** enabled. Note the IP address under **Local network** and the temporary password. If you’ve configured unattended access, use your permanent connection password.
+3. **On your iPad, iPhone or other Mac**, enter that IP address and connection password in ScreenSwoop, then choose **Connect**.
 
-## Multi-Channel Distribution Architecture
+[More connection options and troubleshooting](docs/connecting.md) · [iPad and iPhone gestures](mobile/README.md#connect-to-a-mac)
 
-ScreenSwoop builds two macOS editions and an iOS / iPadOS client from one repository.
+## Frequently asked questions
 
-- **ScreenSwoop Direct** (`build/direct/ScreenSwoop.app`): Complete Client + Full Host (adaptive Retina virtual displays, remote keyboard/mouse injection, window relocation, lock-screen handling, audio, clipboard, file transfer), Developer ID signed & Apple notarized.
-- **ScreenSwoop Store** (`build/store/ScreenSwoop.app` / `ScreenSwoopStore.xcarchive`): Mac App Store client using public Apple APIs inside **App Sandbox**, with remote control and adaptive Retina when connected to ScreenSwoop Direct.
-- **ScreenSwoop Mobile** (`mobile/`): iOS 17+ / iPadOS 17+ SwiftUI + Metal viewer (depends only on `SwiftDeskCore` + `SwiftDeskClient`).
+### Do I need a subscription?
 
-### Modular Core (`Packages/SwiftDeskKit`)
+No subscription is required for direct connections or your own relay. You can build the preview for personal, family or internal business use at no charge. We plan to offer the official iPhone and iPad app as a one-time purchase, with a separate, optional in-app subscription for ScreenSwoop’s hosted relay.
 
-- `SwiftDeskCore` — Protocol, wire codec, Ed25519 + TLS 1.3 security, QUIC & zero-knowledge Relay transport, hardware VideoToolbox/AudioToolbox codecs, Metal renderer, and capability models (100% public APIs).
-- `SwiftDeskClient` — Client session engine with true remote capability negotiation.
-- `SwiftDeskHostCore` — Runtime-agnostic host session server (`SwiftDeskHost`) with authoritative server-side capability enforcement and `HostRuntime` protocols.
-- `SwiftDeskHostFull` — Full macOS host (`CGVirtualDisplay`, `CGSConfigureDisplayEnabled`, `WindowRelocator`, `InputInjector`, `LockScreenController`, `CursorMonitor`). Compile-time excluded from Store and Mobile.
+### Can I control my Mac without an internet connection?
 
-See the detailed guides.
+Yes. When both devices can reach each other on the same local network, connect by IP address or hostname. Turn on local network discovery on both devices to find nearby Macs automatically.
 
-- [docs/distribution-architecture.md](docs/distribution-architecture.md)
-- [docs/build-and-release.md](docs/build-and-release.md)
-- [docs/app-store-compliance.md](docs/app-store-compliance.md)
+### How do I access my Mac away from home?
 
-## Build (Zero Third-Party Runtime Dependencies)
+Use the Mac’s VPN address over a network such as Tailscale, or [self-host ScreenSwoop Relay](docs/connecting.md#connect-by-device-id). With the same relay configured on both devices, enter the Mac’s device ID and connection password. Relay sessions are end-to-end encrypted.
 
-### macOS
+### Which devices can I use?
 
-```sh
-# Direct (default backward-compatible targets)
-make build                 # alias for make build-direct -> build/direct/ScreenSwoop.app (symlinked at build/ScreenSwoop.app)
-make build PROFILE=debug   # Debug Direct build
-make package               # alias for make package-direct -> signed DMG in build/direct/
-make notarize              # alias for make notarize-direct -> notarized DMG in build/direct/
+ScreenSwoop runs on **macOS 14 or later**, **iPadOS 17 or later** and **iOS 17 or later**. The computer you control must be a Mac running ScreenSwoop Direct.
 
-# Mac App Store (App Sandbox + XcodeGen + xcodebuild)
-make build-store           # -> build/store/ScreenSwoop.app
-make archive-store         # -> build/store/ScreenSwoopStore.xcarchive
-make audit-store           # automated private-API, dependency, entitlement & sandbox audit
+### Can I see the Mac’s actual display instead?
 
-# Run all SwiftDeskKit + macOS app tests
-make test
-```
+Yes. Choose a physical display from the session’s display menu. Switch back to **Fit to Window** on a supported Mac when you want the desktop to follow your window size or iPad orientation.
 
-For a local smoke test in **ScreenSwoop Direct**, connect to peer `mock`. Direct launches an in-process synthetic QUIC loopback host and streams hardware-encoded HEVC video and AAC-ELD audio through the Metal pipeline. This test requires no second Mac or Screen Recording permission.
+## Source code and licensing
 
-### iOS & iPadOS
+ScreenSwoop is source-available under the [ScreenSwoop Community License 1.0](LICENSE). You can audit the code, share source forks, build for private use and host a private relay. Public builds (even free ones), commercial products and third-party hosted services require separate permission.
 
-```sh
-bash mobile/build-app.sh iphonesimulator
-bash mobile/build-app.sh iphoneos
-```
-
-## Connecting to Your Mac
-
-- **Local Network (Bonjour)**: Off by default. Enable local network discovery on both devices to find nearby Macs and connect over QUIC.
-- **Direct IP / Tailscale / VPN**: Enter a Mac's IP address, hostname, or MagicDNS name (default UDP QUIC port `24800`, or `host:port`).
-- **[ScreenSwoop Relay](relay/README.md)**: Configure the same server and access token on both devices, then connect using the Mac’s device ID. Use WSS for internet connections.
-
-## Adaptive Remote Screen
-
-When connected to ScreenSwoop Direct, all three clients support **Fit to window** or **Fit to iPad**. Direct resizes the virtual display in place so desktop windows and capture subscriptions survive orientation and window changes.
-
-## License
-
-Licensed under the [ScreenSwoop Community License 1.0](LICENSE).
+[Licensing FAQ](docs/licensing.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/distribution-architecture.md) · [Build and test](docs/build-and-release.md) · [App Store notes](docs/app-store-compliance.md) · [Relay](relay/README.md)

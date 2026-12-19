@@ -1,6 +1,21 @@
 # Building, Packaging, Archiving, and Releasing ScreenSwoop
 
+## Try the preview
+
 The [ScreenSwoop Community License 1.0](../LICENSE) allows private builds and source forks. Public binary distribution, including free downloads, requires separate permission. The publishing instructions below are for authorized distributors. See the [licensing FAQ](licensing.md) for examples.
+
+On a Mac running macOS 14 or later, install Xcode with the Swift 6 toolchain. From the repository root, build and open ScreenSwoop Direct.
+
+```sh
+make build
+open build/direct/ScreenSwoop.app
+```
+
+For a Debug build, run `make build PROFILE=debug`. Local builds can use ad-hoc signing. macOS may ask for permissions again after a rebuild.
+
+**Try a session with one Mac.** In Direct, open **Connect**, enter `mock` as the address, leave the password blank and choose **Connect**. Direct starts a synthetic host on the loopback interface. This tests the QUIC session, HEVC video, optional AAC-ELD audio and Metal rendering without a second Mac or Screen Recording permission.
+
+To control a real Mac, follow the [sharing setup](../README.md#screenswoop-host). For a phone or tablet, see [building the iPhone and iPad preview](../mobile/README.md#build-the-preview).
 
 ## Build outputs
 
@@ -79,6 +94,8 @@ Restrict the environment to trusted refs and protect release tags. Anyone who ca
 Release builds check both arm64 and x86_64 slices before signing. Use `UNIVERSAL=1 make notarize-direct` to build the same architectures locally.
 
 ### Direct updates
+
+Direct checks daily by default. Choose **ScreenSwoop → Check for Updates…** for a manual check, or change automatic checks under **Settings → About**. You can read the release notes, skip a version or download it. End active remote sessions before selecting **Install and Restart**. Store and mobile editions use the App Store update channel.
 
 The public repository serves the [latest release asset](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) at `https://github.com/nickcpan/screenswoop/releases/latest/download/ScreenSwoop-update.json`. No website, token or additional signing key is needed. The first release containing the updater must be installed manually. Until a published release has the manifest, a manual check reports that no published update was found.
 

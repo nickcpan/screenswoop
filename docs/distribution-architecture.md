@@ -2,6 +2,8 @@
 
 ScreenSwoop builds two macOS editions and an iOS / iPadOS client. The [ScreenSwoop Community License 1.0](../LICENSE) covers the source-available project. Swift Package Manager and XcodeGen define which modules each edition links.
 
+The Apple apps are clean-room Swift implementations with no third-party runtime dependencies. The [SwiftDeskKit package](../Packages/SwiftDeskKit) uses Network.framework for QUIC, CryptoKit for cryptography, VideoToolbox and AudioToolbox for media codecs, and Metal for rendering. The [connection guide](connecting.md) covers local discovery, direct connections and self-hosted relays.
+
 | Edition | Distribution | Default bundle ID | Connect to a Mac | Share this Mac |
 |---|---|---|---|---|
 | ScreenSwoop Direct | Developer ID-signed, notarized DMG | `xyz.pan1c.remote` | Yes | Yes |
@@ -15,7 +17,7 @@ The Direct entry point supplies its in-process sharing service from `ScreenSwoop
 - `SwiftDeskCore` defines the protocol, capability models, cryptography, QUIC and relay transports, codecs, and Metal renderer.
 - `SwiftDeskClient` uses Core to connect to a remote Mac, negotiate capabilities, decode audio and video, and send supported input, clipboard, and file events.
 - `SwiftDeskHostCore` implements the host session server and its runtime interfaces. It enforces negotiated capabilities when processing client messages.
-- `SwiftDeskHostFull` implements the Direct host's ScreenCaptureKit capture, virtual displays, system audio, input injection, window relocation, and lock-screen handling. Direct also includes the synthetic `mock` peer for local testing.
+- `SwiftDeskHostFull` implements the Direct host's ScreenCaptureKit capture, virtual displays, system audio, input injection, window relocation, and lock-screen handling. **Fit to Window** resizes a virtual display in place when the client window changes size or the iPad rotates. Direct also includes the [synthetic `mock` peer](build-and-release.md#try-the-preview) for local testing.
 
 Store and Mobile link the client and its public API dependencies. The `SwiftDeskHost*` modules and local permission requests for screen capture and Accessibility are exclusive to Direct. Store's **Connect** page provides a **Learn More** link to the [host setup documentation](../README.md#screenswoop-host).
 
