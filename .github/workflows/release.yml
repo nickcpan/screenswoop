@@ -1,44 +1,59 @@
 name: Release Direct
+run-name: Direct ${{ inputs.mode }} ${{ inputs.version }} on ${{ github.ref_name }}
 
 on:
-  push:
-    branches: [codex/release-preview]
-    tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the v prefix (e.g. 0.0.3)'
+        required: true
+        type: string
+      mode:
+        description: 'Draft rehearses signing and notarization. Publish releases to all users.'
+        required: true
+        type: choice
+        options: [Draft, Publish]
+        default: Draft
 
 permissions:
   contents: read
 
 concurrency:
-  group: direct-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/release-preview' }}
+  group: direct-release-${{ github.ref }}
+  queue: max
+
+env:
+  VERSION: ${{ inputs.version }}
+  MODE: ${{ inputs.mode }}
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check main, mode and version before running CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/direct_release.py check
+
   ci:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    needs: validate
     uses: ./.github/workflows/ci.yml
 
   release:
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     needs: ci
     runs-on: macos-26-intel
     timeout-minutes: 60
     environment: release
     permissions:
       contents: write
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     steps:
-      - name: Select version and publication mode
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-              echo "::error::Expected a vMAJOR.MINOR.PATCH tag without leading zeros"
-              exit 1
-            }
-            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          else
-            echo "VERSION=0.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          fi
-          echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -64,19 +79,9 @@ jobs:
           [[ "$team" =~ ^[A-Z0-9]{10}$ ]]
           "$RUNNER_TEMP/make-update-manifest" "$VERSION" "$team"
           shasum -a 256 -c "$dmg.sha256"
-      - name: Create GitHub release
+      - name: Recheck version and create GitHub release
         shell: bash
+        working-directory: build/direct
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd build/direct
-          dmg="ScreenSwoop-$VERSION.dmg"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            args=("$GITHUB_REF_NAME" --verify-tag --generate-notes --title "ScreenSwoop $VERSION")
-          else
-            args=("preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --draft --prerelease --latest=false
-                  --target "$GITHUB_SHA" --title "ScreenSwoop Direct test $VERSION"
-                  --notes "Unpublished signing and notarization test for $GITHUB_SHA.")
-          fi
-          gh release create "${args[@]}" "$dmg" "$dmg.sha256" ScreenSwoop-update.json \
-            --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 "$GITHUB_WORKSPACE/scripts/direct_release.py" create | tee -a "$GITHUB_STEP_SUMMARY"
