@@ -21,16 +21,20 @@ struct SavedHost: Codable, Equatable, Identifiable {
 @MainActor
 public final class SavedHosts: ObservableObject {
     @Published private(set) var hosts: [SavedHost]
-    private let defaults: UserDefaults?
+    private let preferences: ClientPreferences?
     private static let storageKey = "savedHosts.v1"
 
     private let directory: URL?
     private var activationObserver: AnyCancellable?
 
-    init(defaults: UserDefaults = .standard, directory: URL? = nil) {
-        self.defaults = defaults
+    convenience init(defaults: UserDefaults = .standard) {
+        self.init(preferences: ClientPreferences(local: defaults), directory: nil)
+    }
+
+    init(preferences: ClientPreferences, directory: URL?) {
+        self.preferences = preferences
         self.directory = directory
-        hosts = Self.read(defaults)
+        hosts = Self.read(preferences.defaults)
         if directory != nil {
             activationObserver = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
                 .sink { [weak self] _ in self?.refresh() }
@@ -38,7 +42,7 @@ public final class SavedHosts: ObservableObject {
     }
 
     init(preview hosts: [SavedHost]) {
-        defaults = nil
+        preferences = nil
         directory = nil
         self.hosts = hosts
     }
@@ -49,8 +53,8 @@ public final class SavedHosts: ObservableObject {
     }
 
     private func refresh() {
-        guard let defaults, defaults.synchronize() else { return }
-        let current = Self.read(defaults)
+        guard let preferences, preferences.synchronize() else { return }
+        let current = Self.read(preferences.defaults)
         if current != hosts { hosts = current }
     }
 
@@ -126,17 +130,17 @@ public final class SavedHosts: ObservableObject {
     // A second edition may still be open when switching installations. Merge each
     // edit into the latest list under the same lock used by the other writer.
     private func update(_ edit: (inout [SavedHost]) -> Void) {
-        guard let defaults else { edit(&hosts); return }
+        guard let preferences else { edit(&hosts); return }
         let lock = directory.flatMap { SharedDirectoryLock(directory: $0) }
         defer { lock?.release() }
         if directory != nil {
-            guard lock != nil, defaults.synchronize() else { return }
+            guard lock != nil, preferences.synchronize() else { return }
         }
-        var next = Self.read(defaults)
+        var next = Self.read(preferences.defaults)
         edit(&next)
         guard let data = try? JSONEncoder().encode(next) else { return }
-        defaults.set(data, forKey: Self.storageKey)
-        if lock != nil { defaults.synchronize() }
+        preferences.defaults.set(data, forKey: Self.storageKey)
+        if lock != nil && !preferences.synchronize() { return }
         hosts = next
     }
 }

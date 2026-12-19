@@ -3,6 +3,7 @@
 
 import Foundation
 import Combine
+import OSLog
 import SwiftDeskCore
 
 public struct NetworkSettings: Equatable, Sendable {
@@ -78,21 +79,22 @@ private extension UserDefaults {
 /// Writers compare the form's original Relay credentials with a fresh snapshot under the
 /// same directory lock. Readers always get the address and token from a single defaults value.
 public struct NetworkSettingsStore {
-    public init(defaults: UserDefaults, directory: URL, localDefaults: UserDefaults? = nil) {
-        self.defaults = defaults
-        self.localDefaults = localDefaults ?? defaults
+    public init(preferences: ClientPreferences, directory: URL, localDefaults: UserDefaults) {
+        self.preferences = preferences
+        self.localDefaults = localDefaults
         self.directory = directory
     }
 
     public var relayChanges: AnyPublisher<Void, Never> {
-        defaults.publisher(for: \.screenSwoopRelayCredentials, options: [.new])
+        preferences.defaults.publisher(for: \.screenSwoopRelayCredentials, options: [.new])
             .map { _ in () }
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()
     }
 
     private let localDefaults: UserDefaults
-    private let defaults: UserDefaults
+    private static let logger = Logger(subsystem: "xyz.pan1c.remote", category: "NetworkSettings")
+    private let preferences: ClientPreferences
     let directory: URL
 
     private enum Keys {
@@ -103,7 +105,7 @@ public struct NetworkSettingsStore {
     }
 
     public func read() -> NetworkSettings {
-        let pair = defaults.screenSwoopRelayCredentials
+        let pair = preferences.defaults.screenSwoopRelayCredentials
         return NetworkSettings(
             relay: pair?["server"] ?? "",
             relayToken: pair?["token"] ?? "",
@@ -121,17 +123,26 @@ public struct NetworkSettingsStore {
         let credentials = draft.relayCredentials
         let original = baseline.relayCredentials
         let relayEdited = credentials != original
-        let lock = relayEdited ? SharedDirectoryLock(directory: directory) : nil
-        defer { lock?.release() }
-
         // UserDefaults caches values across processes. Refresh after acquiring the lock and
         // flush before releasing it so the next editor compares against this commit.
         if relayEdited {
-            guard lock != nil, defaults.synchronize() else { return .unavailable }
+            guard let lock = SharedDirectoryLock(directory: directory) else {
+                Self.logger.error("Could not lock the relay settings directory")
+                return .unavailable
+            }
+            defer { lock.release() }
+            guard preferences.synchronize() else {
+                Self.logger.error("Could not refresh relay preferences before saving")
+                return .unavailable
+            }
             let latest = read().relayCredentials
             guard latest == original || latest == credentials else { return .conflict }
             if latest != credentials {
-                defaults.set(credentials, forKey: Keys.credentials)
+                preferences.defaults.set(credentials, forKey: Keys.credentials)
+                guard preferences.synchronize() else {
+                    Self.logger.error("Could not flush relay preferences after saving")
+                    return .unavailable
+                }
             }
         }
         if draft.directAccessEnabled != baseline.directAccessEnabled {
@@ -143,7 +154,6 @@ public struct NetworkSettingsStore {
         if draft.lanDiscoveryEnabled != baseline.lanDiscoveryEnabled {
             localDefaults.set(draft.lanDiscoveryEnabled, forKey: Keys.lanDiscovery)
         }
-        if relayEdited && !defaults.synchronize() { return .unavailable }
         return .applied
     }
 }

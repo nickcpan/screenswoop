@@ -40,10 +40,14 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         return url
     }
 
-    private func makeDefaults(_ label: String) throws -> UserDefaults {
+    private func makeSuiteName(_ label: String) -> String {
         let name = "ScreenSwoopTests.\(label).\(UUID().uuidString)"
         defaultSuites.append(name)
-        return try XCTUnwrap(UserDefaults(suiteName: name))
+        return name
+    }
+
+    private func makeDefaults(_ label: String) throws -> UserDefaults {
+        try XCTUnwrap(UserDefaults(suiteName: makeSuiteName(label)))
     }
 
     // MARK: - Shared Device Identity
@@ -136,15 +140,16 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         let profile = AppDistributionProfile.syntheticFallback(channel: .appStore)
         XCTAssertNil(profile.appGroupIdentifier)
         XCTAssertNil(profile.sharedIdentityDirectoryURL)
-        XCTAssertNil(profile.sharedDefaults)
+        XCTAssertNil(profile.sharedPreferences)
         XCTAssertTrue(profile.fallbackIdentityFileURL.path.hasSuffix("ScreenSwoop/device-identity.key"))
     }
 
     func testSharedClientEditsPreserveUnrelatedChangesAndRejectStaleCredentials() throws {
         let defaults = try makeDefaults("network")
         let directory = try makeTempDirectory()
-        let store = NetworkSettingsStore(defaults: defaults, directory: directory)
-        let direct = NetworkSettingsStore(defaults: defaults, directory: directory)
+        let preferences = ClientPreferences(local: defaults)
+        let store = NetworkSettingsStore(preferences: preferences, directory: directory, localDefaults: defaults)
+        let direct = NetworkSettingsStore(preferences: preferences, directory: directory, localDefaults: defaults)
         let original = store.read()
         var edited = original
         edited.relay = "relay.example.com"
@@ -165,10 +170,12 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
     }
 
     func testClientDiscoveryCannotEnableDirectBroadcastAndRelayUpdatesAreObserved() async throws {
-        let shared = try makeDefaults("common")
+        let suite = makeSuiteName("common")
         let directory = try makeTempDirectory()
-        let store = NetworkSettingsStore(defaults: shared, directory: directory, localDefaults: try makeDefaults("store"))
-        let direct = NetworkSettingsStore(defaults: shared, directory: directory, localDefaults: try makeDefaults("direct"))
+        let store = NetworkSettingsStore(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)),
+                                         directory: directory, localDefaults: try makeDefaults("store"))
+        let direct = NetworkSettingsStore(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)),
+                                          directory: directory, localDefaults: try makeDefaults("direct"))
         let refreshed = expectation(description: "The background Direct instance observes relay changes")
         let subscription = direct.relayChanges.sink {
             if direct.read().relayToken == "updated" { refreshed.fulfill() }
@@ -185,14 +192,14 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
     }
 
     func testSwitchingEditionsPreservesFavoritesAndRecentConnections() throws {
-        let defaults = try makeDefaults("devices")
+        let suite = makeSuiteName("devices")
         let directory = try makeTempDirectory()
-        let store = SavedHosts(defaults: defaults, directory: directory)
-        let direct = SavedHosts(defaults: defaults, directory: directory)
+        let store = SavedHosts(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)), directory: directory)
+        let direct = SavedHosts(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)), directory: directory)
         store.save(id: "1", name: "Office", forceRelay: true, favorite: true)
         direct.recordConnection(id: "2", hostname: "Home", forceRelay: false)
         store.recordConnection(id: "1", hostname: "Mac", forceRelay: true)
-        let restored = SavedHosts(defaults: defaults, directory: directory)
+        let restored = SavedHosts(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)), directory: directory)
         XCTAssertEqual(restored.hosts.count, 2)
         XCTAssertEqual(restored.host(for: "1")?.favorite, true)
         XCTAssertEqual(restored.host(for: "2")?.hostname, "Home")
@@ -269,15 +276,15 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
 
     func testConcurrentRelayEditorsCommitExactlyOnePair() async throws {
         let directory = try makeTempDirectory()
-        let suite = "ScreenSwoopTests.concurrent-relay.\(UUID().uuidString)"
-        defaultSuites.append(suite)
+        let suite = makeSuiteName("concurrent-relay")
         let baseline = NetworkSettings()
         let drafts = (0..<8).map { NetworkSettings(relay: "relay-\($0).example.com", relayToken: "token-\($0)") }
 
         let outcomes = await withTaskGroup(of: (Int, NetworkSettingsSaveOutcome).self) { group in
             for (index, draft) in drafts.enumerated() {
                 group.addTask {
-                    let store = NetworkSettingsStore(defaults: UserDefaults(suiteName: suite)!, directory: directory)
+                    let store = NetworkSettingsStore(preferences: ClientPreferences(suiteName: suite)!,
+                                                     directory: directory, localDefaults: .standard)
                     return (index, store.save(draft, changingFrom: baseline))
                 }
             }
@@ -290,14 +297,41 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         XCTAssertEqual(winners.count, 1)
         XCTAssertEqual(outcomes.filter { $0.1 == .conflict }.count, drafts.count - 1)
         let winner = try XCTUnwrap(winners.first)
-        let reader = NetworkSettingsStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), directory: directory)
+        let reader = NetworkSettingsStore(preferences: try XCTUnwrap(ClientPreferences(suiteName: suite)),
+                                          directory: directory, localDefaults: try makeDefaults("reader"))
         XCTAssertEqual(reader.read(), drafts[winner.0])
+    }
+
+    func testFailedRelayFlushLeavesDirectAndDiscoverySettingsUnchanged() throws {
+        final class FailingFlushDefaults: UserDefaults {
+            private var calls = 0
+            override func synchronize() -> Bool {
+                calls += 1
+                return calls == 1 // Allow the initial refresh, then fail the write.
+            }
+        }
+
+        let shared = try XCTUnwrap(FailingFlushDefaults(suiteName: makeSuiteName("flush")))
+        let local = try makeDefaults("direct")
+        let store = NetworkSettingsStore(preferences: ClientPreferences(local: shared),
+                                         directory: try makeTempDirectory(), localDefaults: local)
+        var draft = store.read()
+        draft.relay = "relay.example.com"
+        draft.directAccessEnabled = false
+        draft.directAccessPort = "12345"
+        draft.lanDiscoveryEnabled = true
+        XCTAssertEqual(store.save(draft, changingFrom: NetworkSettings()), .unavailable)
+        let after = store.read()
+        XCTAssertTrue(after.directAccessEnabled)
+        XCTAssertEqual(after.directAccessPort, "")
+        XCTAssertFalse(after.lanDiscoveryEnabled)
     }
 
     func testRelayLockFailureDoesNotPartiallySaveForm() throws {
         let defaults = try makeDefaults("unavailable-relay")
         let missing = try makeTempDirectory().appendingPathComponent("missing")
-        let store = NetworkSettingsStore(defaults: defaults, directory: missing)
+        let store = NetworkSettingsStore(preferences: ClientPreferences(local: defaults),
+                                         directory: missing, localDefaults: defaults)
         let draft = NetworkSettings(relay: "relay.example.com", relayToken: "token", directAccessEnabled: false)
         XCTAssertEqual(store.save(draft, changingFrom: NetworkSettings()), .unavailable)
         XCTAssertEqual(store.read(), NetworkSettings())

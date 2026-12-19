@@ -266,7 +266,7 @@ public final class CoreClient: ObservableObject {
         let directory = profile.sharedIdentityDirectoryURL ?? profile.fallbackIdentityFileURL.deletingLastPathComponent()
         identity = profile.loadIdentity()
         networkStore = NetworkSettingsStore(
-            defaults: profile.sharedDefaults ?? defaults,
+            preferences: profile.sharedPreferences ?? ClientPreferences(local: defaults),
             directory: directory, localDefaults: defaults
         )
         host = profile.makeHost?(identity, networkStore.read(), defaults, Self.hostFiles)

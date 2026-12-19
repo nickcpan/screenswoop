@@ -23,6 +23,30 @@ public enum ScreenSwoopAppGroup {
     }
 }
 
+/// Keep the defaults object and its synchronization domain together. An App Group's
+/// UserDefaults.synchronize() can fail on the any-user search domain even when the
+/// current user's preferences are writable.
+public struct ClientPreferences {
+    public let defaults: UserDefaults
+    private let suiteName: String?
+
+    public init(local defaults: UserDefaults) {
+        self.defaults = defaults
+        suiteName = nil
+    }
+
+    public init?(suiteName: String) {
+        guard !suiteName.isEmpty, let defaults = UserDefaults(suiteName: suiteName) else { return nil }
+        self.defaults = defaults
+        self.suiteName = suiteName
+    }
+
+    public func synchronize() -> Bool {
+        guard let suiteName else { return defaults.synchronize() }
+        return CFPreferencesSynchronize(suiteName as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+    }
+}
+
 /// Stores the one Ed25519 device identity per Mac inside the shared App Group container.
 /// The read-generate-write cycle is serialized with a cross-process file lock so two apps
 /// launching for the first time at the same moment always converge on the same identity.

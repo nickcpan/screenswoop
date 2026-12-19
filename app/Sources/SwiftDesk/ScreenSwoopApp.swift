@@ -225,7 +225,7 @@ public final class ScreenSwoopAppState: ObservableObject {
         self.core = CoreClient.shared
         self.windowChrome = WindowChromeState()
         self.hosts = isScreenshot ? SavedHosts(preview: []) : SavedHosts(
-            defaults: AppDistribution.current.sharedDefaults ?? .standard,
+            preferences: AppDistribution.current.sharedPreferences ?? ClientPreferences(local: .standard),
             directory: AppDistribution.current.sharedIdentityDirectoryURL
         )
         self.access = HostAccess(core: .shared, defaults: isScreenshot ? nil : .standard)

@@ -51,9 +51,8 @@ public final class AppDistributionProfile: @unchecked Sendable {
     }
 
     /// Client preferences only. Local sharing credentials stay in Direct.
-    public var sharedDefaults: UserDefaults? {
-        guard let appGroupIdentifier, !appGroupIdentifier.isEmpty else { return nil }
-        return UserDefaults(suiteName: appGroupIdentifier)
+    public var sharedPreferences: ClientPreferences? {
+        appGroupIdentifier.flatMap(ClientPreferences.init(suiteName:))
     }
 
     /// Fallback identity location for ad-hoc builds without the App Group entitlement.
