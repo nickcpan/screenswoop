@@ -73,8 +73,101 @@ final class MobileWindowLayoutTests: XCTestCase {
         XCTAssertEqual(textInput.text, "")
     }
 
+    func testDisplayMenuRemembersModeAcrossConnectionsAndDefaultsToFit() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let main = DisplayDescriptor(id: 2, name: "Main", width: 1920, height: 1080, scaleFactor: 1,
+                                     isVirtual: false, isPrimary: true, isActive: true)
+
+        func connect() -> (RemoteDesktopController, MobileSession) {
+            let session = MobileSession()
+            let controller = RemoteDesktopController(session: session, prefs: MobilePreferences(defaults: defaults))
+            controller.view.frame = CGRect(x: 0, y: 0, width: 834, height: 600)
+            session.simulateDisplayListForTesting([main], inputAllowed: true, adaptiveDisplay: true)
+            controller.view.layoutIfNeeded()
+            return (controller, session)
+        }
+
+        func choose(_ title: String, in controller: RemoteDesktopController) throws {
+            let button = try XCTUnwrap(descendants(of: controller.view, type: UIButton.self).first {
+                $0.accessibilityIdentifier == "session.displays"
+            })
+            let action = try XCTUnwrap(button.menu?.children.first { $0.title == title } as? UIAction)
+            button.sendAction(action)
+        }
+
+        let (first, initialSession) = connect()
+        XCTAssertTrue(initialSession.diagnosticReport().contains("requestFit reason=autoFit"))
+        try choose("Main Physical Display", in: first)
+        XCTAssertFalse(MobilePreferences(defaults: defaults).autoFitOnConnect)
+
+        let (second, physicalSession) = connect()
+        XCTAssertFalse(physicalSession.diagnosticReport().contains("requestFit"))
+        try choose("Fit to Window", in: second)
+        XCTAssertTrue(MobilePreferences(defaults: defaults).autoFitOnConnect)
+        XCTAssertTrue(connect().1.diagnosticReport().contains("requestFit reason=autoFit"))
+    }
+
+    func testScaleAndHiDPIRefitWithoutAnotherLayoutPass() async throws {
+        func checkRefit(_ expected: String, change: (MobilePreferences) -> Void) async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let prefs = MobilePreferences(defaults: defaults)
+            let session = MobileSession()
+            let controller = RemoteDesktopController(session: session, prefs: prefs)
+            controller.view.frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+            session.simulateDisplayListForTesting([
+                DisplayDescriptor(id: 3, name: "Fit", width: 1440, height: 900, scaleFactor: 1,
+                                  isVirtual: true, isPrimary: true, isActive: true),
+            ], inputAllowed: true, adaptiveDisplay: true)
+            controller.view.layoutIfNeeded()
+
+            change(prefs)
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            withExtendedLifetime(controller) {
+                let requests = session.diagnosticReport().split(separator: "\n").filter { $0.contains("requestFit ") }
+                XCTAssertEqual(requests.count, 1)
+                XCTAssertTrue(requests.first?.contains("reason=preset " + expected) == true)
+            }
+        }
+
+        try await checkRefit("preset=low hidpi=Auto target=1024x640") { $0.adaptiveResolution = .largerText }
+        try await checkRefit("preset=balanced hidpi=Off target=1440x900") { $0.hiDPIMode = .off }
+    }
+
+    func testInputModeIconTracksToolbarAndSettingsImmediately() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = MobilePreferences(defaults: defaults)
+        let controller = RemoteDesktopController(session: MobileSession(), prefs: prefs)
+        let button = try XCTUnwrap(descendants(of: controller.view, type: UIButton.self).first {
+            $0.accessibilityIdentifier == "session.inputMode"
+        })
+        let touch = try XCTUnwrap(button.configuration?.image)
+        XCTAssertEqual(button.accessibilityLabel, "Touch Mode")
+
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(prefs.inputMode, .trackpad)
+        XCTAssertEqual(button.accessibilityLabel, "Mouse Mode")
+        XCTAssertNotEqual(try XCTUnwrap(button.configuration?.image), touch)
+
+        prefs.inputMode = .touch
+        XCTAssertEqual(button.accessibilityLabel, "Touch Mode")
+        XCTAssertEqual(button.configuration?.image, touch)
+    }
+
     func testSessionToolbarKeepsAllActionsWhenResizing() throws {
-        let controller = RemoteDesktopController(session: MobileSession(), prefs: MobilePreferences())
+        let session = MobileSession()
+        session.simulateDisplayListForTesting([
+            DisplayDescriptor(id: 2, name: "Main", width: 1920, height: 1080, scaleFactor: 1,
+                              isVirtual: false, isPrimary: true, isActive: true),
+        ], inputAllowed: true, adaptiveDisplay: true)
+        let controller = RemoteDesktopController(session: session, prefs: MobilePreferences())
         let view = try XCTUnwrap(controller.view)
         let actions = ["close", "displays", "audio", "inputMode", "controls", "keyboard", "collapse"]
         let allButtons = descendants(of: view, type: UIButton.self)
@@ -90,6 +183,7 @@ final class MobileWindowLayoutTests: XCTestCase {
             view.layoutIfNeeded()
             var previousEdge: CGFloat = 0
             for button in buttons {
+                XCTAssertFalse(button.isHidden)
                 let frame = button.convert(button.bounds, to: view)
                 XCTAssertGreaterThanOrEqual(frame.width, 36)
                 XCTAssertGreaterThanOrEqual(frame.minX, previousEdge)

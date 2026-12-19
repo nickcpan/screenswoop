@@ -12,7 +12,7 @@ Direct IP uses QUIC over UDP. To find Macs without entering an IP address, enabl
 
 Tap a control to click, press and hold to right-click, or drag with one finger. Scroll with two fingers at the default zoom. Pinch to zoom and drag with two fingers to pan.
 
-Choose **Displays → Fit to Window** to switch to a Mac virtual display that follows the viewer as you rotate or resize it. Select a physical display from the same menu to return. In the simulator, Fit requires the companion Mac build and leaves the Mac’s physical displays active.
+On supported Macs, **Fit to Window** is on by default. It uses a virtual display that follows the viewer as you rotate or resize it. Choose **Fit to Window** or a physical display from **Displays** or **Session Controls**. The app remembers the mode across connections to any Mac and updates **Auto-Fit Screen on Connect** in Settings. In the simulator, Fit requires the companion Mac build and leaves the Mac’s physical displays active.
 
 When the Mac reports an editable field position through Accessibility, a touch on that field opens the iPad keyboard and shifts the desktop at its current scale. The floating keyboard can move the desktop sideways. If the Mac can't report a field position, tap the field and use the keyboard button so ScreenSwoop can keep the tap position visible. The keyboard toolbar has Escape, Tab, arrows and Done.
 

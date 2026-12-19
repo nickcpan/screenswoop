@@ -186,6 +186,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         clampPillHorizontalOffset()
+        // The canvas now has its size and the published session state has been committed.
+        triggerAutoFitIfNeeded()
         scheduleFitResize()
         guard let frame else { return }
         let keyboard = view.convert(view.keyboardLayoutGuide.layoutFrame, to: canvas)
@@ -265,7 +267,6 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             expandedStack.addArrangedSubview(subview)
         }
         expandedStack.setCustomSpacing(6, after: toolbarDetails)
-        updateInputModeUI()
         updateAudioButtonUI()
 
         compactDot.backgroundColor = .systemGreen
@@ -418,16 +419,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         let view = SessionControlsView(
             session: session,
             prefs: prefs,
-            onFit: { [weak self] in
-                guard let self, let size = self.fitViewport else { return }
-                self.fitResizeTask?.cancel()
-                if !self.session.displayLayout.isFitted { self.prepareDisplaySwitch() }
-                self.requestFit(size, reason: "controls")
-            },
-            onSelectDisplay: { [weak self] display in
-                self?.prepareDisplaySwitch()
-                self?.session.selectDisplay(display)
-            },
+            onFit: { [weak self] in self?.chooseFit(reason: "controls") },
+            onSelectDisplay: { [weak self] display in self?.choosePhysicalDisplay(display) },
             onDisconnect: { [weak self] in
                 self?.releaseHeldInput()
                 self?.session.close()
@@ -717,13 +710,9 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         guard let action = session.lastDisplayAction else { return }
         switch action {
         case .fit(let previousSize):
-            let target = fitViewport ?? previousSize
-            fitResizeTask?.cancel()
-            if !session.displayLayout.isFitted { prepareDisplaySwitch() }
-            requestFit(target, reason: "retry")
+            chooseFit(reason: "retry", fallback: previousSize)
         case .physical(let display):
-            prepareDisplaySwitch()
-            session.selectDisplay(display)
+            choosePhysicalDisplay(display)
         }
     }
 
@@ -865,10 +854,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                 hideKeyboard()
             }
             if !allowed { hideKeyboard() }
-            if phase == .viewing {
-                scheduleAutoCollapse()
-                triggerAutoFitIfNeeded()
-            }
+            if phase == .viewing { scheduleAutoCollapse() }
             updateReconnectOverlay(for: phase)
             updateCursorOverlay()
         }.store(in: &subscriptions)
@@ -894,7 +880,6 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                     if lockScreenTyping { hideKeyboard() }
                 }
                 updateDisplayMenu(layout, change: change, phase: phase, input: input)
-                if phase == .viewing, !layout.locked { triggerAutoFitIfNeeded() }
                 view.setNeedsLayout()
             }.store(in: &subscriptions)
         session.$liveFPS.combineLatest(session.$rttMs, session.$transport, session.$secured)
@@ -910,23 +895,24 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             .sink { [weak self] _, _ in
                 self?.updateAudioButtonUI()
             }.store(in: &subscriptions)
-        prefs.$adaptiveResolution.dropFirst().sink { [weak self] _ in
-            self?.scheduleFitResize(immediate: true)
-        }.store(in: &subscriptions)
-        prefs.$hiDPIMode.dropFirst().sink { [weak self] _ in
-            self?.scheduleFitResize(immediate: true)
-        }.store(in: &subscriptions)
+        // @Published emits in willSet. Read both committed settings on the next main queue turn.
+        prefs.$adaptiveResolution.combineLatest(prefs.$hiDPIMode)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.scheduleFitResize(immediate: true)
+            }.store(in: &subscriptions)
         prefs.$targetFPS.combineLatest(prefs.$imageQuality).dropFirst().sink { [weak self] _, quality in
             guard let self else { return }
             self.session.updateStreamOptions(fps: self.prefs.effectiveFPS, quality: quality)
         }.store(in: &subscriptions)
-        prefs.$inputMode.sink { [weak self] _ in
+        prefs.$inputMode.sink { [weak self] mode in
             guard let self else { return }
             self.releaseHeldInput()
-            self.updateInputModeUI()
+            self.updateInputModeUI(mode)
             self.ensureVirtualCursor()
-            self.updateCursorOverlay()
-            if self.prefs.inputMode == .trackpad, let cursor = self.globalCursorPoint() {
+            self.updateCursorOverlay(mode: mode)
+            if mode == .trackpad, let cursor = self.globalCursorPoint() {
                 self.session.mouse(cursor, kind: 0, button: 0)
             }
         }.store(in: &subscriptions)
@@ -963,11 +949,11 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         scheduleAutoCollapse()
     }
 
-    private func updateInputModeUI() {
-        let isMouse = prefs.inputMode == .trackpad
+    private func updateInputModeUI(_ mode: MobileInputMode) {
+        let isMouse = mode == .trackpad
         var config = inputModeButton.configuration ?? .plain()
         config.image = UIImage(
-            systemName: prefs.inputMode.icon,
+            systemName: mode.icon,
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
         )
         config.baseForegroundColor = isMouse ? UIColor(red: 0.56, green: 0.72, blue: 1, alpha: 1) : .white
@@ -1040,23 +1026,18 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                                     identifier: UIAction.Identifier("session.fit"),
                                     attributes: enabled ? [] : .disabled,
                                     state: layout.isFitted ? .on : .off) { [weak self] _ in
-                guard let self, let size = fitViewport else { return }
-                fitResizeTask?.cancel()
-                if !layout.isFitted { prepareDisplaySwitch() }
-                requestFit(size, reason: "menu")
+                self?.chooseFit(reason: "menu")
             })
         }
         if layout.isFitted && screens.isEmpty {
             actions.append(UIAction(title: "Main Physical Display", attributes: layout.locked ? .disabled : []) { [weak self] _ in
-                self?.prepareDisplaySwitch()
-                self?.session.selectDisplay(nil)
+                self?.choosePhysicalDisplay(nil)
             })
         }
         actions += screens.map { display in
             UIAction(title: display.title, attributes: layout.locked ? .disabled : [],
                      state: display.id == layout.current ? .on : .off) { [weak self] _ in
-                self?.prepareDisplaySwitch()
-                self?.session.selectDisplay(display)
+                self?.choosePhysicalDisplay(display)
             }
         }
         let copyLog = UIAction(title: "Copy Debug Log", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
@@ -1068,6 +1049,21 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
 
     private var fitViewport: CGSize? {
         prefs.adaptiveResolution.viewportSize(for: canvas.bounds.size, displayScale: traitCollection.displayScale)
+    }
+
+    private func chooseFit(reason: String, fallback: CGSize? = nil) {
+        guard let size = fitViewport ?? fallback else { return }
+        prefs.autoFitOnConnect = true
+        autoFitTriggered = true
+        fitResizeTask?.cancel()
+        if !session.displayLayout.isFitted { prepareDisplaySwitch() }
+        requestFit(size, reason: reason)
+    }
+
+    private func choosePhysicalDisplay(_ display: RemoteDisplay?) {
+        prefs.autoFitOnConnect = false
+        prepareDisplaySwitch()
+        session.selectDisplay(display)
     }
 
     private func prepareDisplaySwitch() {
@@ -1097,22 +1093,21 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     }
 
     private func scheduleFitResize(immediate: Bool = false) {
+        fitResizeTask?.cancel()
         let layout = session.displayLayout
         let hidpi = prefs.hiDPIMode
         guard layout.isFitted, !layout.locked, session.fitAvailable, session.acceptingInput,
               session.displayChange != .waiting, let size = fitViewport,
-              size != requestedViewport || hidpi != requestedHiDPI else {
-            fitResizeTask?.cancel()
+              size != requestedViewport || hidpi != requestedHiDPI else { return }
+        if immediate {
+            requestFit(size, reason: "preset")
             return
         }
-        fitResizeTask?.cancel()
         fitResizeTask = Task { @MainActor [weak self] in
-            if !immediate {
-                try? await Task.sleep(for: .milliseconds(350))
-            }
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled, let self, session.displayLayout.isFitted,
                   fitViewport == size, prefs.hiDPIMode == hidpi else { return }
-            requestFit(size, reason: immediate ? "preset" : "layout")
+            requestFit(size, reason: "layout")
         }
     }
 
@@ -1148,7 +1143,6 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         updateCursorOverlay()
         CATransaction.commit()
         openLockScreenKeyboardIfNeeded()
-        if changedGeometry { triggerAutoFitIfNeeded() }
     }
 
     private func ensureVirtualCursor() {
@@ -1172,8 +1166,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         return CGPoint(x: local.x + frame.origin.x, y: local.y + frame.origin.y)
     }
 
-    private func updateCursorOverlay() {
-        guard prefs.inputMode == .trackpad, session.phase == .viewing,
+    private func updateCursorOverlay(mode: MobileInputMode? = nil) {
+        guard (mode ?? prefs.inputMode) == .trackpad, session.phase == .viewing,
               let viewport, let local = virtualCursor else {
             cursorLayer.isHidden = true
             return

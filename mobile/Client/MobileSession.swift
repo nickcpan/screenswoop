@@ -554,7 +554,9 @@ final class MobileSession: ObservableObject {
         phase = .awaitingFrame
     }
 
-    func simulateDisplayListForTesting(_ displays: [DisplayDescriptor], inputAllowed: Bool) {
+    func simulateDisplayListForTesting(_ displays: [DisplayDescriptor], inputAllowed: Bool, adaptiveDisplay: Bool = false) {
+        supportsAdaptiveDisplay = adaptiveDisplay
+        fitAvailable = adaptiveDisplay
         self.inputAllowed = inputAllowed
         let active = displays.first { $0.isActive == true } ?? displays.first { $0.isPrimary } ?? displays.first
         let current = Int32(bitPattern: active?.id ?? 0)
@@ -858,6 +860,9 @@ final class MobileSession: ObservableObject {
                     scaleFactor: scale
                 )
                 guard let self, self.displayRequest == reqID else { return }
+                if let start = self.displayRequestStartedAt {
+                    self.recordDiagnostic("fitAck accepted=\(ack.accepted) elapsed=\(start.duration(to: .now))")
+                }
                 self.displayRequestStartedAt = nil
                 if ack.accepted {
                     self.displayChange = .idle
@@ -866,6 +871,7 @@ final class MobileSession: ObservableObject {
                 }
             } catch {
                 guard let self, self.displayRequest == reqID else { return }
+                self.displayRequestStartedAt = nil
                 self.displayChange = .failed(error.localizedDescription)
             }
         }

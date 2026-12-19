@@ -288,7 +288,7 @@ final class MobilePreferences: ObservableObject {
         imageQuality = (defaults.object(forKey: Keys.imageQuality) as? Int)
             .flatMap { MobileImageQuality(rawValue: Int32($0)) } ?? .balanced
         defaultAudioEnabled = defaults.object(forKey: Keys.defaultAudioEnabled) as? Bool ?? true
-        autoFitOnConnect = defaults.object(forKey: Keys.autoFitOnConnect) as? Bool ?? false
+        autoFitOnConnect = defaults.object(forKey: Keys.autoFitOnConnect) as? Bool ?? true
         inputMode = defaults.string(forKey: Keys.inputMode)
             .flatMap(MobileInputMode.init(rawValue:)) ?? .touch
         let storedSpeed = defaults.object(forKey: Keys.cursorSpeed) as? Double ?? 1.25
