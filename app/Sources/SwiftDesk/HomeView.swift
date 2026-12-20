@@ -280,7 +280,9 @@ struct HomeView: View {
         let selected = activePage == target
         return Button { page = target } label: {
             HStack(spacing: 10) {
-                HomePageIcon(page: target).frame(width: 20, height: 16)
+                HomePageIcon(page: target)
+                    .frame(width: 20, height: 16)
+                    .foregroundStyle(selected ? AnyShapeStyle(WorkspaceSketch.gradient) : AnyShapeStyle(.primary))
                 Text(title).fontWeight(selected ? .semibold : .medium).lineLimit(1)
                 Spacer(minLength: 4)
                 if target == .connect, !hosts.hosts.isEmpty {

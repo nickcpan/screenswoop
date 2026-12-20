@@ -5,52 +5,45 @@ struct HomePageIcon: View {
 
     var body: some View {
         Canvas { context, size in
-            // Keep the screen and its action on the same 18 × 16 grid at both sizes.
-            context.scaleBy(x: size.width / 18, y: size.height / 16)
-            let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-            let top: CGFloat = page == .connect ? 2.25 : 5.75
-            let bottom: CGFloat = page == .connect ? 13.25 : 14.75
-            let topLeft = CGPoint(x: 1.25, y: top)
-            let topRight = CGPoint(x: 16.75, y: top)
-            let bottomLeft = CGPoint(x: 1.25, y: bottom)
-            let bottomRight = CGPoint(x: 16.75, y: bottom)
-
-            var screen = Path()
-            switch page {
-            case .connect:
-                screen.move(to: CGPoint(x: topRight.x, y: 6.25))
-                screen.addArc(tangent1End: topRight, tangent2End: topLeft, radius: 2)
-                screen.addArc(tangent1End: topLeft, tangent2End: bottomLeft, radius: 2)
-                screen.addArc(tangent1End: bottomLeft, tangent2End: bottomRight, radius: 2)
-                screen.addLine(to: CGPoint(x: 9, y: bottom))
-
-                var cursor = Path()
-                cursor.addLines([
-                    CGPoint(x: 9.5, y: 6.75), CGPoint(x: 12, y: 14.5),
-                    CGPoint(x: 13.5, y: 12.25), CGPoint(x: 16, y: 14.75),
-                    CGPoint(x: 17.25, y: 13.5), CGPoint(x: 14.75, y: 11),
-                    CGPoint(x: 17, y: 9.5)
-                ])
-                cursor.closeSubpath()
-                let edge = cursor.strokedPath(StrokeStyle(lineWidth: 0.5, lineJoin: .round))
-                context.fill(cursor.union(edge), with: .foreground)
-            case .host:
-                screen.move(to: CGPoint(x: 6, y: top))
-                screen.addArc(tangent1End: topLeft, tangent2End: bottomLeft, radius: 2)
-                screen.addArc(tangent1End: bottomLeft, tangent2End: bottomRight, radius: 2)
-                screen.addArc(tangent1End: bottomRight, tangent2End: topRight, radius: 2)
-                screen.addArc(tangent1End: topRight, tangent2End: topLeft, radius: 2)
-                screen.addLine(to: CGPoint(x: 12, y: top))
-
-                screen.move(to: CGPoint(x: 6.5, y: 3.5))
-                screen.addLine(to: CGPoint(x: 9, y: 1))
-                screen.addLine(to: CGPoint(x: 11.5, y: 3.5))
-                screen.move(to: CGPoint(x: 9, y: 1.5))
-                screen.addLine(to: CGPoint(x: 9, y: 10.5))
-            }
-            context.stroke(screen, with: .foreground, style: stroke)
+            context.scaleBy(x: size.width / 20, y: size.height / 16)
+            let path = page == .connect ? Self.laptop : Self.paperPlane
+            context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round))
         }
-        .aspectRatio(18.0 / 16.0, contentMode: .fit)
+        .aspectRatio(20.0 / 16.0, contentMode: .fit)
         .accessibilityHidden(true)
+    }
+
+    // Redraw each WorkspaceSketch as one stroke, keeping the loop open at sidebar size.
+    private static let laptop = Path { path in
+        path.move(to: CGPoint(x: 0.8, y: 13.2))
+        path.addCurve(to: CGPoint(x: 2.8, y: 7.95),
+                      control1: CGPoint(x: 4.8, y: 13.2), control2: CGPoint(x: 6.05, y: 7.35))
+        path.addCurve(to: CGPoint(x: 7.45, y: 11.7),
+                      control1: CGPoint(x: -0.2, y: 8.65), control2: CGPoint(x: 2.15, y: 13.55))
+
+        path.addLine(to: CGPoint(x: 6.45, y: 4.8))
+        path.addQuadCurve(to: CGPoint(x: 7.85, y: 2.95), control: CGPoint(x: 6.2, y: 3.15))
+        path.addLine(to: CGPoint(x: 15.55, y: 1.85))
+        path.addQuadCurve(to: CGPoint(x: 17.25, y: 3.25), control: CGPoint(x: 17.1, y: 1.55))
+        path.addLine(to: CGPoint(x: 18.05, y: 10.3))
+        path.addLine(to: CGPoint(x: 5.65, y: 12))
+        path.addQuadCurve(to: CGPoint(x: 8.55, y: 14.2), control: CGPoint(x: 6.1, y: 14.6))
+        path.addLine(to: CGPoint(x: 16.7, y: 13.15))
+        path.addQuadCurve(to: CGPoint(x: 19.2, y: 10.15), control: CGPoint(x: 19.15, y: 12.75))
+        path.addLine(to: CGPoint(x: 18.05, y: 10.3))
+    }
+
+    private static let paperPlane = Path { path in
+        path.move(to: CGPoint(x: 0.75, y: 13.25))
+        path.addCurve(to: CGPoint(x: 3.45, y: 8.65),
+                      control1: CGPoint(x: 5.55, y: 15.4), control2: CGPoint(x: 7.1, y: 8.05))
+        path.addCurve(to: CGPoint(x: 10.8, y: 9.95),
+                      control1: CGPoint(x: -0.1, y: 9.4), control2: CGPoint(x: 4.6, y: 18.85))
+
+        path.addLine(to: CGPoint(x: 5.75, y: 6.85))
+        path.addQuadCurve(to: CGPoint(x: 18.95, y: 1.65), control: CGPoint(x: 13, y: 3.7))
+        path.addQuadCurve(to: CGPoint(x: 15.25, y: 14.45), control: CGPoint(x: 17.55, y: 8.8))
+        path.addLine(to: CGPoint(x: 10.8, y: 9.95))
+        path.addLine(to: CGPoint(x: 18.95, y: 1.65))
     }
 }

@@ -130,7 +130,7 @@ private struct RoleChoiceCard: View {
                 HStack(alignment: .center) {
                     HomePageIcon(page: page)
                         .frame(height: 24)
-                        .foregroundStyle(DeskStyle.accent)
+                        .foregroundStyle(WorkspaceSketch.gradient)
                         .frame(width: 46, height: 46)
                         .background(DeskStyle.accent.opacity(hovered ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 12))
                     Spacer()
