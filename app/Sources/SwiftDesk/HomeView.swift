@@ -241,8 +241,8 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 30)
-            navigation(l10n("Connect"), icon: "rectangle.connected.to.line.below", page: .connect)
-            navigation(l10n("Share This Mac"), icon: "desktopcomputer", page: .host)
+            navigation(l10n("Connect"), page: .connect)
+            navigation(l10n("Share This Mac"), page: .host)
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: activePage == .connect && hostingPaused ? "pause.circle" : "hand.raised")
@@ -276,11 +276,11 @@ struct HomeView: View {
         .frame(width: 222).background(.ultraThinMaterial)
     }
 
-    private func navigation(_ title: String, icon: String, page target: HomePage) -> some View {
+    private func navigation(_ title: String, page target: HomePage) -> some View {
         let selected = activePage == target
         return Button { page = target } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14)).frame(width: 20)
+                HomePageIcon(page: target).frame(width: 20, height: 16)
                 Text(title).fontWeight(selected ? .semibold : .medium).lineLimit(1)
                 Spacer(minLength: 4)
                 if target == .connect, !hosts.hosts.isEmpty {
