@@ -1,0 +1,3 @@
+"CFBundleName" = "ScreenSwoop";
+"CFBundleDisplayName" = "ScreenSwoop";
+"NSLocalNetworkUsageDescription" = "ScreenSwoop はローカルネットワーク上の Mac を検出して接続します。";

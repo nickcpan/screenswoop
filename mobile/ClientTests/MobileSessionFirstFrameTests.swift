@@ -28,7 +28,11 @@ final class MobileSessionFirstFrameTests: XCTestCase {
                                 retryAfter: .milliseconds(5), timeout: .milliseconds(25))
         try await Task.sleep(for: .milliseconds(80))
 
-        XCTAssertEqual(session.phase, .failed("Timed out waiting for the remote screen. Please reconnect."))
+        guard case .failed(let failure) = session.phase else {
+            return XCTFail("Expected a first-frame timeout")
+        }
+        XCTAssertEqual(failure.message, String(localized: "Timed out waiting for the remote screen. Please reconnect."))
+        XCTAssertTrue(failure.suggestsForceRelay)
         XCTAssertFalse(session.showsDesktop)
         XCTAssertFalse(session.canReconnect)
     }

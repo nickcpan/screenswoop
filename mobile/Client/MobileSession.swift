@@ -23,7 +23,7 @@ struct RemoteDisplay: Decodable, Identifiable, Equatable {
     let height: Int
     let scale: Double?
 
-    var title: String { isPrimary && !isVirtual ? "Main Physical Display" : name }
+    var title: String { isPrimary && !isVirtual ? String(localized: "Main Physical Display") : name }
     var isRetina: Bool { (scale ?? 1) > 1.5 }
     var logicalSize: CGSize {
         let factor = max(1, scale ?? 1)
@@ -134,7 +134,7 @@ final class MobileSession: ObservableObject {
     enum Phase: Equatable {
         case idle, connecting, authenticating, verification, awaitingFrame, viewing
         case suspended, reconnecting, reconnectFailed(String)
-        case failed(String)
+        case failed(MobileSessionError)
     }
 
     enum DisplayChange: Equatable {
@@ -167,7 +167,7 @@ final class MobileSession: ObservableObject {
     @Published private(set) var displayLayout = RemoteDisplayLayout()
     @Published private(set) var displayChange = DisplayChange.idle
     @Published private(set) var verificationError: String?
-    @Published private(set) var transport = "QUIC (Direct)"
+    @Published private(set) var transport = String(localized: "QUIC (Direct)")
     @Published private(set) var secured = true
     @Published private(set) var liveFPS: Int = 0
     @Published private(set) var rttMs: Int?
@@ -395,7 +395,7 @@ final class MobileSession: ObservableObject {
                     guard !Task.isCancelled, self.generation == sessionGen else { return }
                     guard let credential else {
                         self.handleConnectionError(
-                            String(localized: "Couldn’t load the saved password. Enter the connection password."),
+                            MobileSessionError("Couldn’t load the saved password. Enter the connection password."),
                             needsPasswordRetry: true
                         )
                         return
@@ -415,7 +415,7 @@ final class MobileSession: ObservableObject {
                     discoveredID = bonjour.deviceID
                 } else if MobileTargetKind.classify(ctx.address) == .peerID || forceRelay {
                     guard let relayConfig else {
-                        throw RelayTransportError.protocolError(String(localized: "Configure your ScreenSwoop Relay server in Settings to connect by Device ID."))
+                        throw RelayTransportError.protocolError("Configure your ScreenSwoop Relay server in Settings to connect by Device ID.")
                     }
                     useRelay = relayConfig
                     discoveredID = normalizeDeviceID(ctx.address)
@@ -478,7 +478,8 @@ final class MobileSession: ObservableObject {
                     onDisconnect: { [weak self] error in
                         Task { @MainActor in
                             guard let self, self.generation == sessionGen else { return }
-                            self.handleConnectionError(error?.localizedDescription ?? "The connection ended.")
+                            let failure = error.map(MobileSessionError.init) ?? MobileSessionError("The connection ended.")
+                            self.handleConnectionError(failure)
                         }
                     }
                 )
@@ -519,7 +520,7 @@ final class MobileSession: ObservableObject {
                 self.fitAvailable = caps.adaptiveDisplay
                 self.supportsHiDPI = caps.hiDPI
                 self.supportsDisplaySwitching = caps.displaySwitching
-                self.transport = viaRelay ? "Relay (E2EE)" : "QUIC (Direct)"
+                self.transport = viaRelay ? String(localized: "Relay (E2EE)") : String(localized: "QUIC (Direct)")
                 self.secured = true
 
                 let (initialDisplay, initialRevision) = layoutBox.setInitial(for: info.displays)
@@ -532,7 +533,7 @@ final class MobileSession: ObservableObject {
                 self.startStatsLoop(generation: sessionGen, client: client)
             } catch {
                 guard self.generation == sessionGen else { return }
-                self.handleConnectionError(error.localizedDescription, needsPasswordRetry: error is AuthHandshakeError)
+                self.handleConnectionError(MobileSessionError(error), needsPasswordRetry: error is AuthHandshakeError)
             }
         }
     }
@@ -557,7 +558,7 @@ final class MobileSession: ObservableObject {
                     // Terminate cleanly instead of routing through handleConnectionError, which
                     // would auto-reconnect in place whenever showsDesktop && resumeContext != nil.
                     self.close()
-                    self.phase = .failed("Timed out waiting for the remote screen. Please reconnect.")
+                    self.phase = .failed(MobileSessionError("Timed out waiting for the remote screen. Please reconnect."))
                     return
                 }
                 if let client {
@@ -733,7 +734,7 @@ final class MobileSession: ObservableObject {
         supportsHiDPI = false
         supportsDisplaySwitching = true
         remoteHostEdition = .full
-        transport = "QUIC (Direct)"
+        transport = String(localized: "QUIC (Direct)")
         secured = true
         liveFPS = 0
         rttMs = nil
@@ -744,12 +745,13 @@ final class MobileSession: ObservableObject {
         verificationError = nil
     }
 
-    private func handleConnectionError(_ message: String, needsPasswordRetry: Bool = false) {
-        recordDiagnostic("error inBackground=\(inBackground) resuming=\(isResumingInPlace) attempt=\(reconnectAttempt) msg=\(message)")
-        let authFailure = needsPasswordRetry || Self.isAuthFailure(message)
+    private func handleConnectionError(_ failure: MobileSessionError, needsPasswordRetry: Bool = false) {
+        let diagnostic = failure.diagnostic
+        recordDiagnostic("error inBackground=\(inBackground) resuming=\(isResumingInPlace) attempt=\(reconnectAttempt) msg=\(diagnostic)")
+        let authFailure = needsPasswordRetry || Self.isAuthFailure(diagnostic)
 
         if inBackground, resumeContext != nil, (showsDesktop || isResumingInPlace), !authFailure {
-            suspendForBackground(reason: "connection ended in background: \(message)")
+            suspendForBackground(reason: "connection ended in background: \(diagnostic)")
             return
         }
 
@@ -757,7 +759,7 @@ final class MobileSession: ObservableObject {
             if authFailure {
                 close()
                 self.needsPasswordRetry = needsPasswordRetry
-                phase = .failed(message)
+                phase = .failed(failure)
                 return
             }
             if reconnectAttempt < Self.maxAutoReconnectAttempts, resumeContext != nil {
@@ -778,18 +780,18 @@ final class MobileSession: ObservableObject {
             inputAllowed = false
             liveFPS = 0
             rttMs = nil
-            phase = .reconnectFailed(message)
+            phase = .reconnectFailed(failure.message)
             return
         }
 
-        if showsDesktop, resumeContext != nil, !authFailure, !Self.isPeerManualClose(message) {
+        if showsDesktop, resumeContext != nil, !authFailure, !Self.isPeerManualClose(diagnostic) {
             reconnectInPlace(manual: true)
             return
         }
 
         close()
         self.needsPasswordRetry = needsPasswordRetry
-        phase = .failed(message)
+        phase = .failed(failure)
     }
 
     private static func isAuthFailure(_ message: String) -> Bool {
@@ -900,13 +902,15 @@ final class MobileSession: ObservableObject {
                 self.displayRequestStartedAt = nil
                 if ack.accepted {
                     self.displayChange = .idle
+                } else if let reason = ack.errorMessage {
+                    self.displayChange = .failed(MobileSessionError(reason).message)
                 } else {
-                    self.displayChange = .failed(ack.errorMessage ?? "The Mac couldn’t resize its virtual display.")
+                    self.displayChange = .failed(String(localized: "The Mac couldn’t resize its virtual display."))
                 }
             } catch {
                 guard let self, self.displayRequest == reqID else { return }
                 self.displayRequestStartedAt = nil
-                self.displayChange = .failed(error.localizedDescription)
+                self.displayChange = .failed(MobileSessionError(error).message)
             }
         }
         return true
@@ -925,10 +929,10 @@ final class MobileSession: ObservableObject {
                 try await client.selectDisplay(target)
                 try await Task.sleep(for: Self.displayTimeoutDuration)
                 guard !Task.isCancelled, self?.displayRequest == request else { return }
-                self?.displayChange = .failed("Display change timed out.")
+                self?.displayChange = .failed(String(localized: "Display change timed out."))
             } catch {
                 guard !Task.isCancelled, self?.displayRequest == request else { return }
-                self?.displayChange = .failed(error.localizedDescription)
+                self?.displayChange = .failed(MobileSessionError(error).message)
             }
         }
     }
@@ -946,7 +950,7 @@ final class MobileSession: ObservableObject {
         if case .physical(let requested) = lastDisplayAction {
             displayTimeout?.cancel()
             displayChange = (requested.map { $0.id == current } ?? (active?.isPrimary == true))
-                ? .idle : .failed("The requested display is unavailable.")
+                ? .idle : .failed(String(localized: "The requested display is unavailable."))
         }
     }
 

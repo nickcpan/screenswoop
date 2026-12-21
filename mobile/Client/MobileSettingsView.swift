@@ -21,11 +21,13 @@ struct MobileSettingsView: View {
                             Text("ScreenSwoop Relay Server")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
-                            TextField("relay.example.com", text: $prefs.server.relayServer)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .font(.body.monospaced())
+                            TextField(text: $prefs.server.relayServer) {
+                                Text(verbatim: "relay.example.com")
+                            }
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .font(.body.monospaced())
                         }
                         .padding(.vertical, 2)
 
@@ -52,6 +54,7 @@ struct MobileSettingsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(showKey ? "Hide access token" : "Show access token")
                             }
                         }
                         .padding(.vertical, 2)
@@ -81,10 +84,9 @@ struct MobileSettingsView: View {
                     }
                     Picker("Frame Rate", selection: $prefs.targetFPS) {
                         Text(prefs.autoFPSLabel).tag(Int32(0))
-                        Text("120 fps").tag(Int32(120))
-                        Text("60 fps").tag(Int32(60))
-                        Text("30 fps").tag(Int32(30))
-                        Text("15 fps").tag(Int32(15))
+                        ForEach(MobilePreferences.frameRates, id: \.self) { fps in
+                            Text(MobilePreferences.frameRateLabel(Int(fps))).tag(fps)
+                        }
                     }
 
                     Picker("Image Quality", selection: $prefs.imageQuality) {
@@ -114,7 +116,7 @@ struct MobileSettingsView: View {
                                 Text("Cursor Speed")
                                     .font(.subheadline)
                                 Spacer()
-                                Text(String(format: "%.2f×", prefs.cursorSpeed))
+                                Text(prefs.cursorSpeedLabel)
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -141,6 +143,7 @@ struct MobileSettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .accessibilityIdentifier("settings.done")
                         .fontWeight(.semibold)
                 }
             }

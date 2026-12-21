@@ -163,7 +163,7 @@ struct MobileRootView: View {
                         }
                             .sharedBackgroundVisibility(.hidden)
                         ToolbarItem(placement: .topBarTrailing) {
-                            settingsButton.frame(maxWidth: 140, alignment: .trailing)
+                            settingsButton.frame(maxWidth: 210, alignment: .trailing)
                         }
                             .sharedBackgroundVisibility(.hidden)
                     }
@@ -273,19 +273,19 @@ struct MobileRootView: View {
                 addressForm(wide: wide)
             }
 
-            if case let .failed(message) = session.phase {
+            if case let .failed(failure) = session.phase {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .font(.subheadline)
                             .padding(.top, 1)
-                        Text(message)
+                        Text(failure.message)
                             .font(.footnote)
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if shouldSuggestForceRelay(for: message) {
+                    if hasRelay && targetKind == .peerID && !forceRelay && failure.suggestsForceRelay {
                         Divider().overlay(Color.orange.opacity(0.22))
                         VStack(alignment: .leading, spacing: 8) {
                             Text("If a direct connection fails, try your configured relay.")
@@ -468,6 +468,7 @@ struct MobileRootView: View {
                     .padding(.trailing, -12)
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear address")
+                    .accessibilityIdentifier("connection.clearAddress")
                 }
             }
             .deskField(focused: focus == .address)
@@ -614,7 +615,7 @@ struct MobileRootView: View {
                 Text("Saved Macs")
                     .font(.headline.weight(.semibold))
                 if !prefs.hosts.isEmpty {
-                    Text("\(prefs.hosts.count)")
+                    Text(prefs.hosts.count, format: .number)
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -781,24 +782,6 @@ struct MobileRootView: View {
 
     private func requiresRelaySetup(for address: String, kind: MobileTargetKind) -> Bool {
         !hasRelay && kind == .peerID && session.discoveredHost(for: address) == nil
-    }
-
-    private func shouldSuggestForceRelay(for message: String) -> Bool {
-        guard hasRelay, targetKind == .peerID, !forceRelay else { return false }
-        let lower = message.lowercased()
-        let nonTransportMarkers = [
-            "password", "offline", "does not exist", "key mismatch", "license",
-            "screen recording", "verification", "denied", "rejected",
-        ]
-        if nonTransportMarkers.contains(where: { lower.contains($0) }) {
-            return false
-        }
-        return lower.contains("closed the connection")
-            || lower.contains("timed out")
-            || lower.contains("stopped responding")
-            || lower.contains("handshake")
-            || lower.contains("couldn’t reach")
-            || lower.contains("couldn't reach")
     }
 
     private func connect() {
