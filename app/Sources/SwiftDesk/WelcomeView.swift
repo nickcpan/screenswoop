@@ -91,7 +91,7 @@ struct WelcomeView: View {
 
     private var connectCard: some View {
         RoleChoiceCard(
-            icon: "rectangle.connected.to.line.below",
+            page: .connect,
             title: l10n("Control another Mac"),
             description: l10n("Use an IP address on the local network or a device ID with a relay over the internet."),
             footnoteIcon: "pause.circle",
@@ -103,7 +103,7 @@ struct WelcomeView: View {
 
     private var shareCard: some View {
         RoleChoiceCard(
-            icon: "desktopcomputer",
+            page: .host,
             title: l10n("Share this Mac"),
             description: l10n("Let your other Macs or iPad view and control this Mac. Guided setup takes about a minute."),
             footnoteIcon: "checkmark.shield",
@@ -115,7 +115,7 @@ struct WelcomeView: View {
 }
 
 private struct RoleChoiceCard: View {
-    let icon: String
+    let page: HomePage
     let title: String
     let description: String
     let footnoteIcon: String
@@ -128,12 +128,11 @@ private struct RoleChoiceCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .center) {
-                    Image(systemName: icon)
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(DeskStyle.accent)
+                    HomePageIcon(page: page)
+                        .frame(height: 24)
+                        .foregroundStyle(WorkspaceSketch.gradient)
                         .frame(width: 46, height: 46)
                         .background(DeskStyle.accent.opacity(hovered ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityHidden(true)
                     Spacer()
                     Image(systemName: "arrow.right")
                         .font(.system(size: 13, weight: .semibold))

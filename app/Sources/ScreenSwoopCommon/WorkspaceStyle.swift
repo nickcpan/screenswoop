@@ -106,6 +106,11 @@ public struct WorkspaceHeading: View {
 public enum WorkspaceSketch: View {
     case connect, share
 
+    public static let gradient = LinearGradient(
+        colors: [.blue.opacity(0.65), DeskStyle.accent, Color(red: 0.59, green: 0.47, blue: 0.97)],
+        startPoint: .leading, endPoint: .trailing
+    )
+
     public var body: some View {
         Path { path in
             switch self {
@@ -113,11 +118,7 @@ public enum WorkspaceSketch: View {
             case .share: drawSharing(in: &path)
             }
         }
-        .stroke(
-            LinearGradient(colors: [.blue.opacity(0.65), DeskStyle.accent, Color(red: 0.59, green: 0.47, blue: 0.97)],
-                           startPoint: .leading, endPoint: .trailing),
-            style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
-        )
+        .stroke(Self.gradient, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
         .frame(width: 138, height: 36)
         .offset(y: -6)
         .accessibilityHidden(true)
