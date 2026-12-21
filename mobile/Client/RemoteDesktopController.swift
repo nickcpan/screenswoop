@@ -52,6 +52,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     private let bannerSpinner = UIActivityIndicatorView(style: .medium)
     private let bannerIcon = UIImageView(image: UIImage(systemName: "exclamationmark.triangle.fill"))
     private let bannerMessage = UILabel()
+    private let bannerActions = UIStackView()
     private let bannerRetryButton = UIButton(configuration: .tinted())
     private let bannerCopyButton = UIButton(configuration: .plain())
     private let bannerDismissButton = UIButton(configuration: .plain())
@@ -122,7 +123,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         canvas.translatesAutoresizingMaskIntoConstraints = false
         canvas.accessibilityIdentifier = "session.desktop"
         canvas.isAccessibilityElement = true
-        canvas.accessibilityLabel = "Remote desktop"
+        canvas.accessibilityLabel = String(localized: "Remote desktop")
         canvas.layer.addSublayer(imageLayer)
         canvas.layer.addSublayer(cursorLayer)
         view.addSubview(canvas)
@@ -230,21 +231,21 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             self?.releaseHeldInput()
             self?.session.close()
         })
-        pillButton(close, icon: "xmark", title: "Disconnect", id: "session.close", tint: .systemRed)
-        pillButton(screensButton, icon: "display.2", title: "Displays", id: "session.displays")
+        pillButton(close, icon: "xmark", title: String(localized: "Disconnect"), id: "session.close", tint: .systemRed)
+        pillButton(screensButton, icon: "display.2", title: String(localized: "Displays"), id: "session.displays")
         screensButton.showsMenuAsPrimaryAction = true
-        pillButton(audioButton, icon: "speaker.wave.2", title: "Remote Audio", id: "session.audio")
+        pillButton(audioButton, icon: "speaker.wave.2", title: String(localized: "Remote Audio"), id: "session.audio")
         audioButton.addAction(UIAction { [weak self] _ in self?.toggleSessionAudio() }, for: .touchUpInside)
-        pillButton(inputModeButton, icon: prefs.inputMode.icon, title: "Input Mode", id: "session.inputMode")
+        pillButton(inputModeButton, icon: prefs.inputMode.icon, title: String(localized: "Input Mode"), id: "session.inputMode")
         inputModeButton.addAction(UIAction { [weak self] _ in self?.toggleInputMode() }, for: .touchUpInside)
-        pillButton(controlsButton, icon: "slider.horizontal.3", title: "Session Controls", id: "session.controls")
+        pillButton(controlsButton, icon: "slider.horizontal.3", title: String(localized: "Session Controls"), id: "session.controls")
         controlsButton.addAction(UIAction { [weak self] _ in self?.presentSessionControls() }, for: .touchUpInside)
-        pillButton(keyboardButton, icon: "keyboard", title: "Keyboard", id: "session.keyboard")
+        pillButton(keyboardButton, icon: "keyboard", title: String(localized: "Keyboard"), id: "session.keyboard")
         keyboardButton.addAction(UIAction { [weak self] _ in
             self?.toggleKeyboard()
             self?.scheduleAutoCollapse()
         }, for: .touchUpInside)
-        pillButton(collapseButton, icon: "chevron.up", title: "Hide Toolbar", id: "session.collapse", tint: UIColor.white.withAlphaComponent(0.65))
+        pillButton(collapseButton, icon: "chevron.up", title: String(localized: "Hide Toolbar"), id: "session.collapse", tint: UIColor.white.withAlphaComponent(0.65))
         collapseButton.addAction(UIAction { [weak self] _ in self?.setPillCollapsed(true, animated: true) }, for: .touchUpInside)
 
         let divider = UIView()
@@ -321,6 +322,9 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
 
         let tapCompact = UITapGestureRecognizer(target: self, action: #selector(handlePillTap))
         compactStack.isUserInteractionEnabled = true
+        compactStack.isAccessibilityElement = true
+        compactStack.accessibilityTraits = .button
+        compactStack.accessibilityLabel = String(localized: "Show Toolbar")
         compactStack.addGestureRecognizer(tapCompact)
         let dragPill = UIPanGestureRecognizer(target: self, action: #selector(handlePillDrag))
         dragPill.cancelsTouchesInView = false
@@ -469,11 +473,12 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
 
         bannerMessage.textColor = .white
         bannerMessage.font = .preferredFont(forTextStyle: .footnote)
-        bannerMessage.numberOfLines = 3
+        bannerMessage.numberOfLines = 4
         bannerMessage.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         var retryConfig = UIButton.Configuration.tinted()
-        retryConfig.title = "Retry"
+        retryConfig.title = String(localized: "Retry")
+        retryConfig.titleAlignment = .center
         retryConfig.baseForegroundColor = .white
         retryConfig.baseBackgroundColor = UIColor(red: 0.20, green: 0.53, blue: 0.84, alpha: 1)
         retryConfig.buttonSize = .small
@@ -483,7 +488,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         bannerRetryButton.addAction(UIAction { [weak self] _ in self?.retryLastDisplayAction() }, for: .touchUpInside)
 
         var copyConfig = UIButton.Configuration.plain()
-        copyConfig.title = "Copy Log"
+        copyConfig.title = String(localized: "Copy Log")
+        copyConfig.titleAlignment = .center
         copyConfig.baseForegroundColor = UIColor(red: 0.72, green: 0.84, blue: 0.98, alpha: 1)
         copyConfig.buttonSize = .small
         bannerCopyButton.configuration = copyConfig
@@ -495,24 +501,30 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         dismissConfig.baseForegroundColor = UIColor.white.withAlphaComponent(0.7)
         dismissConfig.buttonSize = .small
         bannerDismissButton.configuration = dismissConfig
-        bannerDismissButton.accessibilityLabel = "Dismiss"
+        bannerDismissButton.accessibilityLabel = String(localized: "Dismiss")
         bannerDismissButton.addAction(UIAction { [weak self] _ in self?.session.dismissDisplayError() }, for: .touchUpInside)
 
-        let row = UIStackView(arrangedSubviews: [
-            bannerSpinner, bannerIcon, bannerMessage, bannerRetryButton, bannerCopyButton, bannerDismissButton,
-        ])
+        // Keep translated action titles from squeezing the error message off a narrow screen.
+        let row = UIStackView(arrangedSubviews: [bannerSpinner, bannerIcon, bannerMessage, bannerDismissButton])
         row.alignment = .center
         row.spacing = 8
-        row.translatesAutoresizingMaskIntoConstraints = false
-        displayBanner.contentView.addSubview(row)
+        bannerActions.addArrangedSubview(bannerRetryButton)
+        bannerActions.addArrangedSubview(bannerCopyButton)
+        bannerActions.spacing = 8
+        let stack = UIStackView(arrangedSubviews: [row, bannerActions])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        displayBanner.contentView.addSubview(stack)
         canvas.addSubview(displayBanner)
         let top = displayBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 60)
         bannerTop = top
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: displayBanner.contentView.leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(equalTo: displayBanner.contentView.trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: displayBanner.contentView.topAnchor, constant: 8),
-            row.bottomAnchor.constraint(equalTo: displayBanner.contentView.bottomAnchor, constant: -8),
+            stack.leadingAnchor.constraint(equalTo: displayBanner.contentView.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: displayBanner.contentView.trailingAnchor, constant: -10),
+            stack.topAnchor.constraint(equalTo: displayBanner.contentView.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: displayBanner.contentView.bottomAnchor, constant: -8),
             top,
             displayBanner.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
             displayBanner.leadingAnchor.constraint(greaterThanOrEqualTo: canvas.leadingAnchor, constant: 16),
@@ -554,7 +566,9 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         reconnectSubtitle.numberOfLines = 3
 
         var retryConfig = UIButton.Configuration.filled()
-        retryConfig.title = "Reconnect"
+        retryConfig.title = String(localized: "Reconnect")
+        retryConfig.titleLineBreakMode = .byWordWrapping
+        retryConfig.titleAlignment = .center
         retryConfig.baseBackgroundColor = UIColor(red: 0.30, green: 0.44, blue: 0.96, alpha: 1)
         retryConfig.baseForegroundColor = .white
         retryConfig.cornerStyle = .medium
@@ -566,7 +580,9 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         }, for: .touchUpInside)
 
         var disconnectConfig = UIButton.Configuration.tinted()
-        disconnectConfig.title = "Disconnect"
+        disconnectConfig.title = String(localized: "Disconnect")
+        disconnectConfig.titleLineBreakMode = .byWordWrapping
+        disconnectConfig.titleAlignment = .center
         disconnectConfig.baseBackgroundColor = UIColor.white.withAlphaComponent(0.14)
         disconnectConfig.baseForegroundColor = .white
         disconnectConfig.cornerStyle = .medium
@@ -627,31 +643,31 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             shouldShow = true
             reconnectIcon.isHidden = true
             reconnectSpinner.startAnimating()
-            reconnectTitle.text = "Reconnecting to \(hostLabel)…"
-            reconnectSubtitle.text = "Restoring your Mac session"
+            reconnectTitle.text = String(localized: "Reconnecting to \(hostLabel)…")
+            reconnectSubtitle.text = String(localized: "Restoring your Mac session")
             reconnectRetryButton.isHidden = true
             var disconnectConfig = reconnectDisconnectButton.configuration
-            disconnectConfig?.title = "Disconnect"
+            disconnectConfig?.title = String(localized: "Disconnect")
             reconnectDisconnectButton.configuration = disconnectConfig
         case .awaitingFrame where frame != nil:
             shouldShow = true
             reconnectIcon.isHidden = true
             reconnectSpinner.startAnimating()
-            reconnectTitle.text = "Reconnecting to \(hostLabel)…"
-            reconnectSubtitle.text = "Waiting for picture…"
+            reconnectTitle.text = String(localized: "Reconnecting to \(hostLabel)…")
+            reconnectSubtitle.text = String(localized: "Waiting for picture…")
             reconnectRetryButton.isHidden = true
             var disconnectConfig = reconnectDisconnectButton.configuration
-            disconnectConfig?.title = "Disconnect"
+            disconnectConfig?.title = String(localized: "Disconnect")
             reconnectDisconnectButton.configuration = disconnectConfig
         case .reconnectFailed(let message):
             shouldShow = true
             reconnectSpinner.stopAnimating()
             reconnectIcon.isHidden = false
-            reconnectTitle.text = session.canReconnect ? "Connection Paused" : "Session Ended"
+            reconnectTitle.text = session.canReconnect ? String(localized: "Connection Paused") : String(localized: "Session Ended")
             reconnectSubtitle.text = message
             reconnectRetryButton.isHidden = !session.canReconnect
             var disconnectConfig = reconnectDisconnectButton.configuration
-            disconnectConfig?.title = session.canReconnect ? "Disconnect" : "Back to Connect"
+            disconnectConfig?.title = session.canReconnect ? String(localized: "Disconnect") : String(localized: "Back to Connect")
             reconnectDisconnectButton.configuration = disconnectConfig
         default:
             shouldShow = false
@@ -685,21 +701,20 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             displayBanner.isHidden = true
         case .waiting:
             bannerIcon.isHidden = true
-            bannerRetryButton.isHidden = true
-            bannerCopyButton.isHidden = true
+            bannerActions.isHidden = true
             bannerDismissButton.isHidden = true
             bannerSpinner.startAnimating()
             if case .fit = session.lastDisplayAction {
-                bannerMessage.text = "Fitting Mac screen to iPad…"
+                bannerMessage.text = String(localized: "Fitting Mac display to this screen…")
             } else {
-                bannerMessage.text = "Switching Mac display…"
+                bannerMessage.text = String(localized: "Switching Mac display…")
             }
             displayBanner.isHidden = false
         case .failed(let message):
             bannerSpinner.stopAnimating()
             bannerIcon.isHidden = false
             bannerRetryButton.isHidden = session.lastDisplayAction == nil
-            bannerCopyButton.isHidden = false
+            bannerActions.isHidden = false
             bannerDismissButton.isHidden = false
             bannerMessage.text = message
             displayBanner.isHidden = false
@@ -721,13 +736,13 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         guard fromBanner else { return }
         copiedNoticeTask?.cancel()
         var config = bannerCopyButton.configuration
-        config?.title = "Copied"
+        config?.title = String(localized: "Copied")
         bannerCopyButton.configuration = config
         copiedNoticeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled, let self else { return }
             var reset = self.bannerCopyButton.configuration
-            reset?.title = "Copy Log"
+            reset?.title = String(localized: "Copy Log")
             self.bannerCopyButton.configuration = reset
         }
     }
@@ -769,7 +784,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             return item
         }
         tools.items = [key("Esc", 53), key("Tab", 48), key("←", 123), key("↑", 126), key("↓", 125), key("→", 124),
-                       .flexibleSpace(), UIBarButtonItem(title: "Done", primaryAction: UIAction { [weak self] _ in self?.hideKeyboard() })]
+                       .flexibleSpace(), UIBarButtonItem(title: String(localized: "Done"), primaryAction: UIAction { [weak self] _ in self?.hideKeyboard() })]
         tools.sizeToFit()
         textInput.inputAccessoryView = tools
         view.insertSubview(textInput, belowSubview: canvas)
@@ -885,7 +900,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         session.$liveFPS.combineLatest(session.$rttMs, session.$transport, session.$secured)
             .sink { [weak self] fps, rtt, _, _ in
                 guard let self else { return }
-                compactLabel.text = fps > 0 ? "\(fps)fps" : ""
+                compactLabel.text = fps > 0 ? MobilePreferences.frameRateLabel(fps) : ""
+                compactStack.accessibilityValue = compactLabel.text
                 compactDot.backgroundColor = session.phase == .viewing ? .systemGreen : .systemOrange
                 if session.displayChange == .idle, session.phase == .viewing {
                     updateStatusLine(fps: fps, rtt: rtt)
@@ -939,8 +955,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         audioButton.configuration = config
         audioButton.isEnabled = session.audioAllowed
         audioButton.accessibilityLabel = !session.audioAllowed
-            ? "Audio Disabled"
-            : (active ? "Mute Audio" : "Unmute Audio")
+            ? String(localized: "Audio Disabled")
+            : (active ? String(localized: "Mute Audio") : String(localized: "Unmute Audio"))
     }
 
     private func toggleInputMode() {
@@ -960,7 +976,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         config.background.backgroundColor = isMouse ? UIColor(red: 0.30, green: 0.44, blue: 0.96, alpha: 0.28) : .clear
         config.background.cornerRadius = 12
         inputModeButton.configuration = config
-        inputModeButton.accessibilityLabel = isMouse ? "Mouse Mode" : "Touch Mode"
+        inputModeButton.accessibilityLabel = isMouse ? String(localized: "Mouse Mode") : String(localized: "Touch Mode")
     }
 
     private func triggerAutoFitIfNeeded() {
@@ -975,15 +991,15 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     private func updateStatusLine(fps: Int, rtt: Int?) {
         let layout = session.displayLayout
         let base: String
-        if layout.deferred { base = "Fit applies after unlock" }
-        else if !session.inputAllowed { base = "View Only" }
-        else if layout.locked { base = "Mac Locked" }
-        else if layout.isFitted { base = "Fit to Window" }
+        if layout.deferred { base = String(localized: "Fit applies after unlock") }
+        else if !session.inputAllowed { base = String(localized: "View Only") }
+        else if layout.locked { base = String(localized: "Mac Locked") }
+        else if layout.isFitted { base = String(localized: "Fit to Window") }
         else { base = session.transport }
 
         var parts = [base]
-        if fps > 0 { parts.append("\(fps) fps") }
-        if let rtt { parts.append("\(rtt) ms") }
+        if fps > 0 { parts.append(MobilePreferences.frameRateLabel(fps)) }
+        if let rtt { parts.append(String(localized: "\(rtt) ms")) }
         status.text = parts.joined(separator: " · ")
     }
 
@@ -1002,16 +1018,16 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         screensButton.isHidden = !session.supportsAdaptiveDisplay && screens.count < 2
         screensButton.isEnabled = phase == .viewing && change != .waiting
         switch change {
-        case .waiting: status.text = "Changing display…"
+        case .waiting: status.text = String(localized: "Changing display…")
         case .failed(let message): status.text = message
         case .idle:
-            if phase == .reconnecting || phase == .suspended { status.text = "Reconnecting…" }
-            else if case .reconnectFailed = phase { status.text = "Paused" }
-            else if phase == .awaitingFrame { status.text = "Waiting for picture…" }
-            else if layout.deferred { status.text = "Fit applies after unlock" }
-            else if !input { status.text = "View Only" }
-            else if layout.locked { status.text = "Mac Locked" }
-            else if layout.isFitted { status.text = "Fit to Window" }
+            if phase == .reconnecting || phase == .suspended { status.text = String(localized: "Reconnecting…") }
+            else if case .reconnectFailed = phase { status.text = String(localized: "Paused") }
+            else if phase == .awaitingFrame { status.text = String(localized: "Waiting for picture…") }
+            else if layout.deferred { status.text = String(localized: "Fit applies after unlock") }
+            else if !input { status.text = String(localized: "View Only") }
+            else if layout.locked { status.text = String(localized: "Mac Locked") }
+            else if layout.isFitted { status.text = String(localized: "Fit to Window") }
             else {
                 updateStatusLine(fps: session.liveFPS, rtt: session.rttMs)
             }
@@ -1021,7 +1037,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         if session.supportsAdaptiveDisplay {
             let hint = session.fitAvailable ? nil : String(localized: "Update ScreenSwoop on the Mac")
             let enabled = session.fitAvailable && input && !layout.locked
-            actions.append(UIAction(title: "Fit to Window", subtitle: hint,
+            actions.append(UIAction(title: String(localized: "Fit to Window"), subtitle: hint,
                                     image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
                                     identifier: UIAction.Identifier("session.fit"),
                                     attributes: enabled ? [] : .disabled,
@@ -1030,7 +1046,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             })
         }
         if layout.isFitted && screens.isEmpty {
-            actions.append(UIAction(title: "Main Physical Display", attributes: layout.locked ? .disabled : []) { [weak self] _ in
+            actions.append(UIAction(title: String(localized: "Main Physical Display"), attributes: layout.locked ? .disabled : []) { [weak self] _ in
                 self?.choosePhysicalDisplay(nil)
             })
         }
@@ -1040,11 +1056,11 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                 self?.choosePhysicalDisplay(display)
             }
         }
-        let copyLog = UIAction(title: "Copy Debug Log", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+        let copyLog = UIAction(title: String(localized: "Copy Debug Log"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
             self?.copyDiagnostics(fromBanner: false)
         }
         actions.append(UIMenu(title: "", options: .displayInline, children: [copyLog]))
-        screensButton.menu = UIMenu(title: "Remote displays", children: actions)
+        screensButton.menu = UIMenu(title: String(localized: "Remote displays"), children: actions)
     }
 
     private var fitViewport: CGSize? {
@@ -1084,7 +1100,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         )
         let hidpi = prefs.hiDPIMode
         session.recordDiagnostic(
-            "requestFit reason=\(reason) preset=\(prefs.adaptiveResolution.rawValue) hidpi=\(hidpi.title) target=\(Int(size.width))x\(Int(size.height)) canvas=\(Int(bounds.width))x\(Int(bounds.height)) scale=\(scale)"
+            "requestFit reason=\(reason) preset=\(prefs.adaptiveResolution.rawValue) hidpi=\(String(describing: hidpi).capitalized) target=\(Int(size.width))x\(Int(size.height)) canvas=\(Int(bounds.width))x\(Int(bounds.height)) scale=\(scale)"
         )
         if session.fit(to: size, hidpi: hidpi, clientScale: scale, clientPhysicalSize: physicalSize) {
             requestedViewport = size

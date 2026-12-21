@@ -17,7 +17,7 @@ final class MobileSessionTests: XCTestCase {
         XCTAssertTrue(rememberPassword.exists)
         XCTAssertEqual(rememberPassword.value as? String, "0")
         app.buttons["connection.settings"].tap()
-        let done = app.buttons["Done"]
+        let done = app.buttons["settings.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         _ = screenshot("Connection settings")
         done.tap()
@@ -27,13 +27,37 @@ final class MobileSessionTests: XCTestCase {
         password.typeText("preview")
         XCTAssertTrue(connect.isEnabled)
         _ = screenshot("Connection form")
-        app.buttons["Clear address"].tap()
+        app.buttons["connection.clearAddress"].tap()
         XCTAssertFalse(connect.isEnabled)
         let address = app.textFields["connection.address"]
         address.tap()
         address.typeText("another-mac.local")
         XCTAssertFalse(connect.isEnabled)
         XCTAssertEqual(rememberPassword.value as? String, "0")
+    }
+
+    @MainActor
+    func testLocalizedConnectionFormAndSettings() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        for (language, settings, done) in [
+            ("en", "Settings", "Done"), ("zh-Hans", "设置", "完成"), ("zh-Hant", "設定", "完成"),
+            ("ja", "設定", "完了"), ("de", "Einstellungen", "Fertig"), ("fr", "Réglages", "Terminé"),
+        ] {
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "-mobile.lastAddress", "mac-mini.local"]
+            app.launch()
+            let button = app.buttons["connection.settings"]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), language)
+            XCTAssertEqual(button.label, settings, language)
+            _ = screenshot("Connect \(language)")
+            button.tap()
+            let close = app.buttons["settings.done"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5), language)
+            XCTAssertEqual(close.label, done, language)
+            _ = screenshot("Settings \(language)")
+            app.terminate()
+        }
     }
 
     @MainActor
@@ -48,7 +72,7 @@ final class MobileSessionTests: XCTestCase {
         password.typeText("preview")
         XCTAssertFalse(app.buttons["connection.connect"].isEnabled)
         app.buttons["connection.configureRelay"].tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.done"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -56,6 +80,7 @@ final class MobileSessionTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)"]
         app.launch()
 
         let address = app.textFields["connection.address"]

@@ -99,12 +99,12 @@ final class MobileWindowLayoutTests: XCTestCase {
 
         let (first, initialSession) = connect()
         XCTAssertTrue(initialSession.diagnosticReport().contains("requestFit reason=autoFit"))
-        try choose("Main Physical Display", in: first)
+        try choose(String(localized: "Main Physical Display"), in: first)
         XCTAssertFalse(MobilePreferences(defaults: defaults).autoFitOnConnect)
 
         let (second, physicalSession) = connect()
         XCTAssertFalse(physicalSession.diagnosticReport().contains("requestFit"))
-        try choose("Fit to Window", in: second)
+        try choose(String(localized: "Fit to Window"), in: second)
         XCTAssertTrue(MobilePreferences(defaults: defaults).autoFitOnConnect)
         XCTAssertTrue(connect().1.diagnosticReport().contains("requestFit reason=autoFit"))
     }
@@ -149,15 +149,15 @@ final class MobileWindowLayoutTests: XCTestCase {
             $0.accessibilityIdentifier == "session.inputMode"
         })
         let touch = try XCTUnwrap(button.configuration?.image)
-        XCTAssertEqual(button.accessibilityLabel, "Touch Mode")
+        XCTAssertEqual(button.accessibilityLabel, String(localized: "Touch Mode"))
 
         button.sendActions(for: .touchUpInside)
         XCTAssertEqual(prefs.inputMode, .trackpad)
-        XCTAssertEqual(button.accessibilityLabel, "Mouse Mode")
+        XCTAssertEqual(button.accessibilityLabel, String(localized: "Mouse Mode"))
         XCTAssertNotEqual(try XCTUnwrap(button.configuration?.image), touch)
 
         prefs.inputMode = .touch
-        XCTAssertEqual(button.accessibilityLabel, "Touch Mode")
+        XCTAssertEqual(button.accessibilityLabel, String(localized: "Touch Mode"))
         XCTAssertEqual(button.configuration?.image, touch)
     }
 

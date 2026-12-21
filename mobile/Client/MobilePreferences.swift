@@ -66,11 +66,11 @@ enum MobileAdaptiveResolution: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .largerText: "Larger Text"
-        case .largeText: "Large Text"
-        case .standard: "Standard"
-        case .smallText: "Small Text"
-        case .moreSpace: "More Space"
+        case .largerText: String(localized: "Larger Text")
+        case .largeText: String(localized: "Large Text")
+        case .standard: String(localized: "Standard")
+        case .smallText: String(localized: "Small Text")
+        case .moreSpace: String(localized: "More Space")
         }
     }
 
@@ -80,7 +80,7 @@ enum MobileAdaptiveResolution: String, CaseIterable, Codable, Identifiable {
         case .largeText: "1280p"
         case .standard: "1440p"
         case .smallText: "1920p"
-        case .moreSpace: "Native"
+        case .moreSpace: String(localized: "Native")
         }
     }
 
@@ -130,8 +130,8 @@ enum MobileInputMode: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .touch: "Touch"
-        case .trackpad: "Mouse"
+        case .touch: String(localized: "Touch")
+        case .trackpad: String(localized: "Mouse")
         }
     }
 
@@ -144,8 +144,8 @@ enum MobileInputMode: String, CaseIterable, Codable, Identifiable {
 
     var summary: String {
         switch self {
-        case .touch: "Tap directly on screen to click"
-        case .trackpad: "Slide to move cursor · Tap to click · 2-finger tap right-click"
+        case .touch: String(localized: "Tap directly on screen to click")
+        case .trackpad: String(localized: "Slide to move cursor · Tap to click · 2-finger tap right-click")
         }
     }
 }
@@ -167,9 +167,9 @@ enum MobileImageQuality: Int32, CaseIterable, Codable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .best: "Sharpest text & UI"
-        case .balanced: "Smooth & crisp"
-        case .low: "Lower bandwidth"
+        case .best: String(localized: "Sharpest text & UI")
+        case .balanced: String(localized: "Smooth & crisp")
+        case .low: String(localized: "Lower bandwidth")
         }
     }
 }
@@ -183,9 +183,9 @@ enum MobileHiDPIMode: Int32, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .auto: "Auto"
-        case .on: "On"
-        case .off: "Off"
+        case .auto: String(localized: "Auto")
+        case .on: String(localized: "On")
+        case .off: String(localized: "Off")
         }
     }
 }
@@ -314,19 +314,30 @@ final class MobilePreferences: ObservableObject {
             .flatMap { try? JSONDecoder().decode([MobileSavedHost].self, from: $0) } ?? []
     }
 
+    private var automaticFPS: Int {
+        min(120, max(60, UIScreen.main.maximumFramesPerSecond))
+    }
+
     var effectiveFPS: Int32 {
-        if targetFPS > 0 { return min(120, max(1, targetFPS)) }
-        let screenFPS = Int32(UIScreen.main.maximumFramesPerSecond)
-        return screenFPS >= 60 ? min(120, screenFPS) : 60
+        targetFPS > 0 ? min(120, targetFPS) : Int32(automaticFPS)
     }
 
     var autoFPSLabel: String {
-        let screenFPS = Int32(UIScreen.main.maximumFramesPerSecond)
-        return "Auto (\(max(60, min(120, screenFPS))) fps)"
+        String(localized: "Auto (\(automaticFPS) fps)")
+    }
+
+    static let frameRates: [Int32] = [120, 60, 30, 15]
+
+    static func frameRateLabel(_ fps: Int) -> String {
+        String(localized: "\(fps) fps")
+    }
+
+    var cursorSpeedLabel: String {
+        cursorSpeed.formatted(.number.precision(.fractionLength(2))) + "×"
     }
 
     var streamSummary: String {
-        let fpsLabel = targetFPS == 0 ? "\(effectiveFPS) fps" : "\(targetFPS) fps"
+        let fpsLabel = Self.frameRateLabel(Int(effectiveFPS))
         return "\(fpsLabel) · \(imageQuality.title) · \(adaptiveResolution.shortLabel)"
     }
 
@@ -417,7 +428,7 @@ struct MobileAdaptiveResolutionPicker: View {
                                 .fill(Color.secondary.opacity(0.35))
                                 .frame(width: 14, height: 2)
                                 .padding(.top, 6)
-                            Text("Aa")
+                            Text(verbatim: "Aa")
                                 .font(.system(size: option.previewFontSize, weight: .semibold, design: .rounded))
                                 .foregroundStyle(selected ? MobileTheme.accent : .secondary)
                                 .frame(maxHeight: .infinity)

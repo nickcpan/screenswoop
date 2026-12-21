@@ -51,14 +51,14 @@ struct SessionControlsView: View {
                     .font(.title3)
                     .foregroundStyle(session.secured ? .green : MobileTheme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.name.isEmpty ? "Remote Mac" : session.name)
+                    Text(session.name.isEmpty ? String(localized: "Remote Mac") : session.name)
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     HStack(spacing: 6) {
                         Text(session.transport)
                         if session.secured {
-                            Text("· E2EE")
+                            Text(verbatim: "· E2EE")
                                 .foregroundStyle(.green)
                         }
                         if !session.inputAllowed {
@@ -80,9 +80,9 @@ struct SessionControlsView: View {
                 if let res = frameResolutionText {
                     telemetryChip(icon: "aspectratio", text: res)
                 }
-                telemetryChip(icon: "speedometer", text: "\(session.liveFPS) fps")
+                telemetryChip(icon: "speedometer", text: MobilePreferences.frameRateLabel(session.liveFPS))
                 if let rtt = session.rttMs {
-                    telemetryChip(icon: "waveform.path.ecg", text: "\(rtt) ms")
+                    telemetryChip(icon: "waveform.path.ecg", text: String(localized: "\(rtt) ms"))
                 }
             }
         }
@@ -136,7 +136,7 @@ struct SessionControlsView: View {
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text(String(format: "%.2f×", prefs.cursorSpeed))
+                            Text(prefs.cursorSpeedLabel)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -184,7 +184,7 @@ struct SessionControlsView: View {
                                 Text("Fit to Window")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text(session.fitAvailable ? "Match Mac display to iPad screen" : String(localized: "Update ScreenSwoop on the Mac"))
+                                Text(session.fitAvailable ? "Match the Mac display to this screen" : "Update ScreenSwoop on the Mac")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -261,7 +261,11 @@ struct SessionControlsView: View {
                 }
 
                 if layout.isFitted && screens.isEmpty {
-                    physicalButton(title: "Main Physical Display", subtitle: "Return to Mac’s physical screen", selected: false, disabled: layout.locked || busy) {
+                    physicalButton(
+                        title: String(localized: "Main Physical Display"),
+                        subtitle: String(localized: "Return to Mac’s physical screen"),
+                        selected: false, disabled: layout.locked || busy
+                    ) {
                         onSelectDisplay(nil)
                     }
                 }
@@ -282,7 +286,7 @@ struct SessionControlsView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if layout.locked {
-                    Label("Host screen is locked; display switching is temporarily disabled.", systemImage: "lock")
+                    Label("Unlock the Mac to switch displays.", systemImage: "lock")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -323,8 +327,7 @@ struct SessionControlsView: View {
     }
 
     private var streamSection: some View {
-        let fpsChoices: [(Int32, String)] = [(0, "Auto"), (120, "120"), (60, "60"), (30, "30"), (15, "15")]
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Stream Quality & Frame Rate")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -337,18 +340,20 @@ struct SessionControlsView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                         Spacer()
-                        Text(prefs.targetFPS == 0 ? prefs.autoFPSLabel : "\(prefs.targetFPS) fps")
+                        Text(prefs.targetFPS == 0 ? prefs.autoFPSLabel : MobilePreferences.frameRateLabel(Int(prefs.targetFPS)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 6) {
-                        ForEach(fpsChoices, id: \.0) { value, label in
+                        ForEach([0] + MobilePreferences.frameRates, id: \.self) { value in
                             let selected = prefs.targetFPS == value
                             Button {
                                 withAnimation(.snappy(duration: 0.18)) { prefs.targetFPS = value }
                             } label: {
-                                Text(label)
+                                Text(value == 0 ? String(localized: "Auto") : String(value))
                                     .font(.caption.weight(.semibold).monospacedDigit())
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                                     .foregroundStyle(selected ? .white : .secondary)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 34)
@@ -379,9 +384,9 @@ struct SessionControlsView: View {
                                     Text(option.subtitle)
                                         .font(.system(size: 10))
                                         .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
-                                        .lineLimit(1)
                                 }
-                                .frame(maxWidth: .infinity)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .padding(.vertical, 9)
                                 .padding(.horizontal, 4)
                                 .background(selected ? MobileTheme.action : MobileTheme.fieldFill,
@@ -390,6 +395,7 @@ struct SessionControlsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
 
