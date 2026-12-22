@@ -582,6 +582,14 @@
 "Turn on ScreenSwoop Camera in System Settings." = "Aktiviere ScreenSwoop Camera in den Systemeinstellungen.";
 "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "Die Erweiterung ist aktiv, aber die virtuelle Kamera fehlt. Deaktiviere ScreenSwoop Camera in den Systemeinstellungen und aktiviere sie nach 5 Sekunden wieder.";
 "An update is available for the camera extension." = "Für die Kameraerweiterung ist ein Update verfügbar.";
+"Update ScreenSwoop Microphone?" = "ScreenSwoop Microphone aktualisieren?";
+"Update Microphone…" = "Mikrofon aktualisieren…";
+"A microphone driver update is available." = "Für den Mikrofontreiber ist ein Update verfügbar.";
+"ScreenSwoop Camera needs attention" = "ScreenSwoop Camera erfordert deine Aufmerksamkeit";
+"End remote sessions before updating the microphone driver." = "Beende alle Remotesitzungen, bevor du den Mikrofontreiber aktualisierst.";
+"The camera extension update needs a restart." = "Das Update der Kameraerweiterung erfordert einen Neustart.";
+"Check camera setup in Settings → Permissions." = "Prüfe die Kameraeinrichtung unter „Einstellungen → Berechtigungen“.";
+"You can update it later in Settings → Permissions." = "Du kannst das Update später unter „Einstellungen → Berechtigungen“ installieren.";
 "Deactivating the camera extension…" = "Kameraerweiterung wird deaktiviert…";
 "Restart this Mac to finish applying changes to the camera extension." = "Starte diesen Mac neu, um die Änderungen an der Kameraerweiterung abzuschließen.";
 "Couldn’t set up the camera extension." = "Die Kameraerweiterung konnte nicht eingerichtet werden.";

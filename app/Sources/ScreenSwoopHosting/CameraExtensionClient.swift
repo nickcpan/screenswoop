@@ -4,7 +4,22 @@
 import Foundation
 import SystemExtensions
 
-enum CameraExtensionCommand: Sendable { case status, activate, deactivate }
+enum CameraExtensionCommand: Sendable {
+    case status, activate, automaticUpdate, deactivate
+
+    var isActivation: Bool { self == .activate || self == .automaticUpdate }
+
+    // Recheck at the point macOS asks to replace the existing extension.
+    // The user or another copy of Direct can change it after our status query.
+    func permitsReplacement(existing: String, enabled: Bool, incoming: String) -> Bool {
+        guard let old = InputComponentBuild(existing), let new = InputComponentBuild(incoming) else { return false }
+        switch self {
+        case .automaticUpdate: return enabled && old < new
+        case .activate: return old <= new
+        case .status, .deactivate: return false
+        }
+    }
+}
 
 enum CameraExtensionEvent: Equatable, Sendable {
     case inactive, disabled, approvalRequired, approvalPending, enabled, updateAvailable, needsRestart, failed(String)
@@ -31,7 +46,8 @@ struct CameraExtensionClient {
               info["CFBundlePackageType"] as? String == "SYSX",
               info["CFBundleIdentifier"] as? String == identifier,
               info["CFBundleExecutable"] as? String == identifier,
-              let version = info["CFBundleVersion"] as? String, !version.isEmpty else { return .incompatible }
+              let version = info["CFBundleVersion"] as? String,
+              InputComponentBuild(version) != nil else { return .incompatible }
         return .installed(version)
     }
 
@@ -80,7 +96,7 @@ private final class CameraExtensionRequest: NSObject, @preconcurrency OSSystemEx
         switch command {
         case .status:
             request = .propertiesRequest(forExtensionWithIdentifier: identifier, queue: .main)
-        case .activate:
+        case .activate, .automaticUpdate:
             request = .activationRequest(forExtensionWithIdentifier: identifier, queue: .main)
         case .deactivate:
             request = .deactivationRequest(forExtensionWithIdentifier: identifier, queue: .main)
@@ -94,26 +110,28 @@ private final class CameraExtensionRequest: NSObject, @preconcurrency OSSystemEx
         guard self.request === request, command == .status else { return }
         let installed = properties.filter { !$0.isUninstalling }
         if installed.contains(where: \.isAwaitingUserApproval) { return finish(.approvalRequired) }
-        let active = installed.filter(\.isEnabled).max {
-            $0.bundleVersion.compare($1.bundleVersion, options: .numeric) == .orderedAscending
-        }
-        guard let active else {
+        let active = installed.filter(\.isEnabled)
+        guard !active.isEmpty else {
             if #available(macOS 15, *), !installed.isEmpty { return finish(.disabled) }
             return finish(.inactive)
         }
-        finish(active.bundleVersion.compare(version, options: .numeric) == .orderedAscending ? .updateAvailable : .enabled)
+        let builds = active.compactMap { InputComponentBuild($0.bundleVersion) }
+        guard builds.count == active.count, let latest = builds.max(), let embedded = InputComponentBuild(version)
+        else { return finish(.failed("")) }
+        finish(latest < embedded ? .updateAvailable : .enabled)
     }
 
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                  withExtension incoming: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        guard self.request === request, command == .activate,
-              existing.bundleVersion.compare(incoming.bundleVersion, options: .numeric) != .orderedDescending
+        let enabled = existing.isEnabled && !existing.isUninstalling && !existing.isAwaitingUserApproval
+        guard self.request === request, incoming.bundleVersion == version,
+              command.permitsReplacement(existing: existing.bundleVersion, enabled: enabled, incoming: version)
         else { return .cancel }
         return .replace
     }
 
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
-        guard self.request === request, command == .activate, !sentApproval else { return }
+        guard self.request === request, command.isActivation, !sentApproval else { return }
         sentApproval = true
         result.yield(.approvalPending)
     }
@@ -125,7 +143,7 @@ private final class CameraExtensionRequest: NSObject, @preconcurrency OSSystemEx
         case .completed:
             switch command {
             case .status: finish(.failed(""))
-            case .activate: finish(.enabled)
+            case .activate, .automaticUpdate: finish(.enabled)
             case .deactivate: finish(.inactive)
             }
         @unknown default: finish(.failed(""))

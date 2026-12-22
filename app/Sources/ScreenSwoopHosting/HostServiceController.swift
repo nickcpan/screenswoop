@@ -29,6 +29,14 @@ public final class HostServiceController: ObservableObject, LocalHosting {
         self?.objectWillChange.send()
     }
 
+    private var inputUpdates: HostInputUpdates?
+    public var microphoneUpdateVersion: String? { HostInputSetup.microphoneUpdateVersion() }
+
+    public func checkInputUpdates(resuming: Bool, busy: Bool) -> HostInputUpdateStep {
+        guard lifecycleActive, let inputUpdates else { return .finished }
+        return inputUpdates.advance(preferences: preferences, busy: busy || hasConnectedViewer, resuming: resuming)
+    }
+
     public func removeMicrophoneDriver() async -> Bool {
         await MicrophoneRemoval.run()
     }
@@ -120,10 +128,13 @@ public final class HostServiceController: ObservableObject, LocalHosting {
     public func startLifecycle() {
         guard !lifecycleActive else { return }
         lifecycleActive = true
+        inputUpdates = HostInputUpdates(defaults: defaults, preferences: preferences, camera: cameraSetup,
+                                        microphoneUpdate: HostInputSetup.microphoneUpdateVersion)
         reconcile()
     }
 
     public func stopLifecycle() async {
+        inputUpdates = nil
         cameraSetup.cancel()
         lifecycleActive = false
         reconcile()
@@ -268,6 +279,7 @@ public final class HostServiceController: ObservableObject, LocalHosting {
             reloadPolicy()
             return
         }
+        if !enabled { inputUpdates?.cancel(permission) }
         preferences = Self.readHostPreferences(defaults)
         hostServer?.updateInputPolicy(
             allowMicrophone: preferences.permissions[IncomingPermission.microphone.rawValue] == true,

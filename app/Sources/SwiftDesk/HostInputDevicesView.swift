@@ -10,11 +10,12 @@ struct HostInputDevicesView: View {
     @EnvironmentObject private var core: CoreClient
     @Environment(\.l10n) private var l10n
     @State private var microphoneStatus: HostInputStatus = .unavailable
+    @State private var microphoneUpdate: String?
     @State private var cameraStatus: HostInputStatus = .unavailable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HostInputDeviceRow(permission: .microphone, status: microphoneStatus)
+            HostInputDeviceRow(permission: .microphone, status: microphoneStatus, microphoneUpdate: microphoneUpdate)
             Divider()
             HostInputDeviceRow(permission: .camera, status: cameraStatus)
             Text(l10n("Sharing starts off on every connection."))
@@ -35,6 +36,7 @@ struct HostInputDevicesView: View {
         }
         .onChange(of: core.hostInputSetupPhase(.microphone)) { _, _ in
             microphoneStatus = core.hostInputStatus(.microphone)
+            microphoneUpdate = core.microphoneUpdateVersion
         }
         .onChange(of: core.cameraSetupState) { _, _ in
             cameraStatus = core.hostInputStatus(.camera)
@@ -43,6 +45,7 @@ struct HostInputDevicesView: View {
 
     private func refreshDevices(cameraAction: CameraSetupAction = .check) {
         microphoneStatus = core.hostInputStatus(.microphone)
+        microphoneUpdate = core.microphoneUpdateVersion
         cameraStatus = core.hostInputStatus(.camera)
         core.performCameraSetup(cameraAction)
     }
@@ -51,10 +54,12 @@ struct HostInputDevicesView: View {
 private struct HostInputDeviceRow: View {
     let permission: IncomingPermission
     let status: HostInputStatus
+    var microphoneUpdate: String?
     @EnvironmentObject private var core: CoreClient
     @EnvironmentObject private var access: HostAccess
     @Environment(\.l10n) private var l10n
     @State private var confirmsAudioInterruption = false
+    @State private var requestedUpdate: String?
     @State private var confirmsRemoval = false
     @State private var confirmsReopen = false
     @State private var confirmsDeactivation = false
@@ -111,7 +116,11 @@ private struct HostInputDeviceRow: View {
         .confirmationDialog(l10n("Interrupt audio on this Mac?"), isPresented: $confirmsAudioInterruption,
                             titleVisibility: .visible) {
             Button(l10n("Open Installer…")) {
-                Task { actionFailed = !(await core.openHostInputInstaller(.microphone)) }
+                if let requestedUpdate {
+                    core.updateMicrophoneDriver(to: requestedUpdate)
+                } else {
+                    Task { actionFailed = !(await core.openHostInputInstaller(.microphone)) }
+                }
             }
             Button(l10n("Cancel"), role: .cancel) {}
         } message: {
@@ -154,7 +163,7 @@ private struct HostInputDeviceRow: View {
     private var canManageCamera: Bool { [.needsApproval, .disabled, .deviceMissing].contains(state) }
     private var canDeactivate: Bool { [.ready, .disabled, .deviceMissing, .updateAvailable].contains(state) }
     private var canSetUp: Bool {
-        guard allowed && !pending && status != .ready else { return false }
+        guard allowed && !pending && status != .ready && microphoneUpdate == nil else { return false }
         if isMicrophone { return status.canOpenInstaller }
         return state == .inactive
     }
@@ -180,8 +189,17 @@ private struct HostInputDeviceRow: View {
                 }
             }
             if isMicrophone {
-                if !canSetUp && status == .microphoneNeedsReload(installerAvailable: true) {
-                    Button(l10n("Reload Microphone…")) { confirmsAudioInterruption = true }
+                if allowed, let microphoneUpdate {
+                    Button(l10n("Update Microphone…")) {
+                        actionFailed = false
+                        requestedUpdate = microphoneUpdate
+                        confirmsAudioInterruption = true
+                    }
+                } else if !canSetUp && status == .microphoneNeedsReload(installerAvailable: true) {
+                    Button(l10n("Reload Microphone…")) {
+                        requestedUpdate = nil
+                        confirmsAudioInterruption = true
+                    }
                 }
                 if hasMicrophoneDriver && !pending {
                     Button(l10n("Remove Microphone…"), role: .destructive) { confirmsRemoval = true }
@@ -227,6 +245,7 @@ private struct HostInputDeviceRow: View {
     }
 
     private var microphoneExplanation: String {
+        if allowed, microphoneUpdate != nil { return "A microphone driver update is available." }
         switch status {
         case .ready: return "Select ScreenSwoop Microphone in the receiving app. For Voice Memos, choose it in Sound → Input. Check again after switching headphones."
         case .needsInstallation:

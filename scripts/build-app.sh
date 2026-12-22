@@ -140,6 +140,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# The driver build version is separate from the Installer package receipt version.
+driver_version="$(plutil -extract CFBundleVersion raw -expect string -o - "$ROOT/driver/Info.plist")"
+plutil -insert ScreenSwoopMicrophoneDriverVersion -string "$driver_version" "$APP/Contents/Info.plist"
 
 xattr -cr "$APP" 2>/dev/null || true
 echo "==> signing ScreenSwoop.app (Direct)"

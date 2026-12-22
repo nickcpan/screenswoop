@@ -254,6 +254,7 @@ struct ContentView: View {
         .ignoresSafeArea(.all, edges: showsDesktop ? .all : [])
         .toolbarBackground(showsDesktop ? .hidden : .automatic, for: .windowToolbar)
         .toolbar { windowControls }
+        .modifier(HostInputUpdatePrompts())
         .onChange(of: showsDesktop, initial: true) { _, connected in
             windowChrome.isImmersive = connected
             if connected {

@@ -82,6 +82,24 @@ final class HostInputPermissionSetup {
         run(.microphone)
     }
 
+    /// An upgrade never grants permission. A live old driver is not proof
+    /// that Installer finished replacing it.
+    @discardableResult
+    func updateMicrophone(to build: String, busy: @escaping () -> Bool,
+                          ifNeeded update: @escaping () -> String?) -> Bool {
+        guard phases[.microphone]?.isPending != true, update() == build else { return false }
+        guard !installerRunning(.microphone) else {
+            fail(.microphone, "Finish installation and close Installer.")
+            return false
+        }
+        guard !busy() else {
+            fail(.microphone, "End remote sessions before updating the microphone driver.")
+            return false
+        }
+        run(.microphone, upgrade: (build, busy, update))
+        return true
+    }
+
     func cancel(_ permission: IncomingPermission) {
         tasks.removeValue(forKey: permission)?.cancel()
         timeouts.removeValue(forKey: permission)?.cancel()
@@ -97,7 +115,9 @@ final class HostInputPermissionSetup {
         phases[permission] = .failed(message)
     }
 
-    private func run(_ permission: IncomingPermission) {
+    private typealias Upgrade = (build: String, busy: () -> Bool, needed: () -> String?)
+
+    private func run(_ permission: IncomingPermission, upgrade: Upgrade? = nil) {
         phases[permission] = .waiting
         timeouts[permission] = Task { [weak self, timeout] in
             do { try await Task.sleep(for: timeout) } catch { return }
@@ -105,15 +125,24 @@ final class HostInputPermissionSetup {
             self?.fail(permission, "Setup timed out. Try again.")
         }
         tasks[permission] = Task { [weak self] in
-            await self?.finishSetup(permission)
+            await self?.finishSetup(permission, upgrade: upgrade)
         }
     }
 
-    private func finishSetup(_ permission: IncomingPermission) async {
+    private func finishSetup(_ permission: IncomingPermission, upgrade: Upgrade?) async {
         var installerFinishedAt: ContinuousClock.Instant?
         var openedSettings = false
         guard !Task.isCancelled else { return }
         if permission == .camera { _ = cameraAction(.check) }
+        if let upgrade {
+            guard upgrade.needed() == upgrade.build else { cancel(permission); return }
+            guard !upgrade.busy() else {
+                fail(permission, "End remote sessions before updating the microphone driver.")
+                return
+            }
+            guard await installPackage(permission) else { return }
+            installerFinishedAt = .now
+        }
 
         while !Task.isCancelled {
             let current = status(permission)
@@ -122,7 +151,7 @@ final class HostInputPermissionSetup {
             if ready {
                 if permission == .camera { ownsCameraActivation = false }
                 cancel(permission)
-                enable(permission)
+                if upgrade == nil { enable(permission) }
                 return
             }
 

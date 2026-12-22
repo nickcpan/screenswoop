@@ -22,7 +22,16 @@ final class CameraSetupController {
     private var settings = CameraSettings()
     private var publishDeadline: ContinuousClock.Instant?
     private var deviceChanges: AnyCancellable?
-    private var userRequestedActivation = false
+    private var activation: CameraExtensionCommand?
+    private let publicationWait: Duration
+
+    var checkingStatus: Bool { state == .checking && operation != nil }
+    var awaitingApproval: Bool { state == .needsApproval && operation != nil }
+
+    var embeddedVersion: String? {
+        guard case .installed(let version) = installation() else { return nil }
+        return version
+    }
     private(set) var state: CameraSetupState = .checking {
         willSet { if newValue != state { willChange() } }
     }
@@ -41,12 +50,21 @@ final class CameraSetupController {
     init(installation: @escaping () -> Installation,
          events: @escaping (CameraExtensionCommand) -> AsyncStream<CameraExtensionEvent>,
          available: @escaping () -> Bool, openURL: @escaping (URL) -> Bool,
+         publicationWait: Duration = .seconds(4),
          willChange: @escaping () -> Void = {}) {
         self.installation = installation
         self.events = events
         self.available = available
         self.openURL = openURL
+        self.publicationWait = publicationWait
         self.willChange = willChange
+    }
+
+    func updateAfterLaunch() -> Bool {
+        guard operation == nil, state == .updateAvailable else { return false }
+        settings = CameraSettings()
+        start(.automaticUpdate)
+        return true
     }
 
     @discardableResult
@@ -56,7 +74,7 @@ final class CameraSetupController {
             guard [.needsApproval, .disabled, .deviceMissing].contains(state) else { return false }
             return openSettings(automatically: false)
         case .cancelActivation:
-            guard userRequestedActivation else { return false }
+            guard activation != nil else { return false }
             cancel()
             return perform(.check)
         case .check, .poll:
@@ -94,15 +112,15 @@ final class CameraSetupController {
         timeout = nil
         installed = nil
         publishDeadline = nil
-        userRequestedActivation = false
+        activation = nil
     }
 
     private func start(_ command: CameraExtensionCommand) {
         publishDeadline = nil
-        userRequestedActivation = command == .activate
+        activation = command.isActivation ? command : nil
         switch command {
         case .status: state = .checking
-        case .activate: state = .starting
+        case .activate, .automaticUpdate: state = .starting
         case .deactivate: state = .deactivating
         }
         let replies = events(command)
@@ -112,9 +130,9 @@ final class CameraSetupController {
                 timeout?.cancel()
                 timeout = nil
                 if reply == .approvalPending {
-                    guard command == .activate else { break }
+                    guard command.isActivation else { break }
                     state = .needsApproval
-                    _ = openSettings(automatically: true)
+                    if command == .activate { _ = openSettings(automatically: true) }
                     continue
                 }
                 operation = nil
@@ -137,8 +155,8 @@ final class CameraSetupController {
     private func receive(_ reply: CameraExtensionEvent) {
         switch reply {
         case .enabled:
-            if userRequestedActivation {
-                publishDeadline = .now + .seconds(4)
+            if activation != nil {
+                publishDeadline = .now + publicationWait
             }
             state = .starting
             refreshDevice()
@@ -146,7 +164,7 @@ final class CameraSetupController {
         case .disabled: state = .disabled
         case .approvalRequired, .approvalPending:
             state = .needsApproval
-            if userRequestedActivation { _ = openSettings(automatically: true) }
+            if activation == .activate { _ = openSettings(automatically: true) }
         case .needsRestart: state = .needsRestart
         case .updateAvailable: state = .updateAvailable
         case .failed(let message): state = .failed(message)
@@ -162,7 +180,7 @@ final class CameraSetupController {
         guard [.starting, .ready, .disabled, .deviceMissing].contains(state) else { return }
         if available() {
             state = .ready
-            userRequestedActivation = false
+            activation = nil
             publishDeadline = nil
         } else if state == .disabled {
             return
@@ -170,8 +188,12 @@ final class CameraSetupController {
             return
         } else {
             state = .deviceMissing
-            if userRequestedActivation && NSApp?.isActive == true { _ = openSettings(automatically: true) }
-            userRequestedActivation = false
+            // Launch checks offer recovery in the main window instead of
+            // switching apps without explaining the missing device.
+            if activation == .activate && NSApp?.isActive == true {
+                _ = openSettings(automatically: true)
+            }
+            activation = nil
         }
     }
 

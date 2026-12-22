@@ -84,6 +84,12 @@ public enum CameraSetupAction: Sendable {
     case check, poll, activate, update, deactivate, openSettings, cancelActivation
 }
 
+public enum HostInputUpdateStep: Equatable, Sendable {
+    case waiting, finished
+    case cameraNeedsAttention(CameraSetupState)
+    case offerMicrophone(String)
+}
+
 public struct HostInputInstaller {
     public let hasExited: () -> Bool
     public let hasInstalledPackage: () -> Bool
@@ -100,6 +106,9 @@ public protocol LocalHosting: AnyObject {
     var objectWillChange: ObservableObjectPublisher { get }
     var isRunning: Bool { get }
     func inputStatus(_ permission: IncomingPermission) -> HostInputStatus
+    var microphoneUpdateVersion: String? { get }
+    var hasConnectedViewer: Bool { get }
+    func checkInputUpdates(resuming: Bool, busy: Bool) -> HostInputUpdateStep
     func openInputInstaller(_ permission: IncomingPermission) async -> HostInputInstaller?
     func removeMicrophoneDriver() async -> Bool
     var cameraSetupState: CameraSetupState { get }

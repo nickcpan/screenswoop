@@ -582,6 +582,14 @@
 "Turn on ScreenSwoop Camera in System Settings." = "「システム設定」で ScreenSwoop Camera をオンにしてください。";
 "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "機能拡張はオンですが、仮想カメラが見つかりません。「システム設定」で ScreenSwoop Camera をオフにし、5 秒待ってからオンに戻してください。";
 "An update is available for the camera extension." = "カメラ機能拡張のアップデートがあります。";
+"Update ScreenSwoop Microphone?" = "ScreenSwoop Microphone をアップデートしますか？";
+"Update Microphone…" = "マイクをアップデート…";
+"A microphone driver update is available." = "マイクドライバのアップデートがあります。";
+"ScreenSwoop Camera needs attention" = "ScreenSwoop Camera の確認が必要です";
+"End remote sessions before updating the microphone driver." = "マイクドライバをアップデートする前に、リモートセッションを終了してください。";
+"The camera extension update needs a restart." = "カメラ機能拡張のアップデートには再起動が必要です。";
+"Check camera setup in Settings → Permissions." = "「設定 → 権限」でカメラの設定を確認してください。";
+"You can update it later in Settings → Permissions." = "後で「設定 → 権限」からアップデートできます。";
 "Deactivating the camera extension…" = "カメラ機能拡張を無効化中…";
 "Restart this Mac to finish applying changes to the camera extension." = "カメラ機能拡張への変更を反映するため、この Mac を再起動してください。";
 "Couldn’t set up the camera extension." = "カメラ機能拡張を設定できませんでした。";

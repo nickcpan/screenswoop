@@ -582,6 +582,14 @@
 "Turn on ScreenSwoop Camera in System Settings." = "Turn on ScreenSwoop Camera in System Settings.";
 "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on.";
 "An update is available for the camera extension." = "An update is available for the camera extension.";
+"Update ScreenSwoop Microphone?" = "Update ScreenSwoop Microphone?";
+"Update Microphone…" = "Update Microphone…";
+"A microphone driver update is available." = "A microphone driver update is available.";
+"ScreenSwoop Camera needs attention" = "ScreenSwoop Camera needs attention";
+"End remote sessions before updating the microphone driver." = "End remote sessions before updating the microphone driver.";
+"The camera extension update needs a restart." = "The camera extension update needs a restart.";
+"Check camera setup in Settings → Permissions." = "Check camera setup in Settings → Permissions.";
+"You can update it later in Settings → Permissions." = "You can update it later in Settings → Permissions.";
 "Deactivating the camera extension…" = "Deactivating the camera extension…";
 "Restart this Mac to finish applying changes to the camera extension." = "Restart this Mac to finish applying changes to the camera extension.";
 "Couldn’t set up the camera extension." = "Couldn’t set up the camera extension.";

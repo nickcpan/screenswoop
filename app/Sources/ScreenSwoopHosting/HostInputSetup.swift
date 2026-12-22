@@ -14,6 +14,40 @@ enum HostInputSetup {
         return Bundle.main.url(forResource: "ScreenSwoopMicrophone", withExtension: "pkg")
     }
 
+    static func microphoneUpdateVersion() -> String? {
+        microphoneUpdateVersion(
+            application: Bundle.main.bundleURL,
+            installedDriver: URL(fileURLWithPath: microphonePath),
+            installer: installer(.microphone)
+        )
+    }
+
+    static func microphoneUpdateVersion(application: URL, installedDriver: URL, installer: URL?) -> String? {
+        var isDirectory: ObjCBool = false
+        guard let installer,
+              FileManager.default.fileExists(atPath: installer.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue,
+              let bundled = bundleInfo(at: application)?["ScreenSwoopMicrophoneDriverVersion"] as? String,
+              let bundledBuild = InputComponentBuild(bundled),
+              let installedBuild = installedMicrophoneBuild(at: installedDriver),
+              installedBuild < bundledBuild
+        else { return nil }
+        return bundled
+    }
+
+    static func installedMicrophoneBuild(at driver: URL) -> InputComponentBuild? {
+        guard let info = bundleInfo(at: driver),
+              info["CFBundleIdentifier"] as? String == "xyz.pan1c.remote.microphone.driver",
+              let version = info["CFBundleVersion"] as? String else { return nil }
+        return InputComponentBuild(version)
+    }
+
+    private static func bundleInfo(at bundle: URL) -> [String: Any]? {
+        // Read from disk so a package installation can replace metadata within this process's lifetime.
+        guard let data = try? Data(contentsOf: bundle.appending(path: "Contents/Info.plist")) else { return nil }
+        return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+    }
+
     static func status(_ permission: IncomingPermission, microphone: Bool, camera: Bool) -> HostInputStatus {
         switch permission {
         case .microphone:
@@ -39,6 +73,8 @@ enum HostInputSetup {
 
     static func openInstaller(_ permission: IncomingPermission) async -> HostInputInstaller? {
         guard let package = installer(permission),
+              let version = bundleInfo(at: Bundle.main.bundleURL)?["ScreenSwoopMicrophoneDriverVersion"] as? String,
+              let expectedBuild = InputComponentBuild(version),
               let installer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.installer")
         else { return nil }
         let receipt = URL(fileURLWithPath: "/var/db/receipts/xyz.pan1c.remote.microphone.pkg.plist")
@@ -58,8 +94,8 @@ enum HostInputSetup {
         // Closing Installer also happens on cancellation and failure. Require a fresh
         // receipt from this attempt and separately verify the device before enabling.
         return HostInputInstaller(hasExited: { application.isTerminated }, hasInstalledPackage: {
-            guard let current = receiptDate() else { return false }
-            return previous == nil || current != previous
+            guard let current = receiptDate(), current != previous else { return false }
+            return installedMicrophoneBuild(at: URL(fileURLWithPath: microphonePath)) == expectedBuild
         })
     }
 }

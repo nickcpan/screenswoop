@@ -49,6 +49,55 @@ final class HostInputPermissionSetupTests: XCTestCase {
         XCTAssertNil(h.setup.phases[.microphone])
     }
 
+    func testUpgradeRequiresCurrentOfferAndIdleSessionAtLaunch() async {
+        let h = Harness()
+        h.microphone = .ready
+        XCTAssertFalse(h.requestUpgrade(to: "1"))
+        h.busy = true
+        XCTAssertFalse(h.requestUpgrade())
+        h.busy = false
+        XCTAssertTrue(h.requestUpgrade())
+        h.busy = true
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertEqual(h.setup.phases[.microphone], .failed("End remote sessions before updating the microphone driver."))
+        h.busy = false
+        XCTAssertTrue(h.requestUpgrade())
+        h.offer = nil
+        await h.wait { h.setup.phases[.microphone] == nil }
+        XCTAssertTrue(h.installations.isEmpty)
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testUpgradeWaitsForVerifiedPackageAndDeviceWithoutRegrantingPermission() async {
+        let h = Harness()
+        h.microphone = .ready
+        XCTAssertTrue(h.requestUpgrade())
+        XCTAssertFalse(h.requestUpgrade())
+        await h.wait { h.installations == [.microphone] }
+        h.receipt = true
+        h.offer = nil
+        await h.ticks()
+        XCTAssertEqual(h.setup.phases[.microphone], .installer)
+        h.microphone = .microphoneNeedsReload(installerAvailable: true)
+        h.exited = true
+        await h.wait { h.setup.phases[.microphone] == .waiting }
+        h.microphone = .ready
+        await h.wait { h.setup.phases[.microphone] == nil }
+        XCTAssertEqual(h.installations, [.microphone])
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testOldLiveMicrophoneCannotSatisfyCancelledOrUnverifiedUpgrade() async {
+        let h = Harness()
+        h.microphone = .ready
+        XCTAssertTrue(h.requestUpgrade())
+        await h.wait { h.installations == [.microphone] }
+        h.exited = true
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertEqual(h.setup.phases[.microphone], .failed("Installation didn’t finish. Try again."))
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
     func testClosingInstallerWithoutReceiptCannotEnableEvenIfDeviceAppears() async {
         let h = Harness()
         h.setup.begin(.microphone)
@@ -213,6 +262,13 @@ private final class Harness {
     var launch: CheckedContinuation<HostInputInstaller?, Never>?
     var exited = false
     var receipt = false
+    var busy = false
+    var offer: String? = "2"
+
+    func requestUpgrade(to version: String = "2") -> Bool {
+        setup.updateMicrophone(to: version, busy: { [unowned self] in busy }) { [unowned self] in offer }
+    }
+
     let timeout: Duration
 
     init(timeout: Duration = .seconds(5)) { self.timeout = timeout }

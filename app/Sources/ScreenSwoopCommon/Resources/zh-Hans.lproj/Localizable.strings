@@ -582,6 +582,14 @@
 "Turn on ScreenSwoop Camera in System Settings." = "请在「系统设置」中打开 ScreenSwoop Camera。";
 "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "扩展已启用，但系统未检测到虚拟摄像头。请在「系统设置」中关闭 ScreenSwoop Camera，等待 5 秒后重新打开。";
 "An update is available for the camera extension." = "摄像头扩展有可用更新。";
+"Update ScreenSwoop Microphone?" = "要更新 ScreenSwoop Microphone 吗？";
+"Update Microphone…" = "更新麦克风…";
+"A microphone driver update is available." = "麦克风驱动有可用更新。";
+"ScreenSwoop Camera needs attention" = "ScreenSwoop Camera 需要处理";
+"End remote sessions before updating the microphone driver." = "请先结束远程会话，再更新麦克风驱动。";
+"The camera extension update needs a restart." = "更新摄像头扩展需要重新启动 Mac。";
+"Check camera setup in Settings → Permissions." = "请在「设置 → 权限」中检查摄像头设置。";
+"You can update it later in Settings → Permissions." = "你可以稍后在「设置 → 权限」中更新。";
 "Deactivating the camera extension…" = "正在停用摄像头扩展…";
 "Restart this Mac to finish applying changes to the camera extension." = "重新启动此 Mac 以完成对摄像头扩展的更改。";
 "Couldn’t set up the camera extension." = "无法设置摄像头扩展。";

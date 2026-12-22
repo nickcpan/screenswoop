@@ -225,6 +225,26 @@ public final class CoreClient: ObservableObject {
 
     func confirmHostMicrophoneSetup() { inputSetup.confirmMicrophone() }
 
+    var microphoneUpdateVersion: String? { host?.microphoneUpdateVersion }
+
+    func checkHostInputUpdates(resuming: Bool) -> HostInputUpdateStep {
+        guard let host, connected, !isPreview else { return .finished }
+        let busy = hasRemoteSession || inputSetup.phases.values.contains(where: \.isPending)
+        return host.checkInputUpdates(resuming: resuming, busy: busy)
+    }
+
+    @discardableResult
+    func updateMicrophoneDriver(to version: String) -> Bool {
+        inputSetup.updateMicrophone(to: version, busy: { [weak self] in
+            self?.hasRemoteSession == true || self?.host?.hasConnectedViewer == true
+        }) { [weak self] in
+            guard let self, let host, self.connected, !self.isPreview,
+                  host.preferences.permissions[IncomingPermission.microphone.rawValue] == true
+            else { return nil }
+            return host.microphoneUpdateVersion
+        }
+    }
+
     func cancelHostInputSetup(_ permission: IncomingPermission) { inputSetup.cancel(permission) }
 
     func openHostInputInstaller(_ permission: IncomingPermission) async -> Bool {
