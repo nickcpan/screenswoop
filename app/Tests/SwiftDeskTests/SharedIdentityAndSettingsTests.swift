@@ -233,6 +233,55 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         XCTAssertEqual(restored.preferences.permissions[IncomingPermission.camera.rawValue], false)
     }
 
+    func testDirectInputPermissionChangesPreserveListenerViewerAndOtherSettings() async throws {
+        let defaults = try makeDefaults("live-inputs")
+        let directory = try makeTempDirectory()
+        let host = HostServiceController(
+            identity: DeviceIdentity(), settings: NetworkSettings(directAccessPort: "0"),
+            defaults: defaults, leaseDirectory: directory,
+            makeRuntime: {
+                FrameSourceHostRuntime(frameSource: SyntheticFrameSource(width: 640, height: 360),
+                                       edition: .full, capabilities: .init(microphone: true, camera: true))
+            }
+        )
+        host.startLifecycle()
+        await host.waitForTransition()
+        let port = try XCTUnwrap(host.boundPort)
+        let viewer = SwiftDeskClient(configuration: .init(
+            identity: DeviceIdentity(), clientName: "Live viewer", password: host.temporaryPassword
+        ))
+        let mic = expectation(description: "Microphone enabled in place")
+        let camera = expectation(description: "Camera enabled in place")
+        let micOff = expectation(description: "Camera remains available after disabling microphone")
+        viewer.setCallbacks(onVideoFrame: { _ in }, onHostInputAvailability: { inputs in
+            switch (inputs.microphone, inputs.camera) {
+            case (true, false): mic.fulfill()
+            case (true, true): camera.fulfill()
+            case (false, true): micOff.fulfill()
+            default: XCTFail("Unexpected availability")
+            }
+        })
+        _ = try await viewer.connect(host: "127.0.0.1", port: port)
+        XCTAssertEqual(viewer.hostInputAvailability, .init())
+        host.setPermission(.microphone, enabled: true)
+        XCTAssertFalse(host.isTransitioning)
+        await fulfillment(of: [mic], timeout: 3)
+        host.setPermission(.camera, enabled: true)
+        await fulfillment(of: [camera], timeout: 3)
+        host.setPermission(.microphone, enabled: false)
+        await fulfillment(of: [micOff], timeout: 3)
+        XCTAssertEqual(host.boundPort, port)
+        XCTAssertTrue(host.hasConnectedViewer)
+        XCTAssertTrue(host.isRunning)
+        let restored = directHost(defaults, directory: directory)
+        XCTAssertEqual(restored.preferences, host.preferences)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.camera.rawValue], true)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.microphone.rawValue], false)
+        _ = try await viewer.ping()
+        await viewer.disconnect()
+        await host.stopLifecycle()
+    }
+
     func testDirectCanPausePersistAndDrainPendingRestarts() async throws {
         let defaults = try makeDefaults("sharing")
         let directory = try makeTempDirectory()

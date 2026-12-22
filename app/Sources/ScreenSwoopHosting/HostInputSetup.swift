@@ -41,8 +41,30 @@ enum HostInputSetup {
         return installerAvailable ? .needsInstallation : .unavailable
     }
 
-    static func openInstaller(_ permission: IncomingPermission) -> Bool {
-        guard let url = installer(permission) else { return false }
-        return NSWorkspace.shared.open(url)
+    static func openInstaller(_ permission: IncomingPermission) async -> HostInputInstaller? {
+        guard let package = installer(permission),
+              let installer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.installer")
+        else { return nil }
+        let receiptName = permission == .microphone ? "xyz.pan1c.remote.microphone.pkg" : "xyz.pan1c.remote.camera.pkg"
+        let receipt = URL(fileURLWithPath: "/var/db/receipts/\(receiptName).plist")
+        func receiptDate() -> Date? {
+            // Bypass URL resource caching across the installation.
+            let attributes = try? FileManager.default.attributesOfItem(atPath: receipt.path)
+            return attributes?[.modificationDate] as? Date
+        }
+        let previous = receiptDate()
+        let existing = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.installer")
+            .map(\.processIdentifier))
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        guard let application = try? await NSWorkspace.shared.open(
+            [package], withApplicationAt: installer, configuration: configuration
+        ), !existing.contains(application.processIdentifier) else { return nil }
+        // Closing Installer also happens on cancellation and failure. Require a fresh
+        // receipt from this attempt and separately verify the device before enabling.
+        return HostInputInstaller(hasExited: { application.isTerminated }, hasInstalledPackage: {
+            guard let current = receiptDate() else { return false }
+            return previous == nil || current != previous
+        })
     }
 }

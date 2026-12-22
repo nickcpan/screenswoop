@@ -36,7 +36,9 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
     private let selectionHaptic = UISelectionFeedbackGenerator()
     private let floatingPill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+    private let pillStack = UIStackView()
     private let expandedStack = UIStackView()
+    private let mediaStack = UIStackView()
     private let toolbarDetails = UIStackView()
     private let compactStack = UIStackView()
     private let compactDot = UIView()
@@ -175,18 +177,21 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         super.viewWillLayoutSubviews()
         let safe = view.safeAreaInsets
         let width = view.bounds.width - safe.left - safe.right
-        let sharingButtons = [microphoneButton, cameraButton].filter { !$0.isHidden }.count
-        let sharingWidth = CGFloat(sharingButtons) * 36
-        let compact = width < 420 + sharingWidth
-        if toolbarDetails.isHidden != compact { toolbarDetails.isHidden = compact }
-        collapseButton.isHidden = sharingButtons > 0 && width < 312 + sharingWidth
-        audioButton.isHidden = sharingButtons == 2 && width < 348
+        let mediaCount = [microphoneButton, cameraButton].filter { !$0.isHidden }.count
+        let mediaWidth = CGFloat(mediaCount) * 36
+        let wrapsMedia = !pillCollapsed && mediaCount > 0 && width < 320 + mediaWidth
+        toolbarDetails.isHidden = width < 420 + mediaWidth
+        expandedStack.spacing = width < 328 ? 2 : 4
+        pillStack.axis = wrapsMedia ? .vertical : .horizontal
+        mediaStack.isHidden = mediaCount == 0
+
+        var top: CGFloat = 8
         if #available(iOS 26, *), traitCollection.userInterfaceIdiom == .pad {
             // In a narrow window the disconnect button can sit under the window controls.
-            let top = width < 560 ? max(8, 52 - safe.top) : 8
-            pillTop?.constant = top
-            bannerTop?.constant = top + 52
+            top = width < 560 ? max(8, 52 - safe.top) : 8
         }
+        pillTop?.constant = top
+        bannerTop?.constant = top + (wrapsMedia && !pillPinnedToBottom ? 90 : 52)
     }
 
     override func viewDidLayoutSubviews() {
@@ -297,25 +302,33 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         compactStack.addArrangedSubview(compactIcon)
         compactStack.addArrangedSubview(compactLabel)
 
-        pillButton(microphoneButton, icon: "mic.fill", title: String(localized: "microphone.stop"),
-                   id: "session.microphone.mute", tint: .systemOrange)
+        pillButton(microphoneButton, icon: "mic.slash", title: String(localized: "Share Microphone"),
+                   id: "session.microphone.toggle")
         microphoneButton.isHidden = true
         microphoneButton.addAction(UIAction { [weak self] _ in
-            self?.session.setMicrophoneEnabled(false)
+            guard let self else { return }
+            session.setMicrophoneEnabled(!session.microphoneSharing.isEnabled)
         }, for: .touchUpInside)
 
-        pillButton(cameraButton, icon: "video.fill", title: String(localized: "camera.stop"),
-                   id: "session.camera.stop", tint: .systemRed)
+        pillButton(cameraButton, icon: "video.slash", title: String(localized: "camera.share"),
+                   id: "session.camera.toggle")
         cameraButton.isHidden = true
         cameraButton.addAction(UIAction { [weak self] _ in
-            self?.session.setCameraEnabled(false)
+            guard let self else { return }
+            session.setCameraEnabled(!session.cameraSharing.isEnabled)
         }, for: .touchUpInside)
 
-        let container = UIStackView(arrangedSubviews: [expandedStack, compactStack, microphoneButton, cameraButton])
-        container.axis = .horizontal
-        container.alignment = .center
-        container.translatesAutoresizingMaskIntoConstraints = false
-        floatingPill.contentView.addSubview(container)
+        mediaStack.addArrangedSubview(microphoneButton)
+        mediaStack.addArrangedSubview(cameraButton)
+        mediaStack.isHidden = true
+
+        pillStack.addArrangedSubview(expandedStack)
+        pillStack.addArrangedSubview(compactStack)
+        pillStack.addArrangedSubview(mediaStack)
+        pillStack.alignment = .center
+        pillStack.spacing = 4
+        pillStack.translatesAutoresizingMaskIntoConstraints = false
+        floatingPill.contentView.addSubview(pillStack)
         view.addSubview(floatingPill)
 
         let safe = view.safeAreaLayoutGuide
@@ -329,10 +342,10 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         pillBottom = bottom
 
         NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: floatingPill.contentView.leadingAnchor, constant: 10),
-            container.trailingAnchor.constraint(equalTo: floatingPill.contentView.trailingAnchor, constant: -10),
-            container.topAnchor.constraint(equalTo: floatingPill.contentView.topAnchor, constant: 4),
-            container.bottomAnchor.constraint(equalTo: floatingPill.contentView.bottomAnchor, constant: -4),
+            pillStack.leadingAnchor.constraint(equalTo: floatingPill.contentView.leadingAnchor, constant: 10),
+            pillStack.trailingAnchor.constraint(equalTo: floatingPill.contentView.trailingAnchor, constant: -10),
+            pillStack.topAnchor.constraint(equalTo: floatingPill.contentView.topAnchor, constant: 4),
+            pillStack.bottomAnchor.constraint(equalTo: floatingPill.contentView.bottomAnchor, constant: -4),
             centerX,
             top,
             floatingPill.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: 10),
@@ -356,10 +369,33 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         config.baseForegroundColor = tint
         config.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 8)
         button.configuration = config
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        let minimumWidth = button.widthAnchor.constraint(greaterThanOrEqualToConstant: 36)
+        minimumWidth.priority = .required - 1
+        minimumWidth.isActive = true
         button.heightAnchor.constraint(equalToConstant: 34).isActive = true
         button.accessibilityLabel = title
         button.accessibilityIdentifier = id
+    }
+
+    private func updateMediaButton(
+        _ button: UIButton,
+        state: SessionMediaSharingState,
+        device: String,
+        symbol: String,
+        shareKey: String,
+        visible: Bool
+    ) {
+        button.isHidden = !visible
+        button.accessibilityLabel = String(localized: String.LocalizationValue(state.controlActionKey(for: device, shareKey: shareKey)))
+        button.accessibilityValue = String(localized: String.LocalizationValue(state.controlStatusKey(for: device)))
+        var config = button.configuration
+        config?.baseForegroundColor = state.isCapturing ? .systemRed : (state == .waiting ? .systemOrange : .white)
+        config?.image = UIImage(
+            systemName: state.controlSymbol(symbol),
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        )
+        button.configuration = config
+        view.setNeedsLayout()
     }
 
     @objc private func handlePillTap() {
@@ -417,6 +453,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             self.compactStack.isHidden = !collapsed
             self.floatingPill.alpha = collapsed ? 0.56 : 0.96
             self.floatingPill.layer.cornerRadius = collapsed ? 15 : 21
+            self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }
         if animated {
@@ -930,22 +967,13 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             .sink { [weak self] _, _ in
                 self?.updateAudioButtonUI()
             }.store(in: &subscriptions)
-        session.$microphoneSharing
-            .sink { [weak self] state in
+        session.$microphoneSharing.combineLatest(session.$microphoneAllowed, session.$phase)
+            .sink { [weak self] state, allowed, phase in
                 guard let self else { return }
-                microphoneButton.isHidden = !state.isEnabled
-                microphoneButton.accessibilityLabel = state == .authorizing
-                    ? String(localized: "microphone.cancel")
-                    : String(localized: "microphone.stop")
-                microphoneButton.accessibilityValue = String(localized: String.LocalizationValue(state.statusKey(for: "microphone")))
-                var config = microphoneButton.configuration
-                config?.baseForegroundColor = state.isCapturing ? .systemRed : (state == .waiting ? .systemOrange : .white)
-                config?.image = UIImage(
-                    systemName: state.isCapturing ? "mic.fill" : "mic",
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                updateMediaButton(
+                    microphoneButton, state: state, device: "microphone", symbol: "mic",
+                    shareKey: "Share Microphone", visible: allowed && phase == .viewing
                 )
-                microphoneButton.configuration = config
-                view.setNeedsLayout()
             }.store(in: &subscriptions)
         session.$microphoneError
             .receive(on: DispatchQueue.main)
@@ -956,22 +984,13 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                 present(alert, animated: true)
             }.store(in: &subscriptions)
-        session.$cameraSharing
-            .sink { [weak self] state in
+        session.$cameraSharing.combineLatest(session.$cameraAllowed, session.$phase)
+            .sink { [weak self] state, allowed, phase in
                 guard let self else { return }
-                cameraButton.isHidden = !state.isEnabled
-                cameraButton.accessibilityLabel = state == .authorizing
-                    ? String(localized: "camera.cancel")
-                    : String(localized: "camera.stop")
-                cameraButton.accessibilityValue = String(localized: String.LocalizationValue(state.statusKey(for: "camera")))
-                var config = cameraButton.configuration
-                config?.baseForegroundColor = state.isCapturing ? .systemRed : (state == .waiting ? .systemOrange : .white)
-                config?.image = UIImage(
-                    systemName: state.isCapturing ? "video.fill" : "video",
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                updateMediaButton(
+                    cameraButton, state: state, device: "camera", symbol: "video",
+                    shareKey: "camera.share", visible: allowed && phase == .viewing
                 )
-                cameraButton.configuration = config
-                view.setNeedsLayout()
             }.store(in: &subscriptions)
         session.$cameraError
             .receive(on: DispatchQueue.main)

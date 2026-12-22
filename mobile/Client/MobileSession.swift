@@ -25,6 +25,26 @@ enum SessionMediaSharingState: String {
     func statusKey(for device: String) -> String {
         "\(device).\(rawValue)"
     }
+
+    func controlSymbol(_ base: String) -> String {
+        switch self {
+        case .off: "\(base).slash"
+        case .authorizing, .waiting: base
+        case .capturing: "\(base).fill"
+        }
+    }
+
+    func controlActionKey(for device: String, shareKey: String) -> String {
+        switch self {
+        case .off: shareKey
+        case .authorizing: "\(device).cancel"
+        case .waiting, .capturing: "\(device).stop"
+        }
+    }
+
+    func controlStatusKey(for device: String) -> String {
+        self == .off ? "\(device).off" : statusKey(for: device)
+    }
 }
 
 struct RemoteDisplay: Decodable, Identifiable, Equatable {
@@ -621,7 +641,13 @@ final class MobileSession: ObservableObject {
         phase = .awaitingFrame
     }
 
-    func simulateDisplayListForTesting(_ displays: [DisplayDescriptor], inputAllowed: Bool, adaptiveDisplay: Bool = false) {
+    func simulateDisplayListForTesting(
+        _ displays: [DisplayDescriptor],
+        inputAllowed: Bool,
+        adaptiveDisplay: Bool = false,
+        mediaAvailability: HostInputAvailability = .init()
+    ) {
+        applyHostInputAvailability(mediaAvailability)
         supportsAdaptiveDisplay = adaptiveDisplay
         fitAvailable = adaptiveDisplay
         self.inputAllowed = inputAllowed
@@ -751,10 +777,12 @@ final class MobileSession: ObservableObject {
     private func applyHostInputAvailability(_ availability: HostInputAvailability) {
         if cameraAllowed != availability.camera {
             if !availability.camera { stopCamera() }
+            cameraError = nil
             cameraAllowed = availability.camera
         }
         if microphoneAllowed != availability.microphone {
             if !availability.microphone { stopMicrophone() }
+            microphoneError = nil
             microphoneAllowed = availability.microphone
         }
     }
@@ -804,6 +832,7 @@ final class MobileSession: ObservableObject {
     private func handleCameraFailure(_ error: Error, request: UUID) {
         guard cameraRequest == request else { return }
         stopCamera()
+        guard activeClient?.hostInputAvailability.camera != false else { return }
         switch error as? CameraCaptureError {
         case .permissionDenied:
             cameraError = String(localized: "camera.error.permission")
@@ -865,6 +894,7 @@ final class MobileSession: ObservableObject {
     private func handleMicrophoneFailure(_ error: Error, request: UUID) {
         guard microphoneRequest == request else { return }
         stopMicrophone()
+        guard activeClient?.hostInputAvailability.microphone != false else { return }
         switch error as? MicrophoneCaptureError {
         case .permissionDenied:
             microphoneError = String(localized: "Allow microphone access for ScreenSwoop in Settings.")
@@ -875,7 +905,7 @@ final class MobileSession: ObservableObject {
             case .locked:
                 microphoneError = String(localized: "Unlock the remote Mac before sharing your microphone.")
             case .unavailable:
-                microphoneError = String(localized: "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.")
+                microphoneError = String(localized: "microphone.disabled")
             case .busy:
                 microphoneError = String(localized: "Another session is using the microphone on the remote Mac. Try again when it’s free.")
             default:

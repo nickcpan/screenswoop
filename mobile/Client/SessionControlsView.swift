@@ -440,7 +440,7 @@ struct SessionControlsView: View {
                         if let error = session.microphoneError {
                             Text(error).foregroundStyle(.orange)
                         } else if !session.microphoneAllowed {
-                            Text("Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.")
+                            Text("microphone.disabled")
                         } else {
                             Text(LocalizedStringKey(session.microphoneSharing.statusKey(for: "microphone")))
                                 .foregroundStyle(session.microphoneSharing.isCapturing ? Color.red : Color.secondary)

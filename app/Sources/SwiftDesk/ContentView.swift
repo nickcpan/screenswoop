@@ -163,6 +163,7 @@ struct ContentView: View {
                                 SessionTopBar(
                                     controller: topBar,
                                     hostTitle: sessionTitle,
+                                    availableWidth: geometry.size.width,
                                     connectionHelp: l10n.message(core.connectionMessage),
                                     isSessionReady: core.sessionReady,
                                     isFullScreen: windowChrome.isFullScreen,
@@ -171,11 +172,14 @@ struct ContentView: View {
                                     sessionAudioEnabled: core.sessionAudioEnabled,
                                     audioTitle: audioToolbarTitle,
                                     audioHelp: audioToolbarHelp,
+                                    remoteMicrophoneAllowed: core.remoteMicrophoneAllowed,
                                     microphoneSharing: core.microphoneSharing,
-                                    onStopMicrophone: { core.setSessionMicrophoneEnabled(false) },
+                                    onSetMicrophoneEnabled: { core.setSessionMicrophoneEnabled($0) },
+                                    remoteCameraAllowed: core.remoteCameraAllowed,
                                     cameraSharing: core.cameraSharing,
-                                    onStopCamera: { core.setSessionCameraEnabled(false) },
-                                    hasAlert: core.lastError != nil || core.displayError != nil || core.cameraError != nil,
+                                    onSetCameraEnabled: { core.setSessionCameraEnabled($0) },
+                                    hasAlert: core.lastError != nil || core.displayError != nil
+                                        || core.microphoneError != nil || core.cameraError != nil,
                                     showsSessionControls: $showsSessionControls,
                                     onToggleAudio: { core.setSessionAudioEnabled(!core.sessionAudioEnabled) },
                                     onCloseWindow: { windowChrome.closeWindow() },
@@ -530,7 +534,7 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(l10n(!core.remoteMicrophoneAllowed
-                              ? "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect."
+                              ? "microphone.disabled"
                               : core.microphoneSharing.statusKey(for: "microphone")))
                         .font(DeskStyle.detail)
                         .foregroundStyle(core.microphoneSharing.isCapturing ? Color.red : Color.secondary)

@@ -21,9 +21,8 @@ public final class HostServiceController: ObservableObject, LocalHosting {
         return HostInputSetup.status(permission, microphone: devices.microphone, camera: devices.camera)
     }
 
-    public func openInputSetup(_ permission: IncomingPermission) -> Bool {
-        guard inputStatus(permission).canOpenInstaller else { return false }
-        return HostInputSetup.openInstaller(permission)
+    public func openInputInstaller(_ permission: IncomingPermission) async -> HostInputInstaller? {
+        await HostInputSetup.openInstaller(permission)
     }
 
     private lazy var cameraSetup = CameraSetupController { [weak self] in
@@ -211,9 +210,10 @@ public final class HostServiceController: ObservableObject, LocalHosting {
             policy: policy
         ))
 
+        // The main actor can receive input edits while the listener starts.
+        hostServer = host
         do {
             let actualPort = try await host.start()
-            hostServer = host
             guard requested == revision else {
                 await stopHost()
                 return
@@ -222,7 +222,6 @@ public final class HostServiceController: ObservableObject, LocalHosting {
             boundPort = actualPort
             serviceError = nil
         } catch {
-            hostServer = host
             await stopHost()
             serviceError = LocalizedMessage(error: error)
         }
@@ -262,7 +261,15 @@ public final class HostServiceController: ObservableObject, LocalHosting {
 
     public func setPermission(_ permission: IncomingPermission, enabled: Bool) {
         defaults.set(enabled, forKey: Keys.permissionPrefix + permission.rawValue)
-        reloadPolicy()
+        guard permission.isInputDevice else {
+            reloadPolicy()
+            return
+        }
+        preferences = Self.readHostPreferences(defaults)
+        hostServer?.updateInputPolicy(
+            allowMicrophone: preferences.permissions[IncomingPermission.microphone.rawValue] == true,
+            allowCamera: preferences.permissions[IncomingPermission.camera.rawValue] == true
+        )
     }
 
     private static func readHostPreferences(_ defaults: UserDefaults) -> HostPreferences {

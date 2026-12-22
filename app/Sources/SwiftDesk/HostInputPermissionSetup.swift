@@ -1,0 +1,228 @@
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
+
+import Foundation
+import ScreenSwoopCommon
+
+@MainActor
+final class HostInputPermissionSetup {
+    enum Phase: Equatable {
+        case confirmMicrophone
+        case installer
+        case waiting
+        case failed(String)
+
+        var isPending: Bool {
+            if case .failed = self { return false }
+            return true
+        }
+    }
+
+    private let status: (IncomingPermission) -> HostInputStatus
+    private let cameraState: () -> CameraSetupState
+    private let cameraInstallerAvailable: () -> Bool
+    private let cameraAction: (CameraSetupAction) -> Bool
+    private let openInstaller: (IncomingPermission) async -> HostInputInstaller?
+    private let enable: (IncomingPermission) -> Void
+    private let onChange: () -> Void
+    private let pollInterval: Duration
+    private let timeout: Duration
+    private var tasks: [IncomingPermission: Task<Void, Never>] = [:]
+    private var timeouts: [IncomingPermission: Task<Void, Never>] = [:]
+    // Cancelling our intent does not terminate Installer.app. Keep tracking
+    // that instance so its receipt cannot satisfy a subsequent attempt.
+    private var launching = Set<IncomingPermission>()
+    private var installers: [IncomingPermission: HostInputInstaller] = [:]
+    private var ownsCameraActivation = false
+    private(set) var phases: [IncomingPermission: Phase] = [:] {
+        didSet { if oldValue != phases { onChange() } }
+    }
+
+    init(status: @escaping (IncomingPermission) -> HostInputStatus,
+         cameraState: @escaping () -> CameraSetupState,
+         cameraInstallerAvailable: @escaping () -> Bool,
+         cameraAction: @escaping (CameraSetupAction) -> Bool,
+         openInstaller: @escaping (IncomingPermission) async -> HostInputInstaller?,
+         enable: @escaping (IncomingPermission) -> Void,
+         pollInterval: Duration = .milliseconds(350),
+         timeout: Duration = .seconds(600),
+         onChange: @escaping () -> Void = {}) {
+        self.status = status
+        self.cameraState = cameraState
+        self.cameraInstallerAvailable = cameraInstallerAvailable
+        self.cameraAction = cameraAction
+        self.openInstaller = openInstaller
+        self.enable = enable
+        self.pollInterval = pollInterval
+        self.timeout = timeout
+        self.onChange = onChange
+    }
+
+    func begin(_ permission: IncomingPermission) {
+        guard phases[permission]?.isPending != true else { return }
+        if permission == .microphone {
+            let current = status(permission)
+            if current == .ready {
+                phases[permission] = nil
+                enable(permission)
+            } else if current.canOpenInstaller {
+                phases[permission] = .confirmMicrophone
+            } else {
+                fail(permission, "Install ScreenSwoop Microphone on this Mac.")
+            }
+        } else if permission == .camera {
+            if cameraState() == .ready, status(permission) == .ready {
+                phases[permission] = nil
+                enable(permission)
+            } else {
+                run(permission)
+            }
+        }
+    }
+
+    func confirmMicrophone() {
+        guard phases[.microphone] == .confirmMicrophone else { return }
+        run(.microphone)
+    }
+
+    func cancel(_ permission: IncomingPermission) {
+        tasks.removeValue(forKey: permission)?.cancel()
+        timeouts.removeValue(forKey: permission)?.cancel()
+        phases[permission] = nil
+        if permission == .camera, ownsCameraActivation {
+            ownsCameraActivation = false
+            _ = cameraAction(.cancelActivation)
+        }
+    }
+
+    private func fail(_ permission: IncomingPermission, _ message: String) {
+        cancel(permission)
+        phases[permission] = .failed(message)
+    }
+
+    private func run(_ permission: IncomingPermission) {
+        phases[permission] = .waiting
+        timeouts[permission] = Task { [weak self, timeout] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.fail(permission, "Setup timed out. Try again.")
+        }
+        tasks[permission] = Task { [weak self] in
+            await self?.finishSetup(permission)
+        }
+    }
+
+    private func finishSetup(_ permission: IncomingPermission) async {
+        var installerFinishedAt: ContinuousClock.Instant?
+        var openedSettings = false
+        guard !Task.isCancelled else { return }
+        if permission == .camera { _ = cameraAction(.check) }
+
+        while !Task.isCancelled {
+            let current = status(permission)
+            let camera = cameraState()
+            let ready: Bool
+            let install: Bool
+            if permission == .microphone {
+                ready = current == .ready
+                install = !ready && current.canOpenInstaller
+            } else {
+                // A manually installed camera may already publish its device even
+                // when the bundled helper is absent or cannot manage the extension.
+                let acceptsDevice = [CameraSetupState.ready, .notInstalled, .requiresUpgrade].contains(camera)
+                ready = acceptsDevice && current == .ready
+                install = !ready && [.notInstalled, .requiresUpgrade].contains(camera) && cameraInstallerAvailable()
+            }
+
+            if ready {
+                if permission == .camera { ownsCameraActivation = false }
+                cancel(permission)
+                enable(permission)
+                return
+            }
+
+            if install && installerFinishedAt == nil {
+                guard await installPackage(permission) else { return }
+                installerFinishedAt = .now
+                if permission == .camera { _ = cameraAction(.check) }
+            } else if permission == .camera {
+                switch camera {
+                case .inactive, .updateAvailable:
+                    let action: CameraSetupAction = camera == .inactive ? .activate : .update
+                    guard !ownsCameraActivation, cameraAction(action) else {
+                        fail(permission, "Couldn’t complete the camera action. Try again.")
+                        return
+                    }
+                    ownsCameraActivation = true
+                case .needsApproval, .disabled, .deviceMissing:
+                    if ownsCameraActivation, camera == .deviceMissing {
+                        fail(permission, "Couldn’t set up the camera extension.")
+                        return
+                    }
+                    // Approval during activation is opened by the helper controller.
+                    if !openedSettings && !ownsCameraActivation {
+                        openedSettings = true
+                        guard cameraAction(.openSettings) else {
+                            fail(permission, "Couldn’t complete the camera action. Try again.")
+                            return
+                        }
+                    }
+                case .failed(let detail):
+                    fail(permission, detail.isEmpty ? "Couldn’t set up the camera extension." : detail)
+                    return
+                case .needsRestart:
+                    fail(permission, "Restart this Mac to finish applying changes to the camera extension.")
+                    return
+                case .notInstalled, .requiresUpgrade:
+                    fail(permission, "Install ScreenSwoop Camera on this Mac.")
+                    return
+                case .ready, .checking, .starting, .deactivating:
+                    break
+                }
+                _ = cameraAction(.poll)
+            } else if let installerFinishedAt, .now >= installerFinishedAt + .seconds(15) {
+                fail(permission, "ScreenSwoop Microphone didn’t become available. Try again.")
+                return
+            }
+
+            do { try await Task.sleep(for: pollInterval) } catch { return }
+        }
+    }
+
+    private func installerRunning(_ permission: IncomingPermission) -> Bool {
+        launching.contains(permission) || installers[permission]?.hasExited() == false
+    }
+
+    func launchInstaller(_ permission: IncomingPermission) async -> HostInputInstaller? {
+        guard !installerRunning(permission) else { return nil }
+        launching.insert(permission)
+        defer { launching.remove(permission) }
+        let instance = await openInstaller(permission)
+        installers[permission] = instance
+        return instance
+    }
+
+    private func installPackage(_ permission: IncomingPermission) async -> Bool {
+        guard !installerRunning(permission) else {
+            fail(permission, "Finish installation and close Installer.")
+            return false
+        }
+        phases[permission] = .installer
+        let installer = await launchInstaller(permission)
+        guard !Task.isCancelled else { return false }
+        guard let installer else {
+            fail(permission, "Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component.")
+            return false
+        }
+        while !installer.hasExited() {
+            do { try await Task.sleep(for: pollInterval) } catch { return false }
+        }
+        guard !Task.isCancelled else { return false }
+        guard installer.hasInstalledPackage() else {
+            fail(permission, "Installation didn’t finish. Try again.")
+            return false
+        }
+        phases[permission] = .waiting
+        return true
+    }
+}

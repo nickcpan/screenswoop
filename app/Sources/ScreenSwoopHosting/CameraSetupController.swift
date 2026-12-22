@@ -55,9 +55,10 @@ final class CameraSetupController {
         case .openSettings:
             guard [.needsApproval, .disabled, .deviceMissing].contains(state) else { return false }
             return openSettings(automatically: false)
-        case .install:
-            guard state == .notInstalled || state == .requiresUpgrade else { return false }
-            return HostInputSetup.openInstaller(.camera)
+        case .cancelActivation:
+            guard userRequestedActivation else { return false }
+            cancel()
+            return perform(.check)
         case .check, .poll:
             guard operation == nil, state != .needsRestart else { return true }
             let current = installation()
@@ -92,6 +93,8 @@ final class CameraSetupController {
         timeout?.cancel()
         timeout = nil
         installed = nil
+        publishDeadline = nil
+        userRequestedActivation = false
     }
 
     private func start(_ command: CameraHelperCommand) {

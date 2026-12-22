@@ -10,7 +10,7 @@ public struct HostSessionSummary: Codable, Sendable, Equatable, Identifiable {
     public let clientDeviceID: String
     public let clientName: String
     public let connectedAt: Date
-    public let capabilities: HostCapabilities
+    public internal(set) var capabilities: HostCapabilities
 
     public init(
         id: UUID,

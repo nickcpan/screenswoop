@@ -200,8 +200,36 @@ public final class CoreClient: ObservableObject {
     func hostInputStatus(_ permission: IncomingPermission) -> HostInputStatus {
         host?.inputStatus(permission) ?? .unavailable
     }
-    func openHostInputSetup(_ permission: IncomingPermission) -> Bool {
-        host?.openInputSetup(permission) == true
+    private lazy var inputSetup = HostInputPermissionSetup(
+        status: { [weak self] in self?.hostInputStatus($0) ?? .unavailable },
+        cameraState: { [weak self] in self?.cameraSetupState ?? .notInstalled },
+        cameraInstallerAvailable: { [weak self] in self?.cameraInstallerAvailable == true },
+        cameraAction: { [weak self] in self?.performCameraSetup($0) == true },
+        openInstaller: { [weak self] in await self?.host?.openInputInstaller($0) },
+        enable: { [weak self] in self?.setHostPreference($0.rawValue, value: true) },
+        onChange: { [weak self] in self?.objectWillChange.send() }
+    )
+
+    func hostInputSetupPhase(_ permission: IncomingPermission) -> HostInputPermissionSetup.Phase? {
+        inputSetup.phases[permission]
+    }
+
+    func setHostInputPermission(_ permission: IncomingPermission, enabled: Bool) {
+        guard connected, status?.hostPreferences != nil, permission.isInputDevice else { return }
+        if enabled {
+            inputSetup.begin(permission)
+        } else {
+            inputSetup.cancel(permission)
+            setHostPreference(permission.rawValue, value: false)
+        }
+    }
+
+    func confirmHostMicrophoneSetup() { inputSetup.confirmMicrophone() }
+
+    func cancelHostInputSetup(_ permission: IncomingPermission) { inputSetup.cancel(permission) }
+
+    func openHostInputInstaller(_ permission: IncomingPermission) async -> Bool {
+        await inputSetup.launchInstaller(permission) != nil
     }
     var cameraInstallerAvailable: Bool { host?.cameraInstallerAvailable == true }
     var cameraSetupState: CameraSetupState { host?.cameraSetupState ?? .notInstalled }
@@ -443,6 +471,8 @@ public final class CoreClient: ObservableObject {
     func shutdownCore() async {
         guard !isPreview else { return }
         connected = false
+        inputSetup.cancel(.microphone)
+        inputSetup.cancel(.camera)
         closeSession()
         bonjourBrowser?.stop()
         bonjourBrowser = nil
@@ -1091,10 +1121,12 @@ public final class CoreClient: ObservableObject {
     private func applyHostInputAvailability(_ availability: HostInputAvailability) {
         if remoteCameraAllowed != availability.camera {
             if !availability.camera { stopSessionCamera() }
+            cameraError = nil
             remoteCameraAllowed = availability.camera
         }
         if remoteMicrophoneAllowed != availability.microphone {
             if !availability.microphone { stopSessionMicrophone() }
+            microphoneError = nil
             remoteMicrophoneAllowed = availability.microphone
         }
     }
@@ -1144,6 +1176,7 @@ public final class CoreClient: ObservableObject {
     private func handleCameraFailure(_ error: Error, request: UUID) {
         guard cameraRequest == request else { return }
         stopSessionCamera()
+        guard activeClient?.hostInputAvailability.camera != false else { return }
         switch error as? CameraCaptureError {
         case .permissionDenied:
             cameraError = "camera.error.permission"
@@ -1208,6 +1241,7 @@ public final class CoreClient: ObservableObject {
         let phase = microphoneSharing == .authorizing ? "start" : "stream"
         log("microphone.\(phase) failed: \(underlying.domain) (\(underlying.code)) \(error.localizedDescription)")
         stopSessionMicrophone()
+        guard activeClient?.hostInputAvailability.microphone != false else { return }
         let captureError = underlying.code == kAudioUnitErr_FormatNotSupported
             ? MicrophoneCaptureError.routeChanged : error as? MicrophoneCaptureError
         switch captureError {
@@ -1222,7 +1256,7 @@ public final class CoreClient: ObservableObject {
             case .locked:
                 microphoneError = "Unlock the remote Mac before sharing your microphone."
             case .unavailable:
-                microphoneError = "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect."
+                microphoneError = "microphone.disabled"
             case .busy:
                 microphoneError = "Another session is using the microphone on the remote Mac. Try again when it’s free."
             default:

@@ -72,7 +72,10 @@ final class RemoteAudioTests: XCTestCase {
             let devices = ["camera", "microphone"]
             let states: [SessionMediaSharingState] = [.off, .authorizing, .waiting, .capturing]
             let statusKeys = devices.flatMap { device in states.map { $0.statusKey(for: device) } }
-            let actionKeys = ["camera.share", "camera.stop", "camera.cancel", "camera.error.permission", "microphone.stop", "microphone.cancel"]
+            let actionKeys = [
+                "camera.share", "camera.stop", "camera.cancel", "camera.error.permission", "camera.off",
+                "microphone.stop", "microphone.cancel", "microphone.off", "microphone.disabled"
+            ]
             for key in statusKeys + actionKeys {
                 XCTAssertNotEqual(l10n(key), key, "\(language.rawValue) missing \(key)")
             }
@@ -89,9 +92,9 @@ final class RemoteAudioTests: XCTestCase {
             "Audio is disabled by the remote Mac.",
             "Share Microphone",
             "Client microphone",
-            "Install ScreenSwoop Microphone…",
+            "Open Installer…",
             "Unlock the remote Mac before sharing your microphone.",
-            "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.",
+            "microphone.disabled",
         ]
         for language in AppLanguage.supported {
             let l10n = Localization(language)

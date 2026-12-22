@@ -81,7 +81,17 @@ public enum CameraSetupState: Equatable, Sendable {
 }
 
 public enum CameraSetupAction: Sendable {
-    case check, poll, activate, update, deactivate, openSettings, install
+    case check, poll, activate, update, deactivate, openSettings, cancelActivation
+}
+
+public struct HostInputInstaller {
+    public let hasExited: () -> Bool
+    public let hasInstalledPackage: () -> Bool
+
+    public init(hasExited: @escaping () -> Bool, hasInstalledPackage: @escaping () -> Bool) {
+        self.hasExited = hasExited
+        self.hasInstalledPackage = hasInstalledPackage
+    }
 }
 
 /// Only the Direct executable links the implementation. Client code owns identity and networking.
@@ -90,7 +100,7 @@ public protocol LocalHosting: AnyObject {
     var objectWillChange: ObservableObjectPublisher { get }
     var isRunning: Bool { get }
     func inputStatus(_ permission: IncomingPermission) -> HostInputStatus
-    func openInputSetup(_ permission: IncomingPermission) -> Bool
+    func openInputInstaller(_ permission: IncomingPermission) async -> HostInputInstaller?
     var cameraInstallerAvailable: Bool { get }
     var cameraSetupState: CameraSetupState { get }
     @discardableResult func performCameraSetup(_ action: CameraSetupAction) -> Bool

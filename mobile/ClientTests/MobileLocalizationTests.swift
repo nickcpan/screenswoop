@@ -46,6 +46,8 @@ final class MobileLocalizationTests: XCTestCase {
             for state in states {
                 let key = state.statusKey(for: device)
                 XCTAssertEqual(String(localized: String.LocalizationValue(key)), try XCTUnwrap(table[key]))
+                let toolbarKey = state.controlStatusKey(for: device)
+                XCTAssertEqual(String(localized: String.LocalizationValue(toolbarKey)), try XCTUnwrap(table[toolbarKey]))
             }
         }
         XCTAssertEqual(String(localized: "camera.stop"), table["camera.stop"])

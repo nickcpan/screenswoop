@@ -5,6 +5,47 @@ import XCTest
 
 @MainActor
 final class MobileWindowLayoutTests: XCTestCase {
+    func testMediaButtonsFollowLiveHostAvailabilityAndFitWithOtherControls() throws {
+        let session = MobileSession()
+        let controller = RemoteDesktopController(session: session, prefs: MobilePreferences())
+        let view = try XCTUnwrap(controller.view)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 560)
+
+        func button(_ id: String) throws -> UIButton {
+            try XCTUnwrap(descendants(of: view, type: UIButton.self).first { $0.accessibilityIdentifier == id })
+        }
+
+        let mic = try button("session.microphone.toggle")
+        let camera = try button("session.camera.toggle")
+        XCTAssertTrue(mic.isHidden)
+        XCTAssertTrue(camera.isHidden)
+
+        let main = DisplayDescriptor(id: 2, name: "Main", width: 1920, height: 1080, scaleFactor: 1,
+                                     isVirtual: false, isPrimary: true, isActive: true)
+        session.simulateDisplayListForTesting([main], inputAllowed: true,
+                                              mediaAvailability: .init(microphone: true, camera: true))
+        view.layoutIfNeeded()
+        for id in ["session.close", "session.audio", "session.keyboard", "session.collapse",
+                   "session.microphone.toggle", "session.camera.toggle"] {
+            let control = try button(id)
+            XCTAssertFalse(control.isHidden, id)
+            XCTAssertFalse(control.bounds.isEmpty, id)
+            XCTAssertTrue(view.bounds.contains(control.convert(control.bounds, to: view)), id)
+        }
+        let audio = try button("session.audio")
+        XCTAssertGreaterThan(mic.convert(mic.bounds, to: view).midY, audio.convert(audio.bounds, to: view).midY)
+        XCTAssertEqual(mic.accessibilityLabel, String(localized: "Share Microphone"))
+        XCTAssertEqual(mic.accessibilityValue, String(localized: "microphone.off"))
+        XCTAssertEqual(camera.accessibilityLabel, String(localized: "camera.share"))
+        XCTAssertEqual(camera.accessibilityValue, String(localized: "camera.off"))
+        XCTAssertEqual(session.microphoneSharing, .off)
+        XCTAssertEqual(session.cameraSharing, .off)
+
+        session.simulateDisplayListForTesting([main], inputAllowed: true, mediaAvailability: .init(camera: true))
+        XCTAssertTrue(mic.isHidden)
+        XCTAssertFalse(camera.isHidden)
+    }
+
     func testLockScreenOpensSecureKeyboardOncePerLockAndClosesOnUnlock() async throws {
         let session = MobileSession()
         let prefs = MobilePreferences()

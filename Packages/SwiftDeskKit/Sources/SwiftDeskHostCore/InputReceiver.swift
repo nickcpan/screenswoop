@@ -78,6 +78,21 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
         }
     }
 
+    /// A start or reader notification can wait behind other control writes.
+    /// Never ask the viewer to start capture for a retired grant or stream.
+    func shouldSend(_ status: InputSharingStatus, generation id: UInt64) -> Bool {
+        lock.withLock {
+            switch status {
+            case .ready(let streamID):
+                return generation == id && stream?.id == streamID
+            case .standby:
+                return generation == id && grant != nil
+            case .busy, .unavailable, .locked:
+                return true
+            }
+        }
+    }
+
     /// The polling loop must not send a change ahead of the initial reply.
     func didSendInitialStatus(_ id: UInt64) {
         lock.withLock { if generation == id { grant?.acknowledged = true } }

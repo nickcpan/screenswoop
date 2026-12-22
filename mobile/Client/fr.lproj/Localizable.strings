@@ -233,13 +233,14 @@
 
 "Share Microphone" = "Partager le microphone";
 "Microphone" = "Microphone";
+"microphone.off" = "Le partage du microphone est désactivé.";
 "microphone.stop" = "Arrêter le partage du microphone";
 "microphone.cancel" = "Annuler le partage du microphone";
 "microphone.starting" = "Autorisation du partage du microphone…";
 "microphone.waiting" = "Le partage du microphone est activé. En attente d’une app qui utilise le microphone sur le Mac distant.";
 "microphone.live" = "Le microphone est en cours d’utilisation";
 "microphone.description" = "Autorise les apps du Mac distant à utiliser le microphone de cet appareil au besoin.";
-"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "Installez ScreenSwoop Microphone, autorisez le microphone client sur le Mac distant, puis reconnectez-vous.";
+"microphone.disabled" = "Sur le Mac distant, vérifiez « Microphone du client » dans ScreenSwoop → Réglages → Autorisations.";
 "Another session is using the microphone on the remote Mac. Try again when it’s free." = "Une autre session utilise le microphone du Mac distant. Réessayez lorsqu’il sera libre.";
 "Couldn’t share your microphone. Check that a microphone is connected and try again." = "Impossible de partager votre microphone. Vérifiez qu’un microphone est connecté, puis réessayez.";
 "Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "Le partage du microphone s’est arrêté à la suite d’un changement ou d’une interruption de l’entrée audio. Réactivez-le quand vous êtes prêt.";
@@ -249,6 +250,7 @@
 /* Client camera sharing */
 "camera.title" = "Caméra";
 "camera.share" = "Partager la caméra";
+"camera.off" = "Le partage de la caméra est désactivé.";
 "camera.stop" = "Arrêter le partage de la caméra";
 "camera.cancel" = "Annuler le partage de la caméra";
 "camera.starting" = "Autorisation du partage de la caméra…";

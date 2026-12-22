@@ -70,9 +70,18 @@ final class TestMicrophoneHost: HostRuntime, HostMicrophoneSink, @unchecked Send
     private var received = 0
     var packetCount: Int { lock.withLock { received } }
 
-    init(cameraEnabled: Bool = false, microphoneEnabled: Bool = true) {
+    private let beforeProbe: @Sendable () -> Void
+
+    init(cameraEnabled: Bool = false, microphoneEnabled: Bool = true, beforeProbe: @escaping @Sendable () -> Void = {}) {
+        self.beforeProbe = beforeProbe
         self.cameraEnabled = cameraEnabled
         self.microphoneEnabled = microphoneEnabled
+    }
+
+    func inputAvailability(checkMicrophone: Bool, checkCamera: Bool) -> HostInputAvailability {
+        let caps = currentCapabilities()
+        beforeProbe()
+        return .init(microphone: checkMicrophone && caps.microphone, camera: checkCamera && caps.camera)
     }
 
     func setAvailability(_ availability: HostInputAvailability) {

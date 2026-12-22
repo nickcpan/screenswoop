@@ -233,13 +233,14 @@
 
 "Share Microphone" = "共享麦克风";
 "Microphone" = "麦克风";
+"microphone.off" = "麦克风共享已关闭。";
 "microphone.stop" = "停止共享麦克风";
 "microphone.cancel" = "取消共享麦克风";
 "microphone.starting" = "正在授权麦克风共享…";
 "microphone.waiting" = "麦克风共享已开启，正在等待远程 Mac 上的应用使用麦克风。";
 "microphone.live" = "麦克风正在采集";
 "microphone.description" = "允许远程 Mac 上的应用在需要时使用此设备的麦克风。";
-"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "在远程 Mac 上安装 ScreenSwoop Microphone，允许「客户端麦克风」，然后重新连接。";
+"microphone.disabled" = "请在远程 Mac 上打开随屏的「设置 → 权限」，查看「客户端麦克风」的状态。";
 "Another session is using the microphone on the remote Mac. Try again when it’s free." = "另一个会话正在使用远程 Mac 的麦克风。请待麦克风空闲后重试。";
 "Couldn’t share your microphone. Check that a microphone is connected and try again." = "无法共享麦克风。请确认麦克风已连接，然后重试。";
 "Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "音频输入已更改或中断，麦克风共享已停止。准备就绪后可再次开启。";
@@ -249,6 +250,7 @@
 /* Client camera sharing */
 "camera.title" = "摄像头";
 "camera.share" = "共享摄像头";
+"camera.off" = "摄像头共享已关闭。";
 "camera.stop" = "停止共享摄像头";
 "camera.cancel" = "取消共享摄像头";
 "camera.starting" = "正在授权摄像头共享…";

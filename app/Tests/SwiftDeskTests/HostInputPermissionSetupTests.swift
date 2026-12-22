@@ -1,0 +1,232 @@
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
+
+import XCTest
+import ScreenSwoopCommon
+@testable import SwiftDesk
+
+@MainActor
+final class HostInputPermissionSetupTests: XCTestCase {
+    func testReadyManualDevicesNeedOnlyTheSwitch() async {
+        let h = Harness()
+        h.microphone = .ready
+        h.camera = .ready
+        h.cameraState = .notInstalled
+
+        h.setup.begin(.microphone)
+        h.setup.begin(.camera)
+        await h.wait { h.enabled == [.microphone, .camera] }
+        XCTAssertTrue(h.installations.isEmpty)
+        XCTAssertEqual(h.actions, [.check])
+    }
+
+    func testAlreadyActiveCameraDoesNotLaunchTheHelperAgain() {
+        let h = Harness()
+        h.camera = .ready
+        h.cameraState = .ready
+        h.setup.begin(.camera)
+        XCTAssertEqual(h.enabled, [.camera])
+        XCTAssertTrue(h.installations.isEmpty)
+        XCTAssertTrue(h.actions.isEmpty)
+    }
+
+    func testMicrophoneWaitsForConsentInstallerExitReceiptAndDevice() async {
+        let h = Harness()
+        h.setup.begin(.microphone)
+        XCTAssertEqual(h.setup.phases[.microphone], .confirmMicrophone)
+        XCTAssertTrue(h.installations.isEmpty)
+
+        h.setup.confirmMicrophone()
+        await h.wait { h.installations == [.microphone] }
+        h.receipt = true
+        h.microphone = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+
+        h.microphone = .microphoneNeedsReload(installerAvailable: true)
+        h.exited = true
+        await h.wait { h.setup.phases[.microphone] == .waiting }
+        XCTAssertTrue(h.enabled.isEmpty)
+        h.microphone = .ready
+        await h.wait { h.enabled == [.microphone] }
+        XCTAssertNil(h.setup.phases[.microphone])
+    }
+
+    func testClosingInstallerWithoutReceiptCannotEnableEvenIfDeviceAppears() async {
+        let h = Harness()
+        h.setup.begin(.microphone)
+        h.setup.confirmMicrophone()
+        await h.wait { h.installations == [.microphone] }
+        h.exited = true
+        h.microphone = .ready
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertTrue(h.enabled.isEmpty)
+        h.receipt = true
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testCancelWhileInstallerLaunchIsPendingIgnoresLateInstallation() async {
+        let h = Harness()
+        h.deferInstallerLaunch = true
+        h.setup.begin(.camera)
+        await h.wait { h.launch != nil }
+        h.setup.cancel(.camera)
+
+        h.camera = .ready
+        h.cameraState = .ready
+        h.exited = true
+        h.receipt = true
+        h.launch?.resume(returning: h.installer)
+        h.launch = nil
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+        XCTAssertNil(h.setup.phases[.camera])
+        XCTAssertEqual(h.actions, [.check])
+    }
+
+    func testCancelledInstallerCannotProvideReceiptForRetry() async {
+        let h = Harness()
+        h.setup.begin(.microphone)
+        h.setup.confirmMicrophone()
+        await h.wait { h.installations == [.microphone] }
+        h.setup.cancel(.microphone)
+
+        h.setup.begin(.microphone)
+        h.setup.confirmMicrophone()
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertEqual(h.installations, [.microphone], "Installer for the first attempt is still running")
+        h.receipt = true
+        h.exited = true
+        h.microphone = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+        h.setup.begin(.microphone)
+        XCTAssertEqual(h.enabled, [.microphone], "An explicit fresh action may use the installed device")
+    }
+
+    func testManualReloadAndSetupCannotLaunchOverlappingInstallers() async {
+        let h = Harness()
+        h.deferInstallerLaunch = true
+        let reload = Task { await h.setup.launchInstaller(.microphone) }
+        await h.wait { h.launch != nil }
+        h.setup.begin(.microphone)
+        h.setup.confirmMicrophone()
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertEqual(h.installations, [.microphone])
+        h.launch?.resume(returning: h.installer)
+        h.launch = nil
+        _ = await reload.value
+        h.microphone = .ready
+        h.receipt = true
+        h.exited = true
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testCameraInstallationActivationApprovalAndPublication() async {
+        let h = Harness()
+        h.setup.begin(.camera)
+        await h.wait { h.installations == [.camera] }
+        h.cameraState = .inactive
+        h.exited = true
+        h.receipt = true
+        await h.wait { h.actions.contains(.activate) }
+        XCTAssertTrue(h.enabled.isEmpty)
+
+        h.cameraState = .needsApproval
+        h.camera = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+        XCTAssertFalse(h.actions.contains(.openSettings))
+
+        h.cameraState = .ready
+        await h.wait { h.enabled == [.camera] }
+    }
+
+    func testCameraUpdateRequiresNewReadyStateAndCancelEndsActivation() async {
+        let h = Harness()
+        h.camera = .ready
+        h.cameraState = .updateAvailable
+        h.setup.begin(.camera)
+        await h.wait { h.actions.contains(.update) }
+        XCTAssertTrue(h.enabled.isEmpty)
+
+        h.setup.cancel(.camera)
+        XCTAssertTrue(h.actions.contains(.cancelActivation))
+        h.cameraState = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testCameraTimeoutAndFailedSetupCannotGrantLater() async {
+        let h = Harness(timeout: .milliseconds(25))
+        h.cameraState = .inactive
+        h.setup.begin(.camera)
+        await h.wait { h.actions.contains(.activate) }
+        await h.wait { h.setup.phases[.camera]?.isPending == false }
+        XCTAssertTrue(h.actions.contains(.cancelActivation))
+        h.cameraState = .ready
+        h.camera = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+
+        h.cameraState = .failed("")
+        h.setup.begin(.camera)
+        await h.wait { h.setup.phases[.camera]?.isPending == false }
+        h.cameraState = .ready
+        await h.ticks()
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+}
+
+@MainActor
+private final class Harness {
+    var microphone: HostInputStatus = .needsInstallation
+    var camera: HostInputStatus = .needsInstallation
+    var cameraState: CameraSetupState = .notInstalled
+    var actions: [CameraSetupAction] = []
+    var installations: [IncomingPermission] = []
+    var enabled: [IncomingPermission] = []
+    var deferInstallerLaunch = false
+    var launch: CheckedContinuation<HostInputInstaller?, Never>?
+    var exited = false
+    var receipt = false
+    let timeout: Duration
+
+    init(timeout: Duration = .seconds(5)) { self.timeout = timeout }
+
+    var installer: HostInputInstaller {
+        HostInputInstaller(hasExited: { [unowned self] in exited },
+                           hasInstalledPackage: { [unowned self] in receipt })
+    }
+
+    lazy var setup = HostInputPermissionSetup(
+        status: { [unowned self] in $0 == .microphone ? microphone : camera },
+        cameraState: { [unowned self] in cameraState },
+        cameraInstallerAvailable: { true },
+        cameraAction: { [unowned self] action in
+            actions.append(action)
+            if action == .activate || action == .update { cameraState = .starting }
+            return true
+        },
+        openInstaller: { [unowned self] permission in
+            installations.append(permission)
+            if deferInstallerLaunch { return await withCheckedContinuation { launch = $0 } }
+            return installer
+        },
+        enable: { [unowned self] in enabled.append($0) },
+        pollInterval: .milliseconds(2),
+        timeout: timeout
+    )
+
+    func wait(until check: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let deadline = ContinuousClock.now + .seconds(1)
+        while !check() && .now < deadline {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertTrue(check(), file: file, line: line)
+    }
+
+    func ticks() async { try? await Task.sleep(for: .milliseconds(15)) }
+}

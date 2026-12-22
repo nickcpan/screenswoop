@@ -67,6 +67,7 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
     private var closes = 0
 
     var frameCount: Int { lock.withLock { count } }
+    var isOpen: Bool { lock.withLock { opened } }
 
     func open() throws -> any HostCameraSink {
         try lock.withLock {

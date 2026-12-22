@@ -67,6 +67,162 @@ final class HostInputAvailabilityTests: XCTestCase {
         await client.disconnect()
     }
 
+    func testLivePolicyRevocationSurvivesImmediateReenableWithoutAffectingCamera() async throws {
+        let runtime = TestMicrophoneHost(cameraEnabled: true)
+        let host = SwiftDeskHost(configuration: .init(identity: DeviceIdentity(), hostName: "Inputs", port: 0,
+            runtime: runtime, policy: .init(allowMicrophone: true, allowCamera: true)))
+        let port = try await host.start()
+        defer { Task { await host.stop() } }
+        let client = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Viewer"))
+        let disabled = expectation(description: "Microphone withdrawn")
+        let enabled = expectation(description: "Microphone available for a new grant")
+        client.setCallbacks(onVideoFrame: { _ in }, onHostInputAvailability: { inputs in
+            XCTAssertTrue(inputs.camera)
+            (inputs.microphone ? enabled : disabled).fulfill()
+        })
+        _ = try await client.connect(host: "127.0.0.1", port: port)
+        let originalSession = try XCTUnwrap(host.currentSessions().first)
+        let mic = TestMicrophone()
+        let camera = TestCamera()
+        let stopped = expectation(description: "Microphone stopped")
+        try await client.startMicrophone(makeSource: { mic }) { error in
+            XCTAssertEqual(error as? MicrophoneRedirectionError, .unavailable)
+            stopped.fulfill()
+        }
+        try await client.startCamera(makeSource: { camera }) { XCTFail("Camera interrupted: \($0)") }
+        let delayedTone = try XCTUnwrap(mic.pcmCallback)
+        host.updateInputPolicy(allowMicrophone: false, allowCamera: true)
+        host.updateInputPolicy(allowMicrophone: true, allowCamera: true)
+        await fulfillment(of: [disabled, enabled], timeout: 3, enforceOrder: true)
+        await fulfillment(of: [stopped, runtime.flushed], timeout: 3)
+        XCTAssertFalse(mic.isActive)
+        XCTAssertTrue(camera.isActive)
+        delayedTone([Float](repeating: 0.4, count: 1024))
+        try camera.sendFrame()
+        await fulfillment(of: [runtime.camera.frame], timeout: 3)
+        XCTAssertEqual(runtime.packetCount, 0)
+        XCTAssertEqual(host.currentSessions(), [originalSession])
+        _ = try await client.ping()
+        await client.disconnect()
+    }
+
+    func testLivePolicyAppliesToCurrentAndNewViewersWhenBothStartedOff() async throws {
+        let runtime = TestMicrophoneHost(cameraEnabled: true)
+        let host = SwiftDeskHost(configuration: .init(identity: DeviceIdentity(), hostName: "Inputs", port: 0,
+                                                      runtime: runtime))
+        let port = try await host.start()
+        defer { Task { await host.stop() } }
+        let first = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "First"))
+        let second = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Second"))
+        let appeared = expectation(description: "Previously disabled devices appeared")
+        let withdrawn = expectation(description: "Both viewers lost camera access")
+        withdrawn.expectedFulfillmentCount = 2
+        first.setCallbacks(onVideoFrame: { _ in }, onHostInputAvailability: { inputs in
+            XCTAssertTrue(inputs.microphone)
+            (inputs.camera ? appeared : withdrawn).fulfill()
+        })
+        second.setCallbacks(onVideoFrame: { _ in }, onHostInputAvailability: { inputs in
+            XCTAssertEqual(inputs, .init(microphone: true))
+            withdrawn.fulfill()
+        })
+        _ = try await first.connect(host: "127.0.0.1", port: port)
+        XCTAssertEqual(first.hostInputAvailability, .init())
+        host.updateInputPolicy(allowMicrophone: true, allowCamera: true)
+        await fulfillment(of: [appeared], timeout: 3)
+        let info = try await second.connect(host: "127.0.0.1", port: port)
+        XCTAssertTrue(info.hostCapabilities.microphone)
+        XCTAssertTrue(info.hostCapabilities.camera)
+        runtime.camera.setReaders(false)
+        let camera = TestCamera()
+        let revoked = expectation(description: "Standby grant revoked")
+        try await first.startCamera(makeSource: { camera }) { error in
+            XCTAssertEqual(error as? CameraCaptureError, .unavailable)
+            revoked.fulfill()
+        }
+        XCTAssertFalse(camera.didStart)
+        host.updateInputPolicy(allowMicrophone: true, allowCamera: false)
+        await fulfillment(of: [withdrawn, revoked, runtime.camera.closed], timeout: 3)
+        runtime.camera.setReaders(true)
+        XCTAssertFalse(camera.didStart)
+        XCTAssertEqual(host.activeSessionCount, 2)
+        XCTAssertTrue(host.currentSessions().allSatisfy { $0.capabilities.microphone && !$0.capabilities.camera })
+        _ = try await first.ping()
+        _ = try await second.ping()
+        await first.disconnect()
+        await second.disconnect()
+    }
+
+    func testQueuedCameraStartCannotOpenHardwareAfterRevocation() async throws {
+        let runtime = TestMicrophoneHost(cameraEnabled: true)
+        let stalled = expectation(description: "Sender handling microphone change")
+        let release = DispatchSemaphore(value: 0)
+        let host = SwiftDeskHost(configuration: .init(identity: DeviceIdentity(), hostName: "Inputs", port: 0,
+            runtime: runtime, policy: .init(allowMicrophone: true, allowCamera: true),
+            onActiveSessionsChanged: { sessions in
+                guard let caps = sessions.first?.capabilities, !caps.microphone, caps.camera else { return }
+                stalled.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+            }))
+        let port = try await host.start()
+        defer { Task { await host.stop() } }
+        let client = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Viewer"))
+        _ = try await client.connect(host: "127.0.0.1", port: port)
+        host.updateInputPolicy(allowMicrophone: false, allowCamera: true)
+        await fulfillment(of: [stalled], timeout: 2)
+
+        // Delay delivery of the camera's first ready reply behind a previous
+        // update, then revoke the grant while that reply is still queued.
+        let camera = TestCamera()
+        let starting = Task {
+            try await client.startCamera(makeSource: { camera }) { _ in }
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !runtime.camera.isOpen, .now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(runtime.camera.isOpen)
+        host.updateInputPolicy(allowMicrophone: false, allowCamera: false)
+        XCTAssertFalse(runtime.camera.isOpen)
+        release.signal()
+        do {
+            try await starting.value
+            XCTFail("Retired camera grant became active")
+        } catch CameraCaptureError.unavailable {}
+        XCTAssertFalse(camera.didStart)
+        _ = try await client.ping()
+        await client.disconnect()
+    }
+
+    func testRevocationDoesNotWaitForSlowDeviceProbeOrAcceptItsStaleResult() async throws {
+        let checking = expectation(description: "Device check began")
+        let release = DispatchSemaphore(value: 0)
+        let runtime = TestMicrophoneHost(cameraEnabled: true, beforeProbe: {
+            checking.fulfill()
+            _ = release.wait(timeout: .now() + 5)
+        })
+        let host = SwiftDeskHost(configuration: .init(identity: DeviceIdentity(), hostName: "Inputs", port: 0,
+            runtime: runtime, policy: .init(allowMicrophone: true)))
+        let port = try await host.start()
+        defer { Task { await host.stop() } }
+        let client = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Viewer"))
+        let revoked = expectation(description: "Withdrawal arrived while probe was still blocked")
+        let stale = expectation(description: "Stale result advertised the devices again")
+        stale.isInverted = true
+        client.setCallbacks(onVideoFrame: { _ in }, onHostInputAvailability: { inputs in
+            (inputs == .init() ? revoked : stale).fulfill()
+        })
+        _ = try await client.connect(host: "127.0.0.1", port: port)
+        host.updateInputPolicy(allowMicrophone: true, allowCamera: true)
+        await fulfillment(of: [checking], timeout: 2)
+        host.updateInputPolicy(allowMicrophone: false, allowCamera: false)
+        await fulfillment(of: [revoked], timeout: 2)
+        release.signal()
+        await fulfillment(of: [stale], timeout: 0.25)
+        XCTAssertEqual(client.hostInputAvailability, .init())
+        _ = try await client.ping()
+        await client.disconnect()
+    }
+
     func testPreRefreshPeerReceivesNoUnknownMessage() async throws {
         let runtime = TestMicrophoneHost(microphoneEnabled: false)
         let host = SwiftDeskHost(configuration: .init(identity: DeviceIdentity(), hostName: "Input devices", port: 0,

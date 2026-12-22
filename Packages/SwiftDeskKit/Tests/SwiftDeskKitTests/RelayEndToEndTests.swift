@@ -196,11 +196,15 @@ final class RelayEndToEndTests: XCTestCase {
         XCTAssertEqual(info.hostDeviceID, hostID.deviceID)
         XCTAssertEqual(info.hostName, "Relay Test Mac")
         let microphone = TestMicrophone()
+        let microphoneRevoked = expectation(description: "Microphone policy revoked over relay")
         runtime.setReaders(false)
         let reading = expectation(description: "Relay delivered microphone demand")
         try await client.startMicrophone(makeSource: { microphone }, onActivityChanged: { active in
             if active { reading.fulfill() }
-        }) { error in XCTFail("Unexpected microphone error: \(error)") }
+        }) { error in
+            XCTAssertEqual(error as? MicrophoneRedirectionError, .unavailable)
+            microphoneRevoked.fulfill()
+        }
         XCTAssertFalse(microphone.didStart)
         runtime.setReaders(true)
         await fulfillment(of: [reading], timeout: 5)
@@ -211,6 +215,10 @@ final class RelayEndToEndTests: XCTestCase {
         try await client.startCamera(makeSource: { camera }) { error in XCTFail("Unexpected camera error: \(error)") }
         try camera.sendFrame()
         await fulfillment(of: [runtime.camera.frame], timeout: 5)
+        host.updateInputPolicy(allowMicrophone: false, allowCamera: true)
+        await fulfillment(of: [microphoneRevoked, runtime.flushed], timeout: 5)
+        XCTAssertFalse(microphone.isActive)
+        XCTAssertTrue(camera.isActive)
         try await checkFileUpload(client)
 
         let rtt = try await client.ping()
@@ -232,7 +240,6 @@ final class RelayEndToEndTests: XCTestCase {
         XCTAssertFalse(microphone.isActive)
         XCTAssertFalse(camera.isActive)
         await fulfillment(of: [runtime.camera.closed], timeout: 3)
-        await fulfillment(of: [runtime.flushed], timeout: 3)
         await host.stop()
     }
 
