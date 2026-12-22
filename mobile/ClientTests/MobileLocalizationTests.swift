@@ -41,7 +41,13 @@ final class MobileLocalizationTests: XCTestCase {
         XCTAssertEqual(String(localized: "Share Microphone"), table["Share Microphone"])
         XCTAssertNotNil(try strings("InfoPlist", language: language)["NSMicrophoneUsageDescription"])
         XCTAssertEqual(String(localized: "camera.share"), table["camera.share"])
-        XCTAssertEqual(String(localized: "camera.live"), table["camera.live"])
+        let states: [SessionMediaSharingState] = [.off, .authorizing, .waiting, .capturing]
+        for device in ["camera", "microphone"] {
+            for state in states {
+                let key = state.statusKey(for: device)
+                XCTAssertEqual(String(localized: String.LocalizationValue(key)), try XCTUnwrap(table[key]))
+            }
+        }
         XCTAssertEqual(String(localized: "camera.stop"), table["camera.stop"])
         XCTAssertNotNil(try strings("InfoPlist", language: language)["NSCameraUsageDescription"])
         XCTAssertEqual(MobileInputMode.trackpad.title, table["Mouse"])

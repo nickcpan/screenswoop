@@ -41,6 +41,7 @@ final class VirtualMicrophone: HostMicrophoneSink, @unchecked Sendable {
     private let writer = UUID().uuid
     private let device: AudioDeviceID
     private var active = false
+    private var renewedAt = ContinuousClock.now
 
     init() throws {
         guard let device = Self.findDevice() else { throw MicrophoneRedirectionError.unavailable }
@@ -53,10 +54,35 @@ final class VirtualMicrophone: HostMicrophoneSink, @unchecked Sendable {
         }
     }
 
+    func hasReaders() throws -> Bool {
+        try Self.lock.withLock {
+            // The driver has only an input stream. Our CFData writer never starts
+            // I/O. Ask HAL about readers in *all* processes, not just this one.
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+            )
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout.size(ofValue: running))
+            guard active, AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr,
+                  size == MemoryLayout<UInt32>.size, running <= 1 else {
+                throw MicrophoneRedirectionError.unavailable
+            }
+            // The driver recovers abandoned writers after two seconds. Renew
+            // locally when idle, without sending dummy samples over the tunnel.
+            if renewedAt.duration(to: .now) >= .seconds(1) {
+                try submit(command: 1)
+                renewedAt = .now
+            }
+            return running != 0
+        }
+    }
+
     func write(_ samples: [Float]) throws {
         try Self.lock.withLock {
             guard active, samples.count == 512 else { throw MicrophoneRedirectionError.unavailable }
             try submit(samples: samples)
+            renewedAt = .now
         }
     }
 

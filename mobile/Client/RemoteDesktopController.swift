@@ -297,7 +297,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         compactStack.addArrangedSubview(compactIcon)
         compactStack.addArrangedSubview(compactLabel)
 
-        pillButton(microphoneButton, icon: "mic.fill", title: String(localized: "Mute Microphone"),
+        pillButton(microphoneButton, icon: "mic.fill", title: String(localized: "microphone.stop"),
                    id: "session.microphone.mute", tint: .systemOrange)
         microphoneButton.isHidden = true
         microphoneButton.addAction(UIAction { [weak self] _ in
@@ -930,16 +930,18 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             .sink { [weak self] _, _ in
                 self?.updateAudioButtonUI()
             }.store(in: &subscriptions)
-        session.$microphoneStarting.combineLatest(session.$microphoneActive)
-            .sink { [weak self] starting, active in
+        session.$microphoneSharing
+            .sink { [weak self] state in
                 guard let self else { return }
-                microphoneButton.isHidden = !starting && !active
-                microphoneButton.accessibilityLabel = starting
-                    ? String(localized: "Cancel Microphone Start")
-                    : String(localized: "Mute Microphone")
+                microphoneButton.isHidden = !state.isEnabled
+                microphoneButton.accessibilityLabel = state == .authorizing
+                    ? String(localized: "microphone.cancel")
+                    : String(localized: "microphone.stop")
+                microphoneButton.accessibilityValue = String(localized: String.LocalizationValue(state.statusKey(for: "microphone")))
                 var config = microphoneButton.configuration
+                config?.baseForegroundColor = state.isCapturing ? .systemRed : (state == .waiting ? .systemOrange : .white)
                 config?.image = UIImage(
-                    systemName: starting ? "mic" : "mic.fill",
+                    systemName: state.isCapturing ? "mic.fill" : "mic",
                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
                 )
                 microphoneButton.configuration = config
@@ -954,20 +956,18 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                 present(alert, animated: true)
             }.store(in: &subscriptions)
-        session.$cameraStarting.combineLatest(session.$cameraActive)
-            .sink { [weak self] starting, active in
+        session.$cameraSharing
+            .sink { [weak self] state in
                 guard let self else { return }
-                cameraButton.isHidden = !starting && !active
-                cameraButton.accessibilityLabel = active
-                    ? String(localized: "camera.stop")
-                    : String(localized: "camera.cancel")
-                cameraButton.accessibilityValue = active
-                    ? String(localized: "camera.live")
-                    : String(localized: "camera.starting")
+                cameraButton.isHidden = !state.isEnabled
+                cameraButton.accessibilityLabel = state == .authorizing
+                    ? String(localized: "camera.cancel")
+                    : String(localized: "camera.stop")
+                cameraButton.accessibilityValue = String(localized: String.LocalizationValue(state.statusKey(for: "camera")))
                 var config = cameraButton.configuration
-                config?.baseForegroundColor = active ? .systemRed : .systemOrange
+                config?.baseForegroundColor = state.isCapturing ? .systemRed : (state == .waiting ? .systemOrange : .white)
                 config?.image = UIImage(
-                    systemName: active ? "video.fill" : "video",
+                    systemName: state.isCapturing ? "video.fill" : "video",
                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
                 )
                 cameraButton.configuration = config

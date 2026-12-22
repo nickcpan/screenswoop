@@ -501,10 +501,12 @@
 
 "Share Microphone" = "マイクを共有";
 "Microphone" = "マイク";
-"Mute Microphone" = "マイクをミュート";
-"Cancel Microphone Start" = "マイクの起動をキャンセル";
-"Starting microphone…" = "マイクを起動中…";
-"Sends this device’s microphone to the remote Mac for this session." = "このセッション中、このデバイスのマイク音声をリモート Mac に送信します。";
+"microphone.stop" = "マイクの共有を停止";
+"microphone.cancel" = "マイクの共有をキャンセル";
+"microphone.starting" = "マイクの共有を許可しています…";
+"microphone.waiting" = "マイクの共有はオンです。リモート Mac のアプリがマイクを使用するまで待機しています。";
+"microphone.live" = "マイクを使用中";
+"microphone.description" = "リモート Mac のアプリが必要なときに、このデバイスのマイクを使えるようにします。";
 "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "リモート Mac に ScreenSwoop Microphone をインストールし、「クライアントのマイク」を許可してから再接続してください。";
 "Another session is using the microphone on the remote Mac. Try again when it’s free." = "別のセッションがリモート Mac のマイクを使用しています。使用が終わってからやり直してください。";
 "Couldn’t share your microphone. Check that a microphone is connected and try again." = "マイクを共有できませんでした。マイクの接続を確認してやり直してください。";
@@ -523,11 +525,12 @@
 "camera.title" = "カメラ";
 "camera.share" = "カメラを共有";
 "camera.stop" = "カメラの共有を停止";
-"camera.cancel" = "カメラの起動をキャンセル";
-"camera.starting" = "カメラを起動中…";
+"camera.cancel" = "カメラの共有をキャンセル";
+"camera.starting" = "カメラの共有を許可しています…";
+"camera.waiting" = "カメラの共有はオンです。リモート Mac のアプリがカメラを使用するまで待機しています。";
 "camera.live" = "カメラを共有中";
 "camera.disabled" = "接続先の Mac で ScreenSwoop の「設定 → 権限」を開き、「クライアントのカメラ」の状態を確認してください。";
-"camera.description" = "このセッション中、このデバイスのカメラ映像を接続先のMacに送信します。";
+"camera.description" = "リモート Mac のアプリが必要なときに、このデバイスのカメラを使えるようにします。";
 "camera.error.permission" = "「システム設定」→「プライバシーとセキュリティ」→「カメラ」でScreenSwoopにアクセスを許可してください。";
 "camera.error.locked" = "カメラを共有する前に、接続先のMacのロックを解除してください。";
 "camera.error.busy" = "別のセッションが接続先のMacでカメラを使用しています。空いてからもう一度お試しください。";

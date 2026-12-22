@@ -196,12 +196,19 @@ final class RelayEndToEndTests: XCTestCase {
         XCTAssertEqual(info.hostDeviceID, hostID.deviceID)
         XCTAssertEqual(info.hostName, "Relay Test Mac")
         let microphone = TestMicrophone()
-        try await client.startMicrophone(source: microphone) { error in XCTFail("Unexpected microphone error: \(error)") }
+        runtime.setReaders(false)
+        let reading = expectation(description: "Relay delivered microphone demand")
+        try await client.startMicrophone(makeSource: { microphone }, onActivityChanged: { active in
+            if active { reading.fulfill() }
+        }) { error in XCTFail("Unexpected microphone error: \(error)") }
+        XCTAssertFalse(microphone.didStart)
+        runtime.setReaders(true)
+        await fulfillment(of: [reading], timeout: 5)
         try await microphone.sendTone()
         await fulfillment(of: [runtime.heard], timeout: 5)
         XCTAssertTrue(info.hostCapabilities.camera)
         let camera = TestCamera()
-        try await client.startCamera(source: camera) { error in XCTFail("Unexpected camera error: \(error)") }
+        try await client.startCamera(makeSource: { camera }) { error in XCTFail("Unexpected camera error: \(error)") }
         try camera.sendFrame()
         await fulfillment(of: [runtime.camera.frame], timeout: 5)
         try await checkFileUpload(client)

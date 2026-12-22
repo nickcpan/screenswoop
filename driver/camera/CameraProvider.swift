@@ -54,6 +54,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     private static let freshness = CMTime(value: 1, timescale: 3)
     private static let clock = CMClockGetHostTimeClock()
     private static let log = Logger(subsystem: "xyz.pan1c.remote.camera.extension", category: "Writer")
+    private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssrd_glob_0000")
 
     // CoreMediaIO delivers provider and stream requests on this same queue.
     let queue = DispatchQueue(label: "xyz.pan1c.remote.camera.streams", qos: .userInitiated)
@@ -68,6 +69,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     private var sink: CameraStream!
     private var timer: DispatchSourceTimer?
     private var sourceClients = 0
+    private var firstReaderStartedAt: CMTime?
     private var writer: CMIOExtensionClient?
     private var writerRunning = false
     private var writerGeneration: UInt64 = 0
@@ -120,11 +122,19 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         try device.addStream(sink.stream)
     }
 
-    var availableProperties: Set<CMIOExtensionProperty> { [.deviceModel] }
+    var availableProperties: Set<CMIOExtensionProperty> { [.deviceModel, Self.readersProperty] }
+
+    private var readersState: CMIOExtensionPropertyState<AnyObject> {
+        CMIOExtensionPropertyState(value: (sourceClients > 0 ? "1" : "0") as NSString,
+                                   attributes: .readOnlyPropertyAttribute)
+    }
 
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionDeviceProperties {
         let values = CMIOExtensionDeviceProperties(dictionary: [:])
         if properties.contains(.deviceModel) { values.model = "ScreenSwoop Camera" }
+        if properties.contains(Self.readersProperty) {
+            values.setPropertyState(readersState, forProperty: Self.readersProperty)
+        }
         return values
     }
 
@@ -170,6 +180,10 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     func start(_ direction: CMIOExtensionStream.Direction) throws {
         if direction == .source {
             sourceClients += 1
+            if sourceClients == 1 {
+                firstReaderStartedAt = Self.clock.time
+                device.notifyPropertiesChanged([Self.readersProperty: readersState])
+            }
         } else {
             guard writer != nil else { throw CameraExtensionError.writerUnavailable }
             writerRunning = true
@@ -179,7 +193,13 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
 
     func stop(_ direction: CMIOExtensionStream.Direction) {
         if direction == .source {
-            sourceClients = max(0, sourceClients - 1)
+            guard sourceClients > 0 else { return }
+            sourceClients -= 1
+            if sourceClients == 0 {
+                firstReaderStartedAt = nil
+                frame = nil
+                device.notifyPropertiesChanged([Self.readersProperty: readersState])
+            }
         } else {
             writerGeneration &+= 1
             writer = nil
@@ -250,7 +270,11 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
                 sequenceNumber: received.sequence, hostTimeInNanoseconds: UInt64(time.value)))
         }
 
-        guard Self.isFresh(sample.presentationTimeStamp, at: now),
+        // Continue draining the writer while idle. Display only samples submitted
+        // since the current group of readers started.
+        guard let firstReaderStartedAt,
+              Self.isFresh(sample.presentationTimeStamp, at: now),
+              CMTimeCompare(sample.presentationTimeStamp, firstReaderStartedAt) >= 0,
               let pixels = sample.imageBuffer, CVPixelBufferGetWidth(pixels) == Self.width,
               CVPixelBufferGetHeight(pixels) == Self.height,
               CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else { return }

@@ -165,7 +165,7 @@ public enum WireCodec {
         )
     }
 
-    // Upstream .audio packets carry the grant they belong to. Control messages can
+    // Upstream audio and camera packets carry the active media generation. Control messages can
     // overtake queued audio, so delayed packets must never play after re-enabling.
     public static func encodeMicrophone(_ packet: AudioPacket, generation: UInt64) -> Data {
         var data = Data()

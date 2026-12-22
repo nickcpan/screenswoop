@@ -4,10 +4,12 @@
 #if os(macOS)
 import CoreMediaIO
 import Foundation
+import SwiftDeskHostCore
 
-/// Shared by the host and activation helper. Only inspects device and stream metadata.
+/// Reads the installed extension's device and stream metadata.
 enum VirtualCameraDevice {
     private static let deviceUIDs = ["xyz.pan1c.remote.camera.device", "2078863D-B2A5-48B1-8B80-5016460C8A94"]
+    private static let readersSelector = 0x73737264 // ssrd
 
     // Register before the first enumeration. Polling alone can leave a long-lived
     // DAL client with the device list it saw before the extension was activated.
@@ -31,6 +33,7 @@ enum VirtualCameraDevice {
             guard status == noErr, let uid else { continue }
             let identifier = uid.takeRetainedValue() as String
             guard deviceUIDs.contains(where: { identifier.caseInsensitiveCompare($0) == .orderedSame }) else { continue }
+            guard (try? hasReaders(device)) != nil else { continue }
 
             var streamAddress = address(kCMIODevicePropertyStreams, scope: kCMIODevicePropertyScopeOutput)
             let outputs = objectIDs(device, address: &streamAddress)
@@ -47,6 +50,23 @@ enum VirtualCameraDevice {
             }
         }
         return nil
+    }
+
+    static func hasReaders(_ device: CMIODeviceID) throws -> Bool {
+        var property = address(readersSelector)
+        var storage: Unmanaged<CFTypeRef>?
+        var used: UInt32 = 0
+        let size = UInt32(MemoryLayout.size(ofValue: storage))
+        let status = CMIOObjectGetPropertyData(device, &property, 0, nil, size, &used, &storage)
+        guard status == noErr, let value = storage?.takeRetainedValue(),
+              used == size, CFGetTypeID(value) == CFStringGetTypeID() else {
+            throw CameraRedirectionError.unavailable
+        }
+        switch value as? String {
+        case "0": return false
+        case "1": return true
+        default: throw CameraRedirectionError.unavailable
+        }
     }
 
     private static func objectIDs(_ object: CMIOObjectID, address: inout CMIOObjectPropertyAddress) -> [CMIOObjectID] {

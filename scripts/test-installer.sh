@@ -102,6 +102,7 @@ def entitlements(bundle):
 with (manager / 'Contents/Info.plist').open('rb') as fp:
     helper_info = plistlib.load(fp)
 assert helper_info['LSBackgroundOnly'] is True and helper_info['ScreenSwoopCameraIPCVersion'] == 1
+assert helper_info['ScreenSwoopCameraReportsReaders'] is True
 assert helper_info['CFBundleExecutable'] == 'ScreenSwoopCamera'
 privilege = 'com.apple.developer.system-extension.install'
 assert privilege not in entitlements(app) and entitlements(manager)[privilege] is True

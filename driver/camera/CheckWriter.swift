@@ -5,10 +5,16 @@ import CoreVideo
 import Foundation
 import SwiftDeskHostFull
 
+private struct UnexpectedReader: LocalizedError {
+    var errorDescription: String? {
+        "The writer reported an active reader. Close other apps using ScreenSwoop Camera before running this check."
+    }
+}
+
 // Smoke test for the signed development host. Only opens the virtual camera's sink.
 // Exercise repeated connection and send enough frames to catch a queue that never drains.
 guard VirtualCamera.isAvailable else {
-    print("ScreenSwoop Camera is not published. Check Camera Extensions in System Settings.")
+    print("A compatible ScreenSwoop Camera is unavailable. Check the installed extension version and Camera Extensions in System Settings.")
     exit(2)
 }
 
@@ -29,12 +35,13 @@ do {
         let camera = try VirtualCamera()
         defer { camera.close() }
         for _ in 0..<36 {
+            guard try !camera.hasReaders() else { throw UnexpectedReader() }
             try camera.write(buffer)
             Thread.sleep(forTimeInterval: 1.0 / 15.0)
         }
     }
-    print("ScreenSwoop Camera accepted two connections and 72 synthetic frames.")
+    print("ScreenSwoop Camera accepted two writer connections and 72 synthetic frames while reporting no readers.")
 } catch {
-    print("Could not stream to ScreenSwoop Camera: \(error)")
+    print("Could not stream to ScreenSwoop Camera: \(error.localizedDescription)")
     exit(4)
 }

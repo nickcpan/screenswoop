@@ -34,6 +34,7 @@ cat > "$contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSBackgroundOnly</key><true/>
     <key>ScreenSwoopCameraIPCVersion</key><integer>1</integer>
+    <key>ScreenSwoopCameraReportsReaders</key><true/>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$build</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

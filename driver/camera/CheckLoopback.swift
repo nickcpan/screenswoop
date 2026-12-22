@@ -170,7 +170,7 @@ private func inspect(_ image: CVPixelBuffer) throws -> (Pattern, String) {
 }
 
 private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue,
-                    write: (() throws -> Void)? = nil) throws {
+                    onlyExpectedPattern: Bool = false, write: (() throws -> Void)? = nil) throws {
     let start = ProcessInfo.processInfo.systemUptime
     let deadline = start + 5
     let writeInterval = 1.0 / 15.0
@@ -200,6 +200,9 @@ private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue
             }
             let (observed, description) = try inspect(image)
             format = description
+            if onlyExpectedPattern, observed != pattern {
+                throw ProbeError("\(phase): unexpected \(observed.rawValue) frame on \(format).")
+            }
             counts[observed, default: 0] += 1
             consecutiveMatches = observed == pattern ? consecutiveMatches + 1 : 0
             if consecutiveMatches == 3 {
@@ -214,6 +217,18 @@ private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue
     throw ProbeError("\(phase): timed out waiting for three consecutive \(pattern.rawValue) frames. "
         + "Source format: \(format). Observed: \(summary.isEmpty ? "no image frames" : summary). "
         + "Samples missing an image: \(missingImages).")
+}
+
+private func expectReaders(_ expected: Bool, from camera: VirtualCamera, phase: String) throws {
+    let deadline = ProcessInfo.processInfo.systemUptime + 5
+    repeat {
+        if try camera.hasReaders() == expected {
+            print("\(phase): verified reader state \(expected).")
+            return
+        }
+        Thread.sleep(forTimeInterval: 0.005)
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    throw ProbeError("\(phase): timed out waiting for reader state \(expected).")
 }
 
 private func checkLoopback() throws {
@@ -232,24 +247,49 @@ private func checkLoopback() throws {
         CMIOStreamCopyBufferQueue(stream, nil, nil, &unregisteredQueue)
         unregisteredQueue?.release()
     }
-    let startStatus = CMIODeviceStartStream(device, stream)
-    guard startStatus == noErr else {
-        throw ProbeError("Could not start the virtual camera's source stream (OSStatus \(startStatus)).")
-    }
-    defer { CMIODeviceStopStream(device, stream) }
-
-    try expect(.black, phase: "Before writing", from: queue)
-    let first = try syntheticFrame(magentaOnLeft: true)
-    let second = try syntheticFrame(magentaOnLeft: false)
     let camera: VirtualCamera
     do {
         camera = try VirtualCamera()
     } catch {
-        throw ProbeError("Could not open the ScreenSwoop Camera writer. Check same-team signing and other writers: \(error)")
+        throw ProbeError("Could not open the ScreenSwoop Camera writer. Check the installed extension version, same-team signing, and other writers: \(error)")
     }
     defer { camera.close() }
+
+    var sourceStarted = false
+    func startSource() throws {
+        let status = CMIODeviceStartStream(device, stream)
+        guard status == noErr else {
+            throw ProbeError("Could not start the virtual camera's source stream (OSStatus \(status)).")
+        }
+        sourceStarted = true
+    }
+    defer {
+        if sourceStarted { CMIODeviceStopStream(device, stream) }
+    }
+
+    try expectReaders(false, from: camera, phase: "Writer only")
+    try startSource()
+    try expectReaders(true, from: camera, phase: "After starting the reader")
+    try expect(.black, phase: "Before writing", from: queue)
+    let first = try syntheticFrame(magentaOnLeft: true)
+    let second = try syntheticFrame(magentaOnLeft: false)
     try expect(.magentaCyan, phase: "First pattern", from: queue) { try camera.write(first) }
     try expect(.cyanMagenta, phase: "Swapped pattern", from: queue) { try camera.write(second) }
+
+    let stopStatus = CMIODeviceStopStream(device, stream)
+    guard stopStatus == noErr else {
+        throw ProbeError("Could not stop the virtual camera's source stream (OSStatus \(stopStatus)).")
+    }
+    sourceStarted = false
+    try expectReaders(false, from: camera, phase: "After stopping the reader")
+    while let element = CMSimpleQueueDequeue(queue) {
+        Unmanaged<CMSampleBuffer>.fromOpaque(element).release()
+    }
+    try camera.write(second)
+    try startSource()
+    try expectReaders(true, from: camera, phase: "After restarting the reader")
+    try expect(.black, phase: "After restarting the reader", from: queue, onlyExpectedPattern: true)
+    try expect(.magentaCyan, phase: "New pattern after restart", from: queue) { try camera.write(first) }
     camera.close()
     try expect(.black, phase: "After closing the writer", from: queue)
 }

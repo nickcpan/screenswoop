@@ -8,13 +8,14 @@ import XCTest
 @testable import SwiftDeskCore
 @testable import SwiftDeskHostCore
 
-final class TestCamera: CameraSource, @unchecked Sendable {
+final class TestCamera: InputSource, @unchecked Sendable {
     private let lock = NSLock()
     private var callback: (@Sendable (Data) -> Void)?
     private var started = false
     private let authorizeOperation: @Sendable () async throws -> Void
 
     var didStart: Bool { lock.withLock { started } }
+    var frameCallback: (@Sendable (Data) -> Void)? { lock.withLock { callback } }
     var isActive: Bool { lock.withLock { callback != nil } }
 
     init(authorize: @escaping @Sendable () async throws -> Void = {}) {
@@ -49,6 +50,19 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
     let closed = XCTestExpectation(description: "Camera released its sink")
     private let lock = NSLock()
     private var opened = false
+    private var readers: Bool? = true
+
+    func setReaders(_ value: Bool?) { lock.withLock { readers = value } }
+
+    func hasReaders() throws -> Bool {
+        try lock.withLock {
+            guard let readers else { throw TestError.readFailed }
+            return readers
+        }
+    }
+
+    private enum TestError: Error { case readFailed }
+
     private var count = 0
     private var closes = 0
 
@@ -158,7 +172,7 @@ final class CameraRedirectionTests: XCTestCase {
             }.value
         }
         let startup = Task {
-            try await client.startCamera(source: camera) { _ in XCTFail("Unexpected callback") }
+            try await client.startCamera(makeSource: { camera }) { _ in XCTFail("Unexpected callback") }
         }
         defer {
             startup.cancel()
@@ -182,14 +196,14 @@ final class CameraRedirectionTests: XCTestCase {
         await client.disconnect()
     }
 
-    func testIdleCameraGrantTimesOutAndCannotBeReused() async throws {
+    func testRequestedCameraWithoutMediaTimesOutAndCannotBeReused() async throws {
         let runtime = TestMicrophoneHost(cameraEnabled: true)
         let receiver = CameraReceiver(initialMediaTimeout: .milliseconds(100))
         let revoked = expectation(description: "Host revoked the camera grant without a frame")
         XCTAssertEqual(receiver.start(1, runtime: runtime) { status in
             XCTAssertEqual(status, .unavailable)
             revoked.fulfill()
-        }, .ready)
+        }, .ready(mediaGeneration: 1))
         await fulfillment(of: [runtime.camera.closed, revoked], timeout: 3)
         XCTAssertEqual(receiver.start(1, runtime: runtime) { _ in XCTFail("Stale grant was reused") }, .unavailable)
         let otherLease = try runtime.openCamera()
@@ -201,14 +215,14 @@ final class CameraRedirectionTests: XCTestCase {
         let receiver = CameraReceiver()
         receiver.stop(1)
         XCTAssertEqual(receiver.start(1, runtime: runtime) { _ in }, .unavailable)
-        XCTAssertEqual(receiver.start(2, runtime: runtime) { _ in }, .ready)
+        XCTAssertEqual(receiver.start(2, runtime: runtime) { _ in }, .ready(mediaGeneration: 1))
         XCTAssertFalse(receiver.stop(1))
         XCTAssertEqual(CameraReceiver().start(1, runtime: runtime) { _ in }, .busy)
         let jpeg = try TestCamera.jpeg()
-        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 1))
+        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 99))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(runtime.camera.frameCount, 0)
-        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 2))
+        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 1))
         await fulfillment(of: [runtime.camera.frame], timeout: 3)
         XCTAssertTrue(receiver.stop(2))
         receiver.close()
@@ -227,7 +241,7 @@ final class CameraRedirectionTests: XCTestCase {
         let camera = TestCamera()
         XCTAssertFalse(camera.didStart)
         let revoked = expectation(description: "Screen lock revoked the camera grant")
-        try await client.startCamera(source: camera) { error in
+        try await client.startCamera(makeSource: { camera }) { error in
             XCTAssertEqual(error as? CameraCaptureError, .locked)
             revoked.fulfill()
         }
@@ -239,7 +253,7 @@ final class CameraRedirectionTests: XCTestCase {
         XCTAssertFalse(camera.isActive)
         let deniedCamera = TestCamera()
         do {
-            try await client.startCamera(source: deniedCamera) { _ in XCTFail("Unexpected callback") }
+            try await client.startCamera(makeSource: { deniedCamera }) { _ in XCTFail("Unexpected callback") }
             XCTFail("The host granted a camera while locked")
         } catch CameraCaptureError.locked {}
         XCTAssertFalse(deniedCamera.didStart)
@@ -258,7 +272,7 @@ final class CameraRedirectionTests: XCTestCase {
         XCTAssertFalse(info.hostCapabilities.camera)
         let camera = TestCamera()
         do {
-            try await client.startCamera(source: camera) { _ in XCTFail("Unexpected callback") }
+            try await client.startCamera(makeSource: { camera }) { _ in XCTFail("Unexpected callback") }
             XCTFail("Camera started without host policy")
         } catch CameraCaptureError.unavailable {}
         XCTAssertFalse(camera.didStart)

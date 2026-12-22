@@ -13,6 +13,20 @@ import VideoToolbox
 
 private let displayLogger = Logger(subsystem: "xyz.pan1c.remote", category: "display")
 
+enum SessionMediaSharingState: String {
+    case off = "description"
+    case authorizing = "starting"
+    case waiting
+    case capturing = "live"
+
+    var isEnabled: Bool { self != .off }
+    var isCapturing: Bool { self == .capturing }
+
+    func statusKey(for device: String) -> String {
+        "\(device).\(rawValue)"
+    }
+}
+
 struct RemoteDisplay: Decodable, Identifiable, Equatable {
     let displayID: UInt32
     var id: Int32 { Int32(bitPattern: displayID) }
@@ -163,12 +177,10 @@ final class MobileSession: ObservableObject {
     @Published private(set) var inputAllowed = false
     @Published private(set) var audioAllowed = true
     @Published private(set) var cameraAllowed = false
-    @Published private(set) var cameraStarting = false
-    @Published private(set) var cameraActive = false
+    @Published private(set) var cameraSharing = SessionMediaSharingState.off
     @Published private(set) var cameraError: String?
     @Published private(set) var microphoneAllowed = false
-    @Published private(set) var microphoneStarting = false
-    @Published private(set) var microphoneActive = false
+    @Published private(set) var microphoneSharing = SessionMediaSharingState.off
     @Published private(set) var microphoneError: String?
     @Published private(set) var audioEnabled = true
     @Published private(set) var supportsFocus = false
@@ -758,17 +770,22 @@ final class MobileSession: ObservableObject {
 
         let request = UUID()
         cameraRequest = request
-        cameraStarting = true
+        cameraSharing = .authorizing
         cameraStartTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
-                try await client.startCamera { [weak self] error in
+                try await client.startCamera(onActivityChanged: { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.cameraRequest == request,
+                              self.cameraSharing != .authorizing, let client = self.activeClient else { return }
+                        self.cameraSharing = client.isCameraCapturing ? .capturing : .waiting
+                    }
+                }, onFailure: { [weak self] error in
                     Task { @MainActor in self?.handleCameraFailure(error, request: request) }
-                }
+                })
                 guard let self, self.cameraRequest == request else { return }
                 self.cameraStartTask = nil
-                self.cameraActive = true
-                self.cameraStarting = false
+                self.cameraSharing = client.isCameraCapturing ? .capturing : .waiting
             } catch {
                 self?.handleCameraFailure(error, request: request)
             }
@@ -781,8 +798,7 @@ final class MobileSession: ObservableObject {
         cameraStartTask?.cancel()
         cameraStartTask = nil
         activeClient?.stopCamera()
-        cameraStarting = false
-        cameraActive = false
+        cameraSharing = .off
     }
 
     private func handleCameraFailure(_ error: Error, request: UUID) {
@@ -815,17 +831,22 @@ final class MobileSession: ObservableObject {
 
         let request = UUID()
         microphoneRequest = request
-        microphoneStarting = true
+        microphoneSharing = .authorizing
         microphoneStartTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
-                try await client.startMicrophone { [weak self] error in
+                try await client.startMicrophone(onActivityChanged: { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.microphoneRequest == request,
+                              self.microphoneSharing != .authorizing, let client = self.activeClient else { return }
+                        self.microphoneSharing = client.isMicrophoneCapturing ? .capturing : .waiting
+                    }
+                }, onFailure: { [weak self] error in
                     Task { @MainActor in self?.handleMicrophoneFailure(error, request: request) }
-                }
+                })
                 guard let self, self.microphoneRequest == request else { return }
                 self.microphoneStartTask = nil
-                self.microphoneStarting = false
-                self.microphoneActive = true
+                self.microphoneSharing = client.isMicrophoneCapturing ? .capturing : .waiting
             } catch {
                 self?.handleMicrophoneFailure(error, request: request)
             }
@@ -838,8 +859,7 @@ final class MobileSession: ObservableObject {
         microphoneStartTask?.cancel()
         microphoneStartTask = nil
         activeClient?.stopMicrophone()
-        microphoneStarting = false
-        microphoneActive = false
+        microphoneSharing = .off
     }
 
     private func handleMicrophoneFailure(_ error: Error, request: UUID) {

@@ -818,23 +818,25 @@ private final class ActivePeerSession: @unchecked Sendable {
             }
             trackTask(task)
         case .microphoneStart(let id):
-            let status: MicrophoneStatus = lock.withLock {
+            let status: InputSharingStatus = lock.withLock {
                 guard !stopped, effectiveCapabilities.microphone else { return .unavailable }
-                return microphone.start(id, runtime: config.runtime) { [weak self] in
-                    try? await self?.sendControl(.microphoneStatus(generation: id, status: .unavailable))
+                return microphone.start(id, runtime: config.runtime) { [weak self] status in
+                    try? await self?.sendControl(.microphoneStatus(generation: id, status: status))
                 }
             }
             try await sendControl(.microphoneStatus(generation: id, status: status))
+            microphone.didSendInitialStatus(id)
         case .microphoneStop(let id):
             microphone.stop(id)
         case .cameraStart(let id):
-            let status: CameraStatus = lock.withLock {
+            let status: InputSharingStatus = lock.withLock {
                 guard !stopped, effectiveCapabilities.camera else { return .unavailable }
                 return camera.start(id, runtime: config.runtime) { [weak self] status in
                     try? await self?.sendControl(.cameraStatus(generation: id, status: status))
                 }
             }
             try await sendControl(.cameraStatus(generation: id, status: status))
+            camera.didSendInitialStatus(id)
         case .cameraStop(let id):
             camera.stop(id)
         case .input(let event):
@@ -990,6 +992,20 @@ private final class ActivePeerSession: @unchecked Sendable {
                         }
                         if locked, let id = self?.camera.suspend() {
                             try? await self?.sendControl(.cameraStatus(generation: id, status: .locked))
+                        }
+                        if !locked, checksInputDevices {
+                            do {
+                                if let (id, status) = self?.microphone.refreshDemand() {
+                                    try await self?.sendControl(.microphoneStatus(generation: id, status: status))
+                                }
+                                if let (id, status) = self?.camera.refreshDemand() {
+                                    try await self?.sendControl(.cameraStatus(generation: id, status: status))
+                                }
+                            } catch {
+                                // A lost pause must never leave the peer streaming.
+                                self?.tunnel.close()
+                                return
+                            }
                         }
                         if locked != reportedLocked {
                             switch requests.continuation.yield(.screenLockChanged) {

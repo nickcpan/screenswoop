@@ -4,6 +4,6 @@
 "NSScreenCaptureUsageDescription" = "ScreenSwoop は、許可したリモート接続にこの Mac の画面を共有します。";
 "NSAppleEventsUsageDescription" = "ScreenSwoop は Apple イベントを使ってヘルパーサービスを管理します。";
 
-"NSMicrophoneUsageDescription" = "セッション中に「マイクを共有」をオンにすると、ScreenSwoop はマイクの音声をリモート Mac に送信します。";
+"NSMicrophoneUsageDescription" = "「マイクを共有」がオンの状態でリモート Mac のアプリがマイクを使用すると、ScreenSwoop はマイクの音声を共有します。";
 
-"NSCameraUsageDescription" = "セッション中に「カメラを共有」をオンにすると、ScreenSwoopがカメラの映像を接続先のMacに送信します。";
+"NSCameraUsageDescription" = "「カメラを共有」がオンの状態でリモート Mac のアプリがカメラを使用すると、ScreenSwoop はカメラの映像を共有します。";

@@ -261,8 +261,12 @@ public struct CursorShape: Codable, Sendable, Equatable {
     }
 }
 
-public enum MicrophoneStatus: String, Codable, Sendable, Equatable {
-    case ready, busy, unavailable, locked
+/// The sharing request can stay granted across multiple periods of actual use.
+/// Media packets carry the current period's ID, never the outer request ID.
+public enum InputSharingStatus: Codable, Sendable, Equatable {
+    case standby
+    case ready(mediaGeneration: UInt64)
+    case busy, unavailable, locked
 }
 
 public enum MicrophoneRedirectionError: Error, LocalizedError, Sendable {
@@ -275,10 +279,6 @@ public enum MicrophoneRedirectionError: Error, LocalizedError, Sendable {
         case .unavailable: "ScreenSwoop Microphone is unavailable on the remote Mac."
         }
     }
-}
-
-public enum CameraStatus: String, Codable, Sendable, Equatable {
-    case ready, busy, unavailable, locked
 }
 
 /// Control-channel messages serialized over the QUIC control stream.
@@ -298,13 +298,13 @@ public enum ControlMessage: Codable, Sendable, Equatable {
     case updateBitrate(bps: Int)
     case updateFPS(fps: Int)
 
-    // Only a client may initiate capture. Generations increase with every unmute.
+    // Only a client can grant sharing. Each explicit request has a new generation.
     case microphoneStart(generation: UInt64)
     case microphoneStop(generation: UInt64)
-    case microphoneStatus(generation: UInt64, status: MicrophoneStatus)
+    case microphoneStatus(generation: UInt64, status: InputSharingStatus)
     case cameraStart(generation: UInt64)
     case cameraStop(generation: UInt64)
-    case cameraStatus(generation: UInt64, status: CameraStatus)
+    case cameraStatus(generation: UInt64, status: InputSharingStatus)
     case hostInputAvailability(HostInputAvailability)
 
     // Interactive events

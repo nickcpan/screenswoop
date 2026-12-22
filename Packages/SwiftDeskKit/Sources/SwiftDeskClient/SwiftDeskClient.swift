@@ -249,18 +249,29 @@ public final class SwiftDeskClient: @unchecked Sendable {
         }
     }
 
-    public func startMicrophone(onFailure: @escaping @Sendable (Error) -> Void) async throws {
-        try await startMicrophone(source: MicrophoneCapture(), onFailure: onFailure)
+    public var isMicrophoneCapturing: Bool { lock.withLock { microphone }?.isCapturing == true }
+
+    /// Enables sharing for this session. The physical device may remain in standby.
+    public func startMicrophone(
+        onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async throws {
+        try await startMicrophone(makeSource: { MicrophoneCapture() }, onActivityChanged: onActivityChanged, onFailure: onFailure)
     }
 
-    func startMicrophone(source: any MicrophoneSource, onFailure: @escaping @Sendable (Error) -> Void) async throws {
+    func startMicrophone(
+        makeSource: @escaping @Sendable () -> MicrophoneUplink.Source,
+        onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async throws {
         try Task.checkCancellation()
         let uplink = try lock.withLock {
             guard microphoneAllowed, let activeTunnel else { throw MicrophoneRedirectionError.unavailable }
             guard microphone == nil else { throw MicrophoneRedirectionError.busy }
             let id = nextMicrophoneGeneration
             nextMicrophoneGeneration &+= 1
-            let uplink = MicrophoneUplink(generation: id, tunnel: activeTunnel, source: source) { [weak self] error in
+            let uplink = MicrophoneUplink(generation: id, tunnel: activeTunnel, makeSource: makeSource,
+                onActivityChanged: onActivityChanged) { [weak self] error in
                 if self?.stopMicrophone(generation: id) == true { onFailure(error) }
             }
             microphone = uplink
@@ -290,18 +301,29 @@ public final class SwiftDeskClient: @unchecked Sendable {
         return retiring != nil
     }
 
-    public func startCamera(onFailure: @escaping @Sendable (Error) -> Void) async throws {
-        try await startCamera(source: CameraCapture(), onFailure: onFailure)
+    public var isCameraCapturing: Bool { lock.withLock { camera }?.isCapturing == true }
+
+    /// Enables sharing for this session. The physical device may remain in standby.
+    public func startCamera(
+        onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async throws {
+        try await startCamera(makeSource: { CameraCapture() }, onActivityChanged: onActivityChanged, onFailure: onFailure)
     }
 
-    func startCamera(source: any CameraSource, onFailure: @escaping @Sendable (Error) -> Void) async throws {
+    func startCamera(
+        makeSource: @escaping @Sendable () -> CameraUplink.Source,
+        onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async throws {
         let uplink = try lock.withLock {
             try Task.checkCancellation()
             guard cameraAllowed, let activeTunnel else { throw CameraCaptureError.unavailable }
             guard camera == nil else { throw CameraCaptureError.busy }
             let id = nextCameraGeneration
             nextCameraGeneration &+= 1
-            let uplink = CameraUplink(generation: id, tunnel: activeTunnel, source: source) { [weak self] error in
+            let uplink = CameraUplink(generation: id, tunnel: activeTunnel, makeSource: makeSource,
+                onActivityChanged: onActivityChanged) { [weak self] error in
                 if self?.stopCamera(generation: id) == true { onFailure(error) }
             }
             camera = uplink
@@ -545,12 +567,12 @@ public final class SwiftDeskClient: @unchecked Sendable {
             return false
 
         case .microphoneStatus(let id, let status):
-            let uplink = lock.withLock { microphone }
+            let uplink = lock.withLock { activeTunnel === tunnel ? microphone : nil }
             if uplink?.generation == id { uplink?.receive(status) }
             return false
 
         case .cameraStatus(let id, let status):
-            let uplink = lock.withLock { camera }
+            let uplink = lock.withLock { activeTunnel === tunnel ? camera : nil }
             if uplink?.generation == id { uplink?.receive(status) }
             return false
 

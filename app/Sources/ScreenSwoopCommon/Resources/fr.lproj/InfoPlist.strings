@@ -4,6 +4,6 @@
 "NSScreenCaptureUsageDescription" = "ScreenSwoop partage l’écran de ce Mac avec une connexion distante que vous autorisez.";
 "NSAppleEventsUsageDescription" = "ScreenSwoop utilise des événements Apple pour gérer son service d’assistance.";
 
-"NSMicrophoneUsageDescription" = "ScreenSwoop envoie le son de votre microphone au Mac distant lorsque vous activez le partage du microphone dans une session.";
+"NSMicrophoneUsageDescription" = "ScreenSwoop partage le son de votre microphone lorsque le partage est activé et qu’une app sur le Mac distant utilise le microphone.";
 
-"NSCameraUsageDescription" = "ScreenSwoop envoie la vidéo de votre caméra au Mac distant lorsque vous activez « Partager la caméra » dans une session.";
+"NSCameraUsageDescription" = "ScreenSwoop partage la vidéo de votre caméra lorsque le partage est activé et qu’une app sur le Mac distant utilise la caméra.";

@@ -36,16 +36,14 @@ final class RemoteAudioTests: XCTestCase {
         client.simulatePreviewSessionConnected(session: UUID())
 
         XCTAssertFalse(client.remoteMicrophoneAllowed)
-        XCTAssertFalse(client.microphoneStarting)
-        XCTAssertFalse(client.microphoneActive)
+        XCTAssertEqual(client.microphoneSharing, .off)
 
         client.setSessionMicrophoneEnabled(true)
-        XCTAssertFalse(client.microphoneStarting)
-        XCTAssertFalse(client.microphoneActive)
+        XCTAssertEqual(client.microphoneSharing, .off)
         XCTAssertTrue(client.sessionAudioEnabled)
 
         client.closeSession()
-        XCTAssertFalse(client.microphoneActive)
+        XCTAssertEqual(client.microphoneSharing, .off)
         XCTAssertNil(client.microphoneError)
     }
 
@@ -56,24 +54,26 @@ final class RemoteAudioTests: XCTestCase {
         client.simulatePreviewSessionConnected(session: UUID())
 
         XCTAssertFalse(client.remoteCameraAllowed)
-        XCTAssertFalse(client.cameraStarting)
-        XCTAssertFalse(client.cameraActive)
+        XCTAssertEqual(client.cameraSharing, .off)
 
         client.setSessionCameraEnabled(true)
-        XCTAssertFalse(client.cameraStarting)
-        XCTAssertFalse(client.cameraActive)
+        XCTAssertEqual(client.cameraSharing, .off)
         XCTAssertNil(client.cameraError)
         XCTAssertTrue(client.sessionAudioEnabled)
-        XCTAssertFalse(client.microphoneActive)
+        XCTAssertEqual(client.microphoneSharing, .off)
 
         client.closeSession()
-        XCTAssertFalse(client.cameraActive)
+        XCTAssertEqual(client.cameraSharing, .off)
     }
 
-    func testCameraStringsResolveAcrossAllLanguages() {
+    func testMediaSharingStringsResolveAcrossAllLanguages() {
         for language in AppLanguage.supported {
             let l10n = Localization(language)
-            for key in ["camera.share", "camera.live", "camera.stop", "camera.error.permission"] {
+            let devices = ["camera", "microphone"]
+            let states: [SessionMediaSharingState] = [.off, .authorizing, .waiting, .capturing]
+            let statusKeys = devices.flatMap { device in states.map { $0.statusKey(for: device) } }
+            let actionKeys = ["camera.share", "camera.stop", "camera.cancel", "camera.error.permission", "microphone.stop", "microphone.cancel"]
+            for key in statusKeys + actionKeys {
                 XCTAssertNotEqual(l10n(key), key, "\(language.rawValue) missing \(key)")
             }
         }
@@ -91,7 +91,6 @@ final class RemoteAudioTests: XCTestCase {
             "Client microphone",
             "Install ScreenSwoop Microphone…",
             "Unlock the remote Mac before sharing your microphone.",
-            "Mute Microphone",
             "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.",
         ]
         for language in AppLanguage.supported {

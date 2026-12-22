@@ -4,6 +4,6 @@
 "NSScreenCaptureUsageDescription" = "ScreenSwoop gibt den Bildschirm dieses Macs für eine von dir autorisierte Remoteverbindung frei.";
 "NSAppleEventsUsageDescription" = "ScreenSwoop verwendet Apple-Events, um seinen Hilfsdienst zu verwalten.";
 
-"NSMicrophoneUsageDescription" = "ScreenSwoop sendet dein Mikrofonsignal an den entfernten Mac, wenn du in einer Sitzung die Mikrofonfreigabe aktivierst.";
+"NSMicrophoneUsageDescription" = "ScreenSwoop teilt den Ton deines Mikrofons, wenn die Mikrofonfreigabe aktiviert ist und eine App auf dem entfernten Mac das Mikrofon verwendet.";
 
-"NSCameraUsageDescription" = "ScreenSwoop sendet dein Kamerabild an den entfernten Mac, wenn du in einer Sitzung „Kamera teilen“ aktivierst.";
+"NSCameraUsageDescription" = "ScreenSwoop teilt das Bild deiner Kamera, wenn die Kamerafreigabe aktiviert ist und eine App auf dem entfernten Mac die Kamera verwendet.";

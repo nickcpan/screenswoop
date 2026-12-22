@@ -31,11 +31,11 @@ final class HostInputAvailabilityTests: XCTestCase {
         let mic = TestMicrophone()
         let camera = TestCamera()
         do {
-            try await client.startMicrophone(source: mic) { _ in XCTFail("Unadvertised microphone failure") }
+            try await client.startMicrophone(makeSource: { mic }) { _ in XCTFail("Unadvertised microphone failure") }
             XCTFail("Microphone became active before device availability")
         } catch MicrophoneRedirectionError.unavailable {}
         do {
-            try await client.startCamera(source: camera) { _ in XCTFail("Unadvertised camera failure") }
+            try await client.startCamera(makeSource: { camera }) { _ in XCTFail("Unadvertised camera failure") }
             XCTFail("Camera became active before device availability")
         } catch CameraCaptureError.unavailable {}
 
@@ -46,11 +46,11 @@ final class HostInputAvailabilityTests: XCTestCase {
         XCTAssertFalse(camera.didStart)
         let microphoneRevoked = expectation(description: "Microphone capture stopped when host device disappeared")
         let cameraRevoked = expectation(description: "Camera capture stopped when host device disappeared")
-        try await client.startMicrophone(source: mic) { error in
+        try await client.startMicrophone(makeSource: { mic }) { error in
             XCTAssertEqual(error as? MicrophoneRedirectionError, .unavailable)
             microphoneRevoked.fulfill()
         }
-        try await client.startCamera(source: camera) { error in
+        try await client.startCamera(makeSource: { camera }) { error in
             XCTAssertEqual(error as? CameraCaptureError, .unavailable)
             cameraRevoked.fulfill()
         }
@@ -113,7 +113,7 @@ final class HostInputAvailabilityTests: XCTestCase {
                 case .hostInputAvailability:
                     return XCTFail("Sent an unknown availability message to a pre-refresh peer")
                 case .cameraStatus(let responseGeneration, let status) where responseGeneration == generation:
-                    if status == .ready { return }
+                    if case .ready = status { return }
                 default: continue
                 }
                 break

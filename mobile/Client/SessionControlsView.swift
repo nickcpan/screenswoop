@@ -425,14 +425,15 @@ struct SessionControlsView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(isOn: Binding(
-                        get: { session.microphoneStarting || session.microphoneActive },
+                        get: { session.microphoneSharing.isEnabled },
                         set: { session.setMicrophoneEnabled($0) }
                     )) {
-                        Label("Share Microphone", systemImage: session.microphoneActive ? "mic.fill" : "mic")
+                        Label("Share Microphone", systemImage: session.microphoneSharing.isCapturing ? "mic.fill" : "mic")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                     }
                     .disabled(!session.microphoneAllowed || session.phase != .viewing)
+                    .accessibilityHint(Text(LocalizedStringKey(session.microphoneSharing.statusKey(for: "microphone"))))
                     .accessibilityIdentifier("session.microphone.share")
 
                     Group {
@@ -440,10 +441,9 @@ struct SessionControlsView: View {
                             Text(error).foregroundStyle(.orange)
                         } else if !session.microphoneAllowed {
                             Text("Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.")
-                        } else if session.microphoneStarting {
-                            Text("Starting microphone…")
                         } else {
-                            Text("Sends this device’s microphone to the remote Mac for this session.")
+                            Text(LocalizedStringKey(session.microphoneSharing.statusKey(for: "microphone")))
+                                .foregroundStyle(session.microphoneSharing.isCapturing ? Color.red : Color.secondary)
                         }
                     }
                     .font(.caption2)
@@ -454,14 +454,15 @@ struct SessionControlsView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(isOn: Binding(
-                        get: { session.cameraStarting || session.cameraActive },
+                        get: { session.cameraSharing.isEnabled },
                         set: { session.setCameraEnabled($0) }
                     )) {
-                        Label("camera.share", systemImage: session.cameraActive ? "video.fill" : "video")
+                        Label("camera.share", systemImage: session.cameraSharing.isCapturing ? "video.fill" : "video")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                     }
                     .disabled(!session.cameraAllowed || session.phase != .viewing)
+                    .accessibilityHint(Text(LocalizedStringKey(session.cameraSharing.statusKey(for: "camera"))))
                     .accessibilityIdentifier("session.camera.share")
 
                     Group {
@@ -469,12 +470,9 @@ struct SessionControlsView: View {
                             Text(error).foregroundStyle(.orange)
                         } else if !session.cameraAllowed {
                             Text("camera.disabled")
-                        } else if session.cameraStarting {
-                            Text("camera.starting")
-                        } else if session.cameraActive {
-                            Text("camera.live").foregroundStyle(.red)
                         } else {
-                            Text("camera.description")
+                            Text(LocalizedStringKey(session.cameraSharing.statusKey(for: "camera")))
+                                .foregroundStyle(session.cameraSharing.isCapturing ? Color.red : Color.secondary)
                         }
                     }
                     .font(.caption2)

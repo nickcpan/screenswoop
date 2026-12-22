@@ -50,7 +50,7 @@ Use builds with microphone sharing on both devices. The shared Mac needs Direct.
 
 If the device is still missing, choose **Reload Microphone…** in **Settings → Permissions**. This runs the optional installer again and briefly interrupts audio. Reopen any app that still lists the old inputs. If the driver still fails to load, try restarting the shared Mac.
 
-The toolbar shows an orange microphone during sharing. Click or tap it to stop. Sharing starts off on every connection. Only one session can send microphone audio at a time. It stops on disconnect, host screen lock, an input interruption or a switch to the background on iPhone or iPad. Unlock or reconnect as needed and turn sharing back on manually.
+An orange outline means the microphone is waiting. A filled red icon means it is capturing. The controller opens the physical microphone and sends audio only while an app reads **ScreenSwoop Microphone**. A level meter or a muted call may still keep the input open. When the last reader closes it, the controller stops capturing and waits. Click or tap the toolbar icon to turn sharing off completely. Sharing starts off on every connection. Only one session can reserve the microphone at a time. It stops on disconnect, host screen lock, an input interruption or a switch to the background on iPhone or iPad. Unlock or reconnect as needed and turn sharing back on manually.
 
 Other apps with access to this system input can also receive the sound. Share only with a trusted Mac. Use headphones when playing remote sound to reduce echo. If you selected the virtual input as the system default, switch back to your usual input when done. To uninstall, quit Direct, remove only `/Library/Audio/Plug-Ins/HAL/ScreenSwoopMicrophone.driver` using Finder with administrator approval, then restart the Mac.
 
@@ -58,7 +58,7 @@ Other apps with access to this system input can also receive the sound. Share on
 
 Use a Direct host build with the [signed camera component](build-and-release.md#2-screenswoop-direct-developer-id--notarization). The controlling Mac, iPhone or iPad needs a client build with **Share Camera**.
 
-1. On the shared Mac, open **ScreenSwoop → Settings → Permissions** or **Share This Mac → Optional microphone and camera**. Choose **Install ScreenSwoop Camera…** if you skipped the component in Installer. If you see **Upgrade ScreenSwoop Camera…**, install the background helper to manage the extension here.
+1. On the shared Mac, open **ScreenSwoop → Settings → Permissions** or **Share This Mac → Optional microphone and camera**. Choose **Install ScreenSwoop Camera…** if you skipped the component in Installer. If you see **Upgrade ScreenSwoop Camera…**, install the updated helper. Choose **Update Camera Extension** if offered. On-demand capture requires extension build 114 or later.
 2. Choose **Activate Camera Extension**. If macOS requests approval, ScreenSwoop opens **Camera Extensions** on macOS 15 or later, or **Privacy & Security** on macOS 14. Allow **ScreenSwoop Camera** there. Use **Manage in System Settings…** to reopen the panel. Return to ScreenSwoop, allow **Client camera**, and reconnect if changing this permission disconnected you.
 3. Unlock the shared Mac and turn on **Session Controls → Share Camera**. Allow camera access on the controller. Video is sent at up to 640 × 480 and 15 fps. Microphone sharing is independent.
 4. Select **ScreenSwoop Camera** in the remote app. To check video without recording, open QuickTime Player’s **New Movie Recording** window and choose this camera. Other apps with camera access on that Mac may also receive the picture. Only share with a trusted Mac.
@@ -67,7 +67,9 @@ If **Share Camera** stays disabled after approval, check **Settings → Permissi
 
 The camera extension offers 30 fps output to Mac apps such as Photo Booth. The incoming video remains 640 × 480 at up to 15 fps. For a 720p output the extension preserves the image proportions and adds black bars at the sides. If the receiving app was open during an extension update, reopen it and select **ScreenSwoop Camera** again.
 
-Use the live camera button in the toolbar to stop. The camera also stops on disconnect, host lock or backgrounding the iPhone or iPad app. After stopping, confirm the virtual camera shows black. Each session starts with sharing off. To remove the device, choose **Deactivate Camera Extension…** in **ScreenSwoop → Settings → Permissions** and confirm. Once deactivation completes, you can move the separate ScreenSwoop Camera helper from Applications to the Trash.
+The camera waits with an orange outline until an app opens **ScreenSwoop Camera**. A preview counts, even before recording starts. During capture the icon turns solid red. Closing the last reader stops physical capture and video transmission. Opening the virtual camera again resumes both while sharing remains enabled.
+
+Use the camera button in the toolbar to turn sharing off, including while waiting. Sharing also ends on disconnect, host lock or backgrounding the iPhone or iPad app. After stopping, confirm the virtual camera shows black. Each session starts with sharing off. To remove the device, choose **Deactivate Camera Extension…** in **ScreenSwoop → Settings → Permissions** and confirm. Once deactivation completes, you can move the separate ScreenSwoop Camera helper from Applications to the Trash.
 
 ## Troubleshooting
 

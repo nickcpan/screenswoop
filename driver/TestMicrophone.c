@@ -34,6 +34,13 @@ static UInt32 readProperty(AudioObjectID object, const AudioObjectPropertyAddres
     return actual;
 }
 
+static UInt32 hasReaders(void) {
+    AudioObjectPropertyAddress running = global(kAudioDevicePropertyDeviceIsRunning);
+    UInt32 value;
+    assert(readProperty(device, &running, sizeof(value), &value) == sizeof(value));
+    return value;
+}
+
 static OSStatus writeProperty(CFTypeRef value) {
     AudioObjectPropertyAddress mic = global('ssmc');
     return (*driver)->SetPropertyData(driver, device, 0, &mic, 0, NULL, sizeof(value), &value);
@@ -167,7 +174,10 @@ int main(int argc, char **argv) {
     assert(writePacket(1, 0.25f) != noErr); // No writer grant.
     assert(command(1, 1) == noErr);
     sendPacket(0.25f);
+    assert(command(1, 1) == noErr); // Renewing a standby writer doesn't start I/O.
+    assert(hasReaders() == 0 && runningNotifications == 0);
     assert((*driver)->StartIO(driver, device, 1) == noErr);
+    assert(hasReaders() == 1);
     expectAudio(0, PacketFrames, 0);
     sendPacket(0.25f);
     assert(command(2, 1) != noErr);
@@ -227,9 +237,11 @@ int main(int argc, char **argv) {
     sendPacket(0.5f);
     assert((*driver)->StartIO(driver, device, 2) == noErr);
     assert((*driver)->StopIO(driver, device, 1) == noErr);
+    assert(hasReaders() == 1); // Second reader is still using the input.
     expectAudio(4608, PacketFrames, 0.5f);
     sendPacket(0.75f);
     assert((*driver)->StopIO(driver, device, 2) == noErr);
+    assert(hasReaders() == 0);
     assert((*driver)->StartIO(driver, device, 1) == noErr);
     expectAudio(0, PacketFrames, 0);
     sendPacket(0.5f);

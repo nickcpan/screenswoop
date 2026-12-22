@@ -87,6 +87,14 @@ public final class VirtualCamera: HostCameraSink, @unchecked Sendable {
         }
     }
 
+    /// Reports whether a local app has started reading the extension's source stream.
+    public func hasReaders() throws -> Bool {
+        try lock.withLock {
+            guard queue != nil else { throw CameraRedirectionError.unavailable }
+            return try VirtualCameraDevice.hasReaders(device)
+        }
+    }
+
     public func close() {
         lock.withLock {
             guard queue != nil else { return }

@@ -233,10 +233,12 @@
 
 "Share Microphone" = "分享麥克風";
 "Microphone" = "麥克風";
-"Mute Microphone" = "關閉麥克風";
-"Cancel Microphone Start" = "取消啟用麥克風";
-"Starting microphone…" = "正在啟用麥克風…";
-"Sends this device’s microphone to the remote Mac for this session." = "在此工作階段將本機的麥克風音訊傳送至遠端 Mac。";
+"microphone.stop" = "停止分享麥克風";
+"microphone.cancel" = "取消分享麥克風";
+"microphone.starting" = "正在授權麥克風分享⋯";
+"microphone.waiting" = "麥克風分享已開啟，正在等待遠端 Mac 上的 App 使用麥克風。";
+"microphone.live" = "麥克風正在收音";
+"microphone.description" = "允許遠端 Mac 上的 App 在需要時使用此裝置的麥克風。";
 "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "在遠端 Mac 上安裝 ScreenSwoop Microphone，允許「用戶端麥克風」，然後重新連線。";
 "Another session is using the microphone on the remote Mac. Try again when it’s free." = "另一個工作階段正在使用遠端 Mac 的麥克風。請在麥克風閒置後再試一次。";
 "Couldn’t share your microphone. Check that a microphone is connected and try again." = "無法分享麥克風。請確認已連接麥克風，然後再試一次。";
@@ -248,11 +250,12 @@
 "camera.title" = "相機";
 "camera.share" = "分享相機";
 "camera.stop" = "停止分享相機";
-"camera.cancel" = "取消啟動相機";
-"camera.starting" = "正在啟動相機…";
+"camera.cancel" = "取消分享相機";
+"camera.starting" = "正在授權相機分享⋯";
+"camera.waiting" = "相機分享已開啟，正在等待遠端 Mac 上的 App 使用相機。";
 "camera.live" = "相機分享中";
 "camera.disabled" = "請在遠端 Mac 上打開隨屏的「設定 → 權限」，查看「用戶端相機」的狀態。";
-"camera.description" = "在此工作階段中，將此裝置的相機畫面傳送至遠端 Mac。";
+"camera.description" = "允許遠端 Mac 上的 App 在需要時使用此裝置的相機。";
 "camera.error.permission" = "請在「設定」中允許隨屏取用相機。";
 "camera.error.locked" = "請先解鎖遠端 Mac，再分享相機。";
 "camera.error.busy" = "另一個工作階段正在使用遠端 Mac 上的相機。請等相機可用時再試一次。";

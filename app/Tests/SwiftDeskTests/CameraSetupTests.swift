@@ -63,6 +63,9 @@ final class CameraSetupTests: XCTestCase {
         XCTAssertEqual(client.installation, .incompatible)
         info["LSBackgroundOnly"] = true
         try write()
+        XCTAssertEqual(client.installation, .incompatible)
+        info["ScreenSwoopCameraReportsReaders"] = true
+        try write()
         XCTAssertEqual(client.installation, .installed("111"))
     }
 

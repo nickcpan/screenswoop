@@ -571,8 +571,8 @@ static OSStatus setPropertyData(AudioServerPlugInDriverRef driver, AudioObjectID
     bool owns = writerLastSeen && (!writerPID || !pid || writerPID == pid)
         && memcmp(writerID, identifier, WriterIDBytes) == 0;
     if (command && body[0] == 1) {
-        // Recover automatically after a crashed host. A live stream renews
-        // its lease every ~11 ms even when nobody is currently listening.
+        // Recover automatically after a crashed host. The same writer can
+        // renew a standby lease with this command when no media is flowing.
         if (writerLastSeen && !owns && now - writerLastSeen < 10 * staleTicks) {
             unlockAudio();
             return kAudioHardwareIllegalOperationError;

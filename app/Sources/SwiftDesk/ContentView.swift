@@ -133,8 +133,8 @@ struct ContentView: View {
                         displays: core.displays,
                         selectedDisplay: core.remoteDisplayState?.current,
                         acceptsKeyboardInput: core.sessionReady && core.remoteInputAllowed && !showsSessionControls,
-                        isTopBarVisible: topBar.isVisible || core.microphoneStarting || core.microphoneActive
-                            || core.cameraStarting || core.cameraActive,
+                        isTopBarVisible: topBar.isVisible || core.microphoneSharing.isEnabled
+                            || core.cameraSharing.isEnabled,
                         onTopTriggerZoneChange: { hovering in
                             topBar.setTriggerZoneHover(hovering)
                         },
@@ -171,11 +171,9 @@ struct ContentView: View {
                                     sessionAudioEnabled: core.sessionAudioEnabled,
                                     audioTitle: audioToolbarTitle,
                                     audioHelp: audioToolbarHelp,
-                                    microphoneStarting: core.microphoneStarting,
-                                    microphoneActive: core.microphoneActive,
-                                    onMuteMicrophone: { core.setSessionMicrophoneEnabled(false) },
-                                    cameraStarting: core.cameraStarting,
-                                    cameraActive: core.cameraActive,
+                                    microphoneSharing: core.microphoneSharing,
+                                    onStopMicrophone: { core.setSessionMicrophoneEnabled(false) },
+                                    cameraSharing: core.cameraSharing,
                                     onStopCamera: { core.setSessionCameraEnabled(false) },
                                     hasAlert: core.lastError != nil || core.displayError != nil || core.cameraError != nil,
                                     showsSessionControls: $showsSessionControls,
@@ -517,13 +515,14 @@ struct ContentView: View {
                 }
 
                 Toggle(isOn: Binding(
-                    get: { core.microphoneStarting || core.microphoneActive },
+                    get: { core.microphoneSharing.isEnabled },
                     set: { core.setSessionMicrophoneEnabled($0) }
                 )) {
-                    Label(l10n("Share Microphone"), systemImage: core.microphoneActive ? "mic.fill" : "mic")
+                    Label(l10n("Share Microphone"), systemImage: core.microphoneSharing.isCapturing ? "mic.fill" : "mic")
                 }
                 .toggleStyle(.switch)
                 .disabled(!core.sessionReady || !core.remoteMicrophoneAllowed)
+                .accessibilityHint(l10n(core.microphoneSharing.statusKey(for: "microphone")))
                 if let error = core.microphoneError {
                     Text(l10n.message(error))
                         .font(DeskStyle.detail)
@@ -532,21 +531,21 @@ struct ContentView: View {
                 } else {
                     Text(l10n(!core.remoteMicrophoneAllowed
                               ? "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect."
-                              : core.microphoneStarting ? "Starting microphone…"
-                              : "Sends this device’s microphone to the remote Mac for this session."))
+                              : core.microphoneSharing.statusKey(for: "microphone")))
                         .font(DeskStyle.detail)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(core.microphoneSharing.isCapturing ? Color.red : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Toggle(isOn: Binding(
-                    get: { core.cameraStarting || core.cameraActive },
+                    get: { core.cameraSharing.isEnabled },
                     set: { core.setSessionCameraEnabled($0) }
                 )) {
-                    Label(l10n("camera.share"), systemImage: core.cameraActive ? "video.fill" : "video")
+                    Label(l10n("camera.share"), systemImage: core.cameraSharing.isCapturing ? "video.fill" : "video")
                 }
                 .toggleStyle(.switch)
                 .disabled(!core.sessionReady || !core.remoteCameraAllowed)
+                .accessibilityHint(l10n(core.cameraSharing.statusKey(for: "camera")))
                 .accessibilityIdentifier("session.camera.share")
 
                 Group {
@@ -554,12 +553,9 @@ struct ContentView: View {
                         Text(l10n.message(error)).foregroundStyle(.orange)
                     } else if !core.remoteCameraAllowed {
                         Text(l10n("camera.disabled"))
-                    } else if core.cameraStarting {
-                        Text(l10n("camera.starting"))
-                    } else if core.cameraActive {
-                        Text(l10n("camera.live")).foregroundStyle(.red)
                     } else {
-                        Text(l10n("camera.description"))
+                        Text(l10n(core.cameraSharing.statusKey(for: "camera")))
+                            .foregroundStyle(core.cameraSharing.isCapturing ? Color.red : Color.secondary)
                     }
                 }
                 .font(DeskStyle.detail)

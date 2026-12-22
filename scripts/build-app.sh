@@ -122,9 +122,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCameraUsageDescription</key>
-  <string>ScreenSwoop sends video from your camera to the remote Mac when you turn on Share Camera in a session.</string>
+  <string>ScreenSwoop shares your camera video when Share Camera is on and an app on the remote Mac uses it.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>ScreenSwoop sends your microphone audio to the remote Mac when you turn on Share Microphone in a session.</string>
+  <string>ScreenSwoop shares your microphone audio when Share Microphone is on and an app on the remote Mac uses it.</string>
   <key>NSScreenCaptureUsageDescription</key>
   <string>ScreenSwoop shares this Mac's screen with a remote viewer you authorize.</string>
   <key>NSLocalNetworkUsageDescription</key>

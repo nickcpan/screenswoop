@@ -199,11 +199,9 @@ struct SessionTopBar<PopoverContent: View>: View {
     let sessionAudioEnabled: Bool
     let audioTitle: String
     let audioHelp: String
-    let microphoneStarting: Bool
-    let microphoneActive: Bool
-    let onMuteMicrophone: () -> Void
-    let cameraStarting: Bool
-    let cameraActive: Bool
+    let microphoneSharing: SessionMediaSharingState
+    let onStopMicrophone: () -> Void
+    let cameraSharing: SessionMediaSharingState
     let onStopCamera: () -> Void
     let hasAlert: Bool
     @Binding var showsSessionControls: Bool
@@ -232,12 +230,12 @@ struct SessionTopBar<PopoverContent: View>: View {
             } else {
                 HStack(spacing: 0) {
                     edgeGrabber
-                    if microphoneStarting || microphoneActive {
+                    if microphoneSharing.isEnabled {
                         microphoneButton
                             .background(.regularMaterial, in: Circle())
                             .padding(.top, 3)
                     }
-                    if cameraStarting || cameraActive {
+                    if cameraSharing.isEnabled {
                         cameraButton
                             .background(.regularMaterial, in: Circle())
                             .padding(.top, 3)
@@ -307,29 +305,32 @@ struct SessionTopBar<PopoverContent: View>: View {
     }
 
     private var microphoneButton: some View {
-        let label = l10n(microphoneStarting ? "Cancel Microphone Start" : "Mute Microphone")
+        let action = l10n(microphoneSharing == .authorizing ? "microphone.cancel" : "microphone.stop")
+        let status = l10n(microphoneSharing.statusKey(for: "microphone"))
         return SessionBarIconButton(
-            systemImage: microphoneStarting ? "mic" : "mic.fill",
-            label: label,
-            help: label,
-            tint: .orange,
+            systemImage: microphoneSharing.isCapturing ? "mic.fill" : "mic",
+            label: action,
+            help: "\(action)\n\(status)",
+            tint: microphoneSharing.isCapturing ? .red : (microphoneSharing == .waiting ? .orange : .secondary),
             isActive: true,
-            action: onMuteMicrophone
+            action: onStopMicrophone
         )
+        .accessibilityValue(status)
         .accessibilityIdentifier("session.microphone.mute")
     }
 
     private var cameraButton: some View {
-        let action = l10n(cameraStarting ? "camera.cancel" : "camera.stop")
+        let action = l10n(cameraSharing == .authorizing ? "camera.cancel" : "camera.stop")
+        let status = l10n(cameraSharing.statusKey(for: "camera"))
         return SessionBarIconButton(
-            systemImage: cameraActive ? "video.fill" : "video",
+            systemImage: cameraSharing.isCapturing ? "video.fill" : "video",
             label: action,
-            help: l10n(cameraActive ? "camera.live" : "camera.starting"),
-            tint: cameraActive ? .red : .orange,
+            help: "\(action)\n\(status)",
+            tint: cameraSharing.isCapturing ? .red : (cameraSharing == .waiting ? .orange : .secondary),
             isActive: true,
             action: onStopCamera
         )
-        .accessibilityValue(l10n(cameraActive ? "camera.live" : "camera.starting"))
+        .accessibilityValue(status)
         .accessibilityIdentifier("session.camera.stop")
     }
 
@@ -360,10 +361,10 @@ struct SessionTopBar<PopoverContent: View>: View {
                 action: onToggleAudio
             )
 
-            if microphoneStarting || microphoneActive {
+            if microphoneSharing.isEnabled {
                 microphoneButton
             }
-            if cameraStarting || cameraActive {
+            if cameraSharing.isEnabled {
                 cameraButton
             }
 
@@ -449,7 +450,7 @@ struct SessionTopBar<PopoverContent: View>: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: microphoneActive || microphoneStarting || cameraActive || cameraStarting ? 124 : 160, alignment: .leading)
+                .frame(maxWidth: microphoneSharing.isEnabled || cameraSharing.isEnabled ? 124 : 160, alignment: .leading)
             if !remoteInputAllowed {
                 Label(l10n("View Only"), systemImage: "eye")
                     .font(.system(size: 11, weight: .medium))

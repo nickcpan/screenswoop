@@ -63,6 +63,13 @@ public final class MicrophoneCapture: @unchecked Sendable {
 
     deinit { stop() }
 
+    func authorize() async throws {
+        try Task.checkCancellation()
+        let granted = await permission()
+        try Task.checkCancellation()
+        guard granted else { throw MicrophoneCaptureError.permissionDenied }
+    }
+
     /// Delivers stereo, interleaved Float32 PCM at 48 kHz in 512-frame chunks on a worker queue.
     public func start(
         onPCM: @escaping @Sendable ([Float]) -> Void,
@@ -73,10 +80,8 @@ public final class MicrophoneCapture: @unchecked Sendable {
         try await withTaskCancellationHandler {
             do {
                 guard isCurrent(id) else { throw CancellationError() }
-                let granted = await permission()
-                try Task.checkCancellation()
+                try await authorize()
                 guard isCurrent(id) else { throw CancellationError() }
-                guard granted else { throw MicrophoneCaptureError.permissionDenied }
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     queue.async {
                         continuation.resume(with: Result {

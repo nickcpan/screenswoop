@@ -233,10 +233,12 @@
 
 "Share Microphone" = "Mikrofon freigeben";
 "Microphone" = "Mikrofon";
-"Mute Microphone" = "Mikrofon stummschalten";
-"Cancel Microphone Start" = "Mikrofonstart abbrechen";
-"Starting microphone…" = "Mikrofon wird gestartet …";
-"Sends this device’s microphone to the remote Mac for this session." = "Überträgt das Mikrofonsignal dieses Geräts während dieser Sitzung an den entfernten Mac.";
+"microphone.stop" = "Mikrofonfreigabe beenden";
+"microphone.cancel" = "Mikrofonfreigabe abbrechen";
+"microphone.starting" = "Mikrofonfreigabe wird autorisiert…";
+"microphone.waiting" = "Die Mikrofonfreigabe ist aktiv. Warten auf eine App auf dem entfernten Mac, die das Mikrofon nutzt.";
+"microphone.live" = "Das Mikrofon wird verwendet";
+"microphone.description" = "Erlaubt Apps auf dem entfernten Mac, das Mikrofon dieses Geräts bei Bedarf zu verwenden.";
 "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "Installiere ScreenSwoop Microphone, erlaube das Client-Mikrofon auf dem entfernten Mac und stelle die Verbindung erneut her.";
 "Another session is using the microphone on the remote Mac. Try again when it’s free." = "Eine andere Sitzung verwendet das Mikrofon auf dem entfernten Mac. Versuche es erneut, sobald es frei ist.";
 "Couldn’t share your microphone. Check that a microphone is connected and try again." = "Das Mikrofon konnte nicht freigegeben werden. Prüfe, ob ein Mikrofon angeschlossen ist, und versuche es erneut.";
@@ -248,11 +250,12 @@
 "camera.title" = "Kamera";
 "camera.share" = "Kamera teilen";
 "camera.stop" = "Kamerafreigabe beenden";
-"camera.cancel" = "Kamerastart abbrechen";
-"camera.starting" = "Kamera wird gestartet …";
+"camera.cancel" = "Kamerafreigabe abbrechen";
+"camera.starting" = "Kamerafreigabe wird autorisiert…";
+"camera.waiting" = "Die Kamerafreigabe ist aktiv. Warten auf eine App auf dem entfernten Mac, die die Kamera nutzt.";
 "camera.live" = "Kamera ist aktiv";
 "camera.disabled" = "Prüfe auf dem entfernten Mac „Client-Kamera“ unter „ScreenSwoop → Einstellungen → Berechtigungen“.";
-"camera.description" = "Sendet das Kamerabild dieses Geräts für diese Sitzung an den entfernten Mac.";
+"camera.description" = "Erlaubt Apps auf dem entfernten Mac, die Kamera dieses Geräts bei Bedarf zu verwenden.";
 "camera.error.permission" = "Erlaube ScreenSwoop den Kamerazugriff in den Einstellungen.";
 "camera.error.locked" = "Entsperre den entfernten Mac, bevor du deine Kamera teilst.";
 "camera.error.busy" = "Eine andere Sitzung verwendet die Kamera auf dem entfernten Mac. Versuche es erneut, sobald sie frei ist.";

@@ -9,18 +9,21 @@ import XCTest
 
 /// Substitute only the hardware at each end. Capture consent, the actual
 /// encoder, authenticated tunnel, request/response and decoder stay in the path.
-final class TestMicrophone: MicrophoneSource, @unchecked Sendable {
+final class TestMicrophone: InputSource, @unchecked Sendable {
     private let lock = NSLock()
     private var callback: (@Sendable ([Float]) -> Void)?
     private var started = false
     var didStart: Bool { lock.withLock { started } }
+    var pcmCallback: (@Sendable ([Float]) -> Void)? { lock.withLock { callback } }
     var isActive: Bool { lock.withLock { callback != nil } }
 
-    func start(onPCM: @escaping @Sendable ([Float]) -> Void,
+    func authorize() async throws {}
+
+    func start(onFrame: @escaping @Sendable ([Float]) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void) async throws {
         lock.withLock {
             started = true
-            callback = onPCM
+            callback = onFrame
         }
     }
 
@@ -49,6 +52,19 @@ final class TestMicrophoneHost: HostRuntime, HostMicrophoneSink, @unchecked Send
     let flushed = XCTestExpectation(description: "Flushed virtual microphone")
     private let lock = NSLock()
     private var opened = false
+    private var readers: Bool? = true
+
+    func setReaders(_ value: Bool?) { lock.withLock { readers = value } }
+
+    func hasReaders() throws -> Bool {
+        try lock.withLock {
+            guard let readers else { throw TestError.readFailed }
+            return readers
+        }
+    }
+
+    private enum TestError: Error { case readFailed }
+
     private var failing = false
     private var locked = false
     private var received = 0
@@ -139,16 +155,19 @@ final class MicrophoneRedirectionTests: XCTestCase {
         }
     }
 
-    func testIdleMicrophoneGrantReleasesDevice() async throws {
+    func testRequestedMicrophoneWithoutMediaReleasesDevice() async throws {
         let receiver = MicrophoneReceiver(initialMediaTimeout: .milliseconds(100))
         let host = TestMicrophoneHost()
         let revoked = expectation(description: "Idle microphone grant revoked")
         host.flushed.assertForOverFulfill = false
-        XCTAssertEqual(receiver.start(1, runtime: host) { revoked.fulfill() }, .ready)
+        XCTAssertEqual(receiver.start(1, runtime: host) { status in
+            XCTAssertEqual(status, .unavailable)
+            revoked.fulfill()
+        }, .ready(mediaGeneration: 1))
         await fulfillment(of: [host.flushed, revoked], timeout: 3)
-        XCTAssertEqual(receiver.start(1, runtime: host) { XCTFail("Stale grant reopened") }, .unavailable)
+        XCTAssertEqual(receiver.start(1, runtime: host) { _ in XCTFail("Stale grant reopened") }, .unavailable)
         let secondReceiver = MicrophoneReceiver()
-        XCTAssertEqual(secondReceiver.start(1, runtime: host) {}, .ready)
+        XCTAssertEqual(secondReceiver.start(1, runtime: host) { _ in }, .ready(mediaGeneration: 1))
         secondReceiver.close()
     }
 
@@ -156,13 +175,13 @@ final class MicrophoneRedirectionTests: XCTestCase {
         let receiver = MicrophoneReceiver()
         let host = TestMicrophoneHost()
         receiver.stop(1)
-        XCTAssertEqual(receiver.start(1, runtime: host) {}, .unavailable)
-        XCTAssertEqual(receiver.start(2, runtime: host) {}, .ready)
+        XCTAssertEqual(receiver.start(1, runtime: host) { _ in }, .unavailable)
+        XCTAssertEqual(receiver.start(2, runtime: host) { _ in }, .ready(mediaGeneration: 1))
         XCTAssertFalse(receiver.stop(1))
-        XCTAssertEqual(MicrophoneReceiver().start(1, runtime: host) {}, .busy)
+        XCTAssertEqual(MicrophoneReceiver().start(1, runtime: host) { _ in }, .busy)
         XCTAssertTrue(receiver.stop(2))
         receiver.close()
-        XCTAssertEqual(receiver.start(3, runtime: host) {}, .unavailable)
+        XCTAssertEqual(receiver.start(3, runtime: host) { _ in }, .unavailable)
     }
 
     func testQUICMicrophoneWithPlaybackDisabledAndDeviceFailure() async throws {
@@ -178,7 +197,7 @@ final class MicrophoneRedirectionTests: XCTestCase {
         XCTAssertTrue(info.hostCapabilities.microphone)
         let mic = TestMicrophone()
         XCTAssertFalse(mic.didStart)
-        try await client.startMicrophone(source: mic) { error in XCTFail("Unexpected error: \(error)") }
+        try await client.startMicrophone(makeSource: { mic }) { error in XCTFail("Unexpected error: \(error)") }
         try await mic.sendTone()
         await fulfillment(of: [runtime.heard], timeout: 3)
         client.stopMicrophone()
@@ -190,7 +209,7 @@ final class MicrophoneRedirectionTests: XCTestCase {
 
         runtime.failWrites()
         let stopped = expectation(description: "Failure reported to client")
-        try await client.startMicrophone(source: mic) { error in
+        try await client.startMicrophone(makeSource: { mic }) { error in
             XCTAssertEqual(error as? MicrophoneRedirectionError, .unavailable)
             stopped.fulfill()
         }
@@ -211,7 +230,7 @@ final class MicrophoneRedirectionTests: XCTestCase {
         _ = try await client.connect(host: "127.0.0.1", port: port)
         let mic = TestMicrophone()
         let revoked = expectation(description: "Host revoked a live grant")
-        try await client.startMicrophone(source: mic) { error in
+        try await client.startMicrophone(makeSource: { mic }) { error in
             XCTAssertEqual(error as? MicrophoneRedirectionError, .locked)
             revoked.fulfill()
         }
@@ -219,7 +238,7 @@ final class MicrophoneRedirectionTests: XCTestCase {
         await fulfillment(of: [runtime.flushed, revoked], timeout: 3)
         XCTAssertFalse(mic.isActive)
         do {
-            try await client.startMicrophone(source: mic) { _ in XCTFail("Unexpected callback") }
+            try await client.startMicrophone(makeSource: { mic }) { _ in XCTFail("Unexpected callback") }
             XCTFail("The host accepted a new microphone while locked")
         } catch MicrophoneRedirectionError.locked {}
         XCTAssertFalse(mic.isActive)
@@ -238,7 +257,7 @@ final class MicrophoneRedirectionTests: XCTestCase {
         XCTAssertFalse(info.hostCapabilities.microphone)
         let mic = TestMicrophone()
         do {
-            try await client.startMicrophone(source: mic) { _ in XCTFail("Unexpected callback") }
+            try await client.startMicrophone(makeSource: { mic }) { _ in XCTFail("Unexpected callback") }
             XCTFail("Client started capture without permission")
         } catch MicrophoneRedirectionError.unavailable {}
         XCTAssertFalse(mic.didStart)

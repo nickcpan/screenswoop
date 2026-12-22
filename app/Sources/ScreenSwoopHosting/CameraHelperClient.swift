@@ -19,6 +19,7 @@ struct CameraHelperClient: Sendable {
         guard let data = try? Data(contentsOf: plist),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               info["ScreenSwoopCameraIPCVersion"] as? Int == 1,
+              info["ScreenSwoopCameraReportsReaders"] as? Bool == true,
               info["LSBackgroundOnly"] as? Bool == true,
               info["CFBundleIdentifier"] as? String == CameraHelperTrust.identifier,
               info["CFBundleExecutable"] as? String == "ScreenSwoopCamera",
