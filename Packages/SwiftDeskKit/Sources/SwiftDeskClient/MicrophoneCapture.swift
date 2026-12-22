@@ -42,11 +42,14 @@ public final class MicrophoneCapture: @unchecked Sendable {
 
     // Owned by the control queue.
     private var active: UUID?
-    private var engine: AVAudioEngine?
     private var pipeline: MicrophonePipeline?
     private var observers: [NSObjectProtocol] = []
     #if os(macOS)
     private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var session: AVCaptureSession?
+    private var samples: MacMicrophoneSamples?
+    #else
+    private var engine: AVAudioEngine?
     #endif
 
     public convenience init() {
@@ -164,18 +167,51 @@ public final class MicrophoneCapture: @unchecked Sendable {
             }
         }
 
-        #if os(iOS)
+        let center = NotificationCenter.default
+        #if os(macOS)
+        // Pin a capture session to the selected device. Installing an engine tap
+        // with a stale format during a headset switch can raise an NSException.
+        let device = try Self.defaultInputDevice()
+        guard let microphone = AVCaptureDevice(uniqueID: device), microphone.isConnected,
+              microphone.hasMediaType(.audio) else { throw MicrophoneCaptureError.unavailable }
+        let input = try AVCaptureDeviceInput(device: microphone)
+        let session = AVCaptureSession()
+        let output = AVCaptureAudioDataOutput()
+        guard session.canAddInput(input) else { throw MicrophoneCaptureError.unavailable }
+        session.addInput(input)
+        guard session.canAddOutput(output) else { throw MicrophoneCaptureError.unavailable }
+        session.addOutput(output)
+        guard output.connection(with: .audio) != nil else { throw MicrophoneCaptureError.unavailable }
+
+        // Request a stable delivery format without setting the hardware sample rate.
+        let format = MacMicrophoneSamples.format
+        output.audioSettings = format.settings
+        self.session = session
+        observers.append(center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: microphone, queue: nil) { _ in
+            reportFailure(MicrophoneCaptureError.routeChanged)
+        })
+        for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
+            observers.append(center.addObserver(forName: name, object: session, queue: nil) { _ in
+                reportFailure(MicrophoneCaptureError.interrupted)
+            })
+        }
+        let listener: AudioObjectPropertyListenerBlock = { _, _ in
+            if (try? Self.defaultInputDevice()) != device {
+                reportFailure(MicrophoneCaptureError.routeChanged)
+            }
+        }
+        var address = Self.inputDeviceAddress
+        guard AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr
+        else { throw MicrophoneCaptureError.unavailable }
+        deviceListener = listener
+        #else
         try MobileAudioSession.shared.beginCapture(id)
         let session = AVAudioSession.sharedInstance()
         let inputUIDs = session.currentRoute.inputs.map(\.uid)
         guard !inputUIDs.isEmpty else { throw MicrophoneCaptureError.unavailable }
-        #else
-        let device = try Self.defaultInputDevice()
-        #endif
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        #if os(iOS)
         // On speakerphone prevent remote playback bleeding back into voice input.
         // Keep headset routes intact. Some newer phones provide this in default mode.
         let speaker = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
@@ -191,19 +227,6 @@ public final class MicrophoneCapture: @unchecked Sendable {
                 )
             }
         }
-        #else
-        // Bind the input to the verified device before attaching the tap. A default
-        // device change must never redirect a live tap to ScreenSwoop's own output.
-        guard let unit = input.audioUnit else { throw MicrophoneCaptureError.unavailable }
-        var deviceID = device
-        let status = AudioUnitSetProperty(
-            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-            &deviceID, UInt32(MemoryLayout<AudioDeviceID>.size)
-        )
-        guard status == noErr else { throw MicrophoneCaptureError.unavailable }
-        #endif
-        let center = NotificationCenter.default
-        #if os(iOS)
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in
             reportFailure(MicrophoneCaptureError.routeChanged)
         })
@@ -220,77 +243,39 @@ public final class MicrophoneCapture: @unchecked Sendable {
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { _ in
             reportFailure(MicrophoneCaptureError.interrupted)
         })
-        #else
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in
-            if (try? Self.defaultInputDevice()) != device {
-                reportFailure(MicrophoneCaptureError.routeChanged)
-            }
-        }
-        var address = Self.inputDeviceAddress
-        guard AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr
-        else { throw MicrophoneCaptureError.unavailable }
-        deviceListener = listener
+        let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, (8_000...384_000).contains(format.sampleRate),
+              format.commonFormat == .pcmFormatFloat32 else { throw MicrophoneCaptureError.unavailable }
         #endif
 
-        func startTap(_ format: AVAudioFormat) throws {
-            guard isCurrent(id) else { throw CancellationError() }
-            guard format.channelCount > 0, (8_000...384_000).contains(format.sampleRate),
-                  format.commonFormat == .pcmFormatFloat32
-            else { throw MicrophoneCaptureError.unavailable }
-            let pipeline = try MicrophonePipeline(
-                nativeFormat: format,
-                onPCM: { [weak self] samples in
-                    guard self?.isCurrent(id) == true else { return }
-                    onPCM(samples)
-                },
-                onFailure: reportFailure
-            )
-            #if os(macOS)
-            let tapFormat: AVAudioFormat? = format
-            #else
-            let tapFormat: AVAudioFormat? = nil
-            #endif
-            input.installTap(onBus: 0, bufferSize: 512, format: tapFormat) { buffer, _ in
-                pipeline.receive(buffer)
-            }
-            do {
-                try engine.start()
-            } catch {
-                pipeline.stop()
-                input.removeTap(onBus: 0)
-                throw error
-            }
-            self.engine = engine
-            self.pipeline = pipeline
-        }
-
+        guard isCurrent(id) else { throw CancellationError() }
+        let pipeline = try MicrophonePipeline(
+            nativeFormat: format,
+            onPCM: { [weak self] samples in
+                guard self?.isCurrent(id) == true else { return }
+                onPCM(samples)
+            },
+            onFailure: reportFailure
+        )
+        self.pipeline = pipeline
         #if os(macOS)
-        let tap = try MacMicrophoneInput(readFormat: {
-            try Self.verifiedFormat(engine, device: device)
-        }, startTap: startTap)
-
-        // Bluetooth negotiation can post a delayed notification even when the
-        // engine is still running with the verified input and matching tap.
-        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) {
-            [weak self] _ in
-            self?.queue.async { [weak self] in
-                guard let self, self.active == id, self.isCurrent(id), let engine = self.engine else { return }
-                let current = try? Self.verifiedFormat(engine, device: device)
-                if !tap.isValid(isRunning: engine.isRunning, verifiedFormat: current) {
-                    reportFailure(MicrophoneCaptureError.routeChanged)
-                }
-            }
-        })
-        let current = try Self.verifiedFormat(engine, device: device)
-        guard tap.isValid(isRunning: engine.isRunning, verifiedFormat: current) else {
-            throw MicrophoneCaptureError.routeChanged
-        }
+        let samples = try MacMicrophoneSamples(receive: pipeline.receive, onFailure: reportFailure)
+        self.samples = samples
+        output.setSampleBufferDelegate(samples, queue: samples.queue)
+        guard try Self.defaultInputDevice() == device else { throw MicrophoneCaptureError.routeChanged }
+        session.startRunning()
+        guard session.isRunning, microphone.isConnected, try Self.defaultInputDevice() == device
+        else { throw MicrophoneCaptureError.routeChanged }
         #else
-        try startTap(input.outputFormat(forBus: 0))
+        input.installTap(onBus: 0, bufferSize: 512, format: nil) { buffer, _ in
+            pipeline.receive(buffer)
+        }
+        self.engine = engine
+        try engine.start()
         guard session.currentRoute.inputs.map(\.uid) == inputUIDs else { throw MicrophoneCaptureError.routeChanged }
         #endif
         guard isCurrent(id) else { throw CancellationError() }
-        pipeline?.enable()
+        pipeline.enable()
     }
 
     private func teardownOnQueue() {
@@ -304,31 +289,24 @@ public final class MicrophoneCapture: @unchecked Sendable {
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, deviceListener)
             self.deviceListener = nil
         }
-        #endif
+        if let session {
+            (session.outputs.first as? AVCaptureAudioDataOutput)?.setSampleBufferDelegate(nil, queue: nil)
+            session.stopRunning()
+            self.session = nil
+        }
+        samples = nil
+        #else
         if let engine {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
             self.engine = nil
         }
-        #if os(iOS)
         if let active { MobileAudioSession.shared.endCapture(active) }
         #endif
         active = nil
     }
 
     #if os(macOS)
-    private static func verifiedFormat(_ engine: AVAudioEngine, device: AudioDeviceID) throws -> AVAudioFormat {
-        let input = engine.inputNode
-        var currentDevice = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard let unit = input.audioUnit, AudioUnitGetProperty(
-            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &currentDevice, &size
-        ) == noErr, currentDevice == device, try defaultInputDevice() == device
-        else { throw MicrophoneCaptureError.routeChanged }
-        // The output bus can still reflect the pre-call rate while a headset switches modes.
-        return input.inputFormat(forBus: 0)
-    }
-
     private static var inputDeviceAddress: AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -336,7 +314,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         )
     }
 
-    private static func defaultInputDevice() throws -> AudioDeviceID {
+    private static func defaultInputDevice() throws -> String {
         var address = inputDeviceAddress
         var device = AudioDeviceID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
@@ -350,38 +328,14 @@ public final class MicrophoneCapture: @unchecked Sendable {
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr,
               let uid
         else { throw MicrophoneCaptureError.unavailable }
-        guard (uid.takeRetainedValue() as String) != "xyz.pan1c.remote.microphone" else {
+        let identifier = uid.takeRetainedValue() as String
+        guard identifier != "xyz.pan1c.remote.microphone" else {
             throw MicrophoneCaptureError.virtualMicrophone
         }
-        return device
+        return identifier
     }
     #endif
 }
-
-#if os(macOS)
-struct MacMicrophoneInput {
-    let format: AVAudioFormat
-
-    /// Starting I/O can finish a Bluetooth format change. Rebuild the tap and
-    /// converter once on the same engine, only if the verified hardware changed format.
-    init(readFormat: () throws -> AVAudioFormat, startTap: (AVAudioFormat) throws -> Void) throws {
-        let initial = try readFormat()
-        do {
-            try startTap(initial)
-            format = initial
-        } catch let error as NSError where error.code == kAudioUnitErr_FormatNotSupported {
-            let updated = try readFormat()
-            guard updated != initial else { throw error }
-            try startTap(updated)
-            format = updated
-        }
-    }
-
-    func isValid(isRunning: Bool, verifiedFormat: AVAudioFormat?) -> Bool {
-        isRunning && verifiedFormat == format
-    }
-}
-#endif
 
 #if os(iOS)
 /// Coordinates access to the app's shared audio session from the capture and playback engines.
@@ -455,9 +409,9 @@ public final class MobileAudioSession: @unchecked Sendable {
 }
 #endif
 
-/// The input tap copies to preallocated slots and signals one coalescing worker.
+/// The input callback copies to preallocated slots and signals one coalescing worker.
 /// A slot stays occupied until conversion completes, which also bounds callback backlog.
-private final class MicrophonePipeline: @unchecked Sendable {
+final class MicrophonePipeline: @unchecked Sendable {
     private let capacity: AVAudioFrameCount
     private let slots: [AVAudioPCMBuffer]
     private let source: DispatchSourceUserDataAdd
