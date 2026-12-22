@@ -526,7 +526,7 @@
 "camera.cancel" = "Annuler l’activation de la caméra";
 "camera.starting" = "Activation de la caméra…";
 "camera.live" = "Caméra en direct";
-"camera.disabled" = "Installez et activez ScreenSwoop Camera, autorisez la caméra du client sur le Mac distant, puis reconnectez-vous.";
+"camera.disabled" = "Sur le Mac distant, vérifiez « Caméra du client » dans ScreenSwoop → Réglages → Autorisations.";
 "camera.description" = "Envoie la vidéo de la caméra de cet appareil au Mac distant pendant cette session.";
 "camera.error.permission" = "Autorisez ScreenSwoop à accéder à la caméra dans Réglages Système → Confidentialité et sécurité → Caméra.";
 "camera.error.locked" = "Déverrouillez le Mac distant avant de partager votre caméra.";
@@ -560,7 +560,8 @@
 "Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "Activez l’extension de caméra pour rendre ScreenSwoop Camera disponible sur ce Mac.";
 "Allow the ScreenSwoop camera extension in System Settings." = "Autorisez l’extension de caméra ScreenSwoop dans Réglages Système.";
 "Waiting for ScreenSwoop Camera to become available…" = "En attente de la disponibilité de ScreenSwoop Camera…";
-"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "Activez ScreenSwoop Camera dans Réglages Système. Si elle est déjà activée, désactivez-la, attendez quelques secondes et réactivez-la.";
+"Turn on ScreenSwoop Camera in System Settings." = "Activez ScreenSwoop Camera dans Réglages Système.";
+"The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "L’extension est active, mais la caméra virtuelle est introuvable. Dans Réglages Système, désactivez ScreenSwoop Camera, attendez 5 secondes puis réactivez-la.";
 "An update is available for the camera extension." = "Une mise à jour est disponible pour l’extension de caméra.";
 "Deactivating the camera extension…" = "Désactivation de l’extension de caméra…";
 "Restart this Mac to finish applying changes to the camera extension." = "Redémarrez ce Mac pour terminer l’application des modifications apportées à l’extension de caméra.";

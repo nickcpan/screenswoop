@@ -251,7 +251,7 @@
 "camera.cancel" = "カメラの起動をキャンセル";
 "camera.starting" = "カメラを起動中…";
 "camera.live" = "カメラを共有中";
-"camera.disabled" = "接続先のMacにScreenSwoop Cameraをインストールして有効にし、クライアントのカメラを許可してから再接続してください。";
+"camera.disabled" = "接続先の Mac で ScreenSwoop の「設定 → 権限」を開き、「クライアントのカメラ」の状態を確認してください。";
 "camera.description" = "このセッション中、このデバイスのカメラ映像を接続先のMacに送信します。";
 "camera.error.permission" = "「設定」でScreenSwoopにカメラへのアクセスを許可してください。";
 "camera.error.locked" = "カメラを共有する前に、接続先のMacのロックを解除してください。";

@@ -123,7 +123,9 @@ private struct HostCameraRow: View {
     let state: CameraSetupState
     let installerAvailable: Bool
     @EnvironmentObject private var core: CoreClient
+    @EnvironmentObject private var access: HostAccess
     @Environment(\.l10n) private var l10n
+    @State private var confirmsReopen = false
     @State private var confirmsDeactivation = false
     @State private var actionFailed = false
 
@@ -140,7 +142,22 @@ private struct HostCameraRow: View {
                     Button(l10n(action.title)) { perform(action.command) }
                         .controlSize(.small)
                 }
-                if state == .ready || state == .deviceMissing || state == .updateAvailable {
+                if state == .deviceMissing && access.canRelaunchAutomatically {
+                    Button(l10n("Quit & Reopen…")) { confirmsReopen = true }
+                        .controlSize(.small)
+                        .disabled(access.busy || !core.connected)
+                        .confirmationDialog(
+                            l10n("Quit and reopen ScreenSwoop?"),
+                            isPresented: $confirmsReopen,
+                            titleVisibility: .visible
+                        ) {
+                            Button(l10n("Quit & Reopen")) { access.reopenApp() }
+                            Button(l10n("Cancel"), role: .cancel) {}
+                        } message: {
+                            Text(l10n("Active remote connections will end. ScreenSwoop will reopen and check permissions again."))
+                        }
+                }
+                if [.ready, .disabled, .deviceMissing, .updateAvailable].contains(state) {
                     Button(l10n("Deactivate Camera Extension…")) { confirmsDeactivation = true }
                         .controlSize(.small)
                         .confirmationDialog(
@@ -183,8 +200,10 @@ private struct HostCameraRow: View {
             return "Allow the ScreenSwoop camera extension in System Settings."
         case .starting:
             return "Waiting for ScreenSwoop Camera to become available…"
+        case .disabled:
+            return "Turn on ScreenSwoop Camera in System Settings."
         case .deviceMissing:
-            return "Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on."
+            return "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on."
         case .ready:
             return "In the app receiving video, select ScreenSwoop Camera."
         case .updateAvailable:
@@ -206,7 +225,7 @@ private struct HostCameraRow: View {
             return installerAvailable ? ("Upgrade ScreenSwoop Camera…", .install) : nil
         case .inactive:
             return ("Activate Camera Extension", .activate)
-        case .needsApproval, .deviceMissing:
+        case .needsApproval, .disabled, .deviceMissing:
             return ("Manage in System Settings…", .openSettings)
         case .updateAvailable:
             return ("Update Camera Extension", .update)

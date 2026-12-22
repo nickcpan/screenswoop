@@ -526,7 +526,7 @@
 "camera.cancel" = "Cancel Camera Start";
 "camera.starting" = "Starting camera…";
 "camera.live" = "Camera is live";
-"camera.disabled" = "Install and activate ScreenSwoop Camera, then allow Client camera on the remote Mac and reconnect.";
+"camera.disabled" = "Check Client camera in ScreenSwoop → Settings → Permissions on the remote Mac.";
 "camera.description" = "Sends video from this device’s camera to the remote Mac for this session.";
 "camera.error.permission" = "Allow camera access for ScreenSwoop in System Settings → Privacy & Security → Camera.";
 "camera.error.locked" = "Unlock the remote Mac before sharing your camera.";
@@ -560,7 +560,8 @@
 "Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "Activate the camera extension to make ScreenSwoop Camera available on this Mac.";
 "Allow the ScreenSwoop camera extension in System Settings." = "Allow the ScreenSwoop camera extension in System Settings.";
 "Waiting for ScreenSwoop Camera to become available…" = "Waiting for ScreenSwoop Camera to become available…";
-"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on.";
+"Turn on ScreenSwoop Camera in System Settings." = "Turn on ScreenSwoop Camera in System Settings.";
+"The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on.";
 "An update is available for the camera extension." = "An update is available for the camera extension.";
 "Deactivating the camera extension…" = "Deactivating the camera extension…";
 "Restart this Mac to finish applying changes to the camera extension." = "Restart this Mac to finish applying changes to the camera extension.";

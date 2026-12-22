@@ -2,6 +2,7 @@
 // Licensed under the ScreenSwoop Community License 1.0
 
 import AppKit
+import Combine
 import ScreenSwoopCommon
 import SwiftDeskHostFull
 
@@ -20,6 +21,7 @@ final class CameraSetupController {
     private var timeout: Task<Void, Never>?
     private var settings = CameraSettings()
     private var publishDeadline: ContinuousClock.Instant?
+    private var deviceChanges: AnyCancellable?
     private var userRequestedActivation = false
     private(set) var state: CameraSetupState = .checking {
         willSet { if newValue != state { willChange() } }
@@ -30,6 +32,10 @@ final class CameraSetupController {
         self.init(installation: { client.installation }, events: client.events,
                   available: { VirtualCamera.isAvailable }, openURL: NSWorkspace.shared.open,
                   willChange: willChange)
+        deviceChanges = NotificationCenter.default.publisher(for: VirtualCamera.devicesDidChange)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.refreshDevice() }
+            }
     }
 
     init(installation: @escaping () -> Installation,
@@ -47,7 +53,7 @@ final class CameraSetupController {
     func perform(_ action: CameraSetupAction) -> Bool {
         switch action {
         case .openSettings:
-            guard state == .needsApproval || state == .deviceMissing else { return false }
+            guard [.needsApproval, .disabled, .deviceMissing].contains(state) else { return false }
             return openSettings(automatically: false)
         case .install:
             guard state == .notInstalled || state == .requiresUpgrade else { return false }
@@ -74,7 +80,7 @@ final class CameraSetupController {
             settings = CameraSettings()
             start(.activate)
         case .deactivate:
-            guard operation == nil, [.ready, .deviceMissing, .updateAvailable].contains(state) else { return false }
+            guard operation == nil, [.ready, .disabled, .deviceMissing, .updateAvailable].contains(state) else { return false }
             start(.deactivate)
         }
         return true
@@ -134,7 +140,7 @@ final class CameraSetupController {
             state = .starting
             refreshDevice()
         case .inactive: state = .inactive
-        case .disabled: state = .deviceMissing
+        case .disabled: state = .disabled
         case .approvalRequired, .approvalPending:
             state = .needsApproval
             if userRequestedActivation { _ = openSettings(automatically: true) }
@@ -144,12 +150,19 @@ final class CameraSetupController {
         }
     }
 
-    private func refreshDevice() {
-        guard state == .starting || state == .ready || state == .deviceMissing else { return }
+    func refreshDevice() {
+        // CMIO can report the removal of the old stream while an update is
+        // pending. Only the helper's final reply starts the publication window.
+        guard operation == nil, installed != nil else { return }
+        // A system extension can remain enabled even when its CMIO service
+        // failed to start during replacement. Wait for the actual device.
+        guard [.starting, .ready, .disabled, .deviceMissing].contains(state) else { return }
         if available() {
             state = .ready
             userRequestedActivation = false
             publishDeadline = nil
+        } else if state == .disabled {
+            return
         } else if let publishDeadline, .now < publishDeadline {
             return
         } else {

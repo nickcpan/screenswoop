@@ -21,6 +21,7 @@ public final class VirtualCamera: HostCameraSink, @unchecked Sendable {
     private var queue: CMSimpleQueue?
     private var queueFullSince: CMTime?
 
+    public static let devicesDidChange = Notification.Name("ScreenSwoop.CMIODevicesDidChange")
     public static var isAvailable: Bool { VirtualCameraDevice.findSink() != nil }
 
     public init() throws {

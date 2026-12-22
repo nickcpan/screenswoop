@@ -526,7 +526,7 @@
 "camera.cancel" = "カメラの起動をキャンセル";
 "camera.starting" = "カメラを起動中…";
 "camera.live" = "カメラを共有中";
-"camera.disabled" = "接続先のMacにScreenSwoop Cameraをインストールして有効にし、クライアントのカメラを許可してから再接続してください。";
+"camera.disabled" = "接続先の Mac で ScreenSwoop の「設定 → 権限」を開き、「クライアントのカメラ」の状態を確認してください。";
 "camera.description" = "このセッション中、このデバイスのカメラ映像を接続先のMacに送信します。";
 "camera.error.permission" = "「システム設定」→「プライバシーとセキュリティ」→「カメラ」でScreenSwoopにアクセスを許可してください。";
 "camera.error.locked" = "カメラを共有する前に、接続先のMacのロックを解除してください。";
@@ -560,7 +560,8 @@
 "Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "この Mac で ScreenSwoop Camera を使えるように、カメラ機能拡張を有効にしてください。";
 "Allow the ScreenSwoop camera extension in System Settings." = "「システム設定」で ScreenSwoop のカメラ機能拡張を許可してください。";
 "Waiting for ScreenSwoop Camera to become available…" = "ScreenSwoop Camera が利用可能になるのを待っています…";
-"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "システム設定で ScreenSwoop Camera をオンにしてください。すでにオンの場合は、オフにして数秒待ってからオンに戻してください。";
+"Turn on ScreenSwoop Camera in System Settings." = "「システム設定」で ScreenSwoop Camera をオンにしてください。";
+"The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "機能拡張はオンですが、仮想カメラが見つかりません。「システム設定」で ScreenSwoop Camera をオフにし、5 秒待ってからオンに戻してください。";
 "An update is available for the camera extension." = "カメラ機能拡張のアップデートがあります。";
 "Deactivating the camera extension…" = "カメラ機能拡張を無効化中…";
 "Restart this Mac to finish applying changes to the camera extension." = "カメラ機能拡張への変更を反映するため、この Mac を再起動してください。";

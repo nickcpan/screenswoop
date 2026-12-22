@@ -251,7 +251,7 @@
 "camera.cancel" = "取消啟動相機";
 "camera.starting" = "正在啟動相機…";
 "camera.live" = "相機分享中";
-"camera.disabled" = "請在遠端 Mac 上安裝並啟用 ScreenSwoop Camera，允許用戶端相機後重新連線。";
+"camera.disabled" = "請在遠端 Mac 上打開隨屏的「設定 → 權限」，查看「用戶端相機」的狀態。";
 "camera.description" = "在此工作階段中，將此裝置的相機畫面傳送至遠端 Mac。";
 "camera.error.permission" = "請在「設定」中允許隨屏取用相機。";
 "camera.error.locked" = "請先解鎖遠端 Mac，再分享相機。";

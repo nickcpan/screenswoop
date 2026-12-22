@@ -91,12 +91,31 @@ final class CameraSetupTests: XCTestCase {
     func testDisabledExtensionStillOffersManagementAndRemoval() async {
         let h = Harness()
         h.controller.perform(.check)
-        await h.reply(.disabled, expecting: .deviceMissing)
+        await h.reply(.disabled, expecting: .disabled)
+        h.controller.perform(.poll)
+        XCTAssertEqual(h.controller.state, .disabled)
         XCTAssertTrue(h.links.isEmpty)
         XCTAssertTrue(h.controller.perform(.openSettings))
         XCTAssertTrue(h.controller.perform(.deactivate))
         await h.reply(.inactive, expecting: .inactive)
         XCTAssertEqual(h.commands, [.status, .deactivate])
+    }
+
+    @MainActor
+    func testEnabledExtensionNeedsRealDeviceAndRecoversAfterSettingsToggle() async {
+        let h = Harness()
+        h.controller.perform(.check)
+        await h.reply(.enabled, expecting: .deviceMissing)
+        XCTAssertFalse(h.controller.perform(.activate))
+        XCTAssertTrue(h.links.isEmpty)
+        XCTAssertTrue(h.controller.perform(.openSettings))
+        h.controller.perform(.check)
+        await h.reply(.disabled, expecting: .disabled)
+        h.available = true
+        h.controller.perform(.poll)
+        XCTAssertEqual(h.controller.state, .ready)
+        XCTAssertEqual(h.commands, [.status, .status])
+        XCTAssertEqual(h.links.count, 1)
     }
 
     @MainActor
@@ -123,6 +142,32 @@ final class CameraSetupTests: XCTestCase {
         XCTAssertTrue(h.controller.perform(.deactivate))
         await h.reply(.inactive, expecting: .inactive)
         XCTAssertEqual(h.commands, [.status, .activate, .deactivate])
+    }
+
+    @MainActor
+    func testDeviceChangesDuringUpdateWaitForTheHelperReply() async {
+        let h = Harness()
+        h.controller.perform(.check)
+        await h.reply(.updateAvailable, expecting: .updateAvailable)
+        XCTAssertTrue(h.controller.perform(.update))
+        for visible in [true, false] {
+            h.available = visible
+            h.controller.refreshDevice()
+            XCTAssertEqual(h.controller.state, .starting)
+        }
+        XCTAssertEqual(h.deviceChecks, 0)
+        await h.reply(.enabled, expecting: .starting)
+        // The state stays .starting while the newly enabled device is published.
+        for _ in 0..<200 where h.deviceChecks == 0 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(h.deviceChecks, 1)
+        XCTAssertEqual(h.controller.state, .starting)
+        h.available = true
+        h.controller.refreshDevice()
+        XCTAssertEqual(h.controller.state, .ready)
+        XCTAssertTrue(h.links.isEmpty)
+        XCTAssertEqual(h.commands, [.status, .activate])
     }
 
     @MainActor
@@ -164,6 +209,7 @@ private final class Harness {
     var commands: [CameraHelperCommand] = []
     var links: [URL] = []
     var available = false
+    var deviceChecks = 0
     var replyStream: AsyncStream<CameraHelperEvent>.Continuation?
     lazy var controller = CameraSetupController(
         installation: { [unowned self] in installation },
@@ -173,7 +219,10 @@ private final class Harness {
             replyStream = channel.continuation
             return channel.stream
         },
-        available: { [unowned self] in available },
+        available: { [unowned self] in
+            deviceChecks += 1
+            return available
+        },
         openURL: { [unowned self] url in links.append(url); return true }
     )
 

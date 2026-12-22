@@ -526,7 +526,7 @@
 "camera.cancel" = "取消启动摄像头";
 "camera.starting" = "正在启动摄像头…";
 "camera.live" = "摄像头正在共享";
-"camera.disabled" = "请在远程 Mac 上安装并启用 ScreenSwoop Camera，允许客户端摄像头后重新连接。";
+"camera.disabled" = "请在远程 Mac 上打开随屏的「设置 → 权限」，查看「客户端摄像头」的状态。";
 "camera.description" = "在此会话中，将本设备的摄像头画面发送到远程 Mac。";
 "camera.error.permission" = "请在“系统设置”→“隐私与安全性”→“摄像头”中允许随屏访问摄像头。";
 "camera.error.locked" = "请先解锁远程 Mac，再共享摄像头。";
@@ -560,7 +560,8 @@
 "Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "启用摄像头扩展，即可在此 Mac 上使用 ScreenSwoop Camera。";
 "Allow the ScreenSwoop camera extension in System Settings." = "请在「系统设置」中允许 ScreenSwoop 摄像头扩展。";
 "Waiting for ScreenSwoop Camera to become available…" = "正在等待 ScreenSwoop Camera 就绪…";
-"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "请在系统设置中打开 ScreenSwoop Camera。如果开关已打开，请先关闭，等几秒再打开。";
+"Turn on ScreenSwoop Camera in System Settings." = "请在「系统设置」中打开 ScreenSwoop Camera。";
+"The extension is on, but the virtual camera is missing. In System Settings, turn ScreenSwoop Camera off, wait 5 seconds, then turn it back on." = "扩展已启用，但系统未检测到虚拟摄像头。请在「系统设置」中关闭 ScreenSwoop Camera，等待 5 秒后重新打开。";
 "An update is available for the camera extension." = "摄像头扩展有可用更新。";
 "Deactivating the camera extension…" = "正在停用摄像头扩展…";
 "Restart this Mac to finish applying changes to the camera extension." = "重新启动此 Mac 以完成对摄像头扩展的更改。";

@@ -41,7 +41,7 @@ final class CameraProvider: NSObject, CMIOExtensionProviderSource {
     }
 }
 
-private enum CameraExtensionError: Error {
+enum CameraExtensionError: Error {
     case invalidSigningConfiguration
     case invalidFormat
     case writerUnavailable
@@ -57,8 +57,11 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
 
     // CoreMediaIO delivers provider and stream requests on this same queue.
     let queue = DispatchQueue(label: "xyz.pan1c.remote.camera.streams", qos: .userInitiated)
-    let format: CMIOExtensionStreamFormat
-    private let blank: CVPixelBuffer
+    let writerFormat: CMIOExtensionStreamFormat
+    let outputs: [CameraOutput]
+    var outputIndex = 0 {
+        willSet { if newValue != outputIndex { outputs[outputIndex].invalidate() } }
+    }
     private let writerRequirement: SecRequirement
     private(set) var device: CMIOExtensionDevice!
     private var source: CameraStream!
@@ -69,7 +72,9 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     private var writerRunning = false
     private var writerGeneration: UInt64 = 0
     private var consuming = false
-    private var frame: CMSampleBuffer?
+    private var frame: CMSampleBuffer? {
+        didSet { outputs[outputIndex].invalidate() }
+    }
 
     init(team: String) throws {
         var requirement: SecRequirement?
@@ -92,7 +97,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         }
         fillBlack(base, bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), height: Self.height)
         CVPixelBufferUnlockBaseAddress(pixels, [])
-        blank = pixels
+        outputs = try CameraOutput.formats(black: pixels)
 
         var description: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels,
@@ -100,8 +105,8 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
               let description else {
             throw CameraExtensionError.invalidFormat
         }
-        format = CMIOExtensionStreamFormat(formatDescription: description, maxFrameDuration: Self.duration,
-                                           minFrameDuration: Self.duration, validFrameDurations: nil)
+        writerFormat = CMIOExtensionStreamFormat(formatDescription: description, maxFrameDuration: Self.duration,
+                                                 minFrameDuration: Self.duration, validFrameDurations: nil)
         super.init()
 
         device = CMIOExtensionDevice(localizedName: "ScreenSwoop Camera",
@@ -189,7 +194,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         if sourceClients > 0 || writerRunning {
             guard timer == nil else { return }
             let tick = DispatchSource.makeTimerSource(queue: queue)
-            tick.schedule(deadline: .now(), repeating: .nanoseconds(1_000_000_000 / 15), leeway: .milliseconds(2))
+            tick.schedule(deadline: .now(), repeating: .nanoseconds(1_000_000_000 / Int(CameraOutput.duration.timescale)), leeway: .milliseconds(2))
             tick.setEventHandler { [weak self] in self?.tick() }
             timer = tick
             tick.resume()
@@ -207,10 +212,11 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         if let frame, !Self.isFresh(frame.presentationTimeStamp, at: now) { self.frame = nil }
         guard sourceClients > 0 else { return }
 
-        let image = frame?.imageBuffer ?? blank
-        let description = frame?.formatDescription ?? format.formatDescription
+        let output = outputs[outputIndex]
+        let image = output.image(for: frame?.imageBuffer)
+        let description = output.format.formatDescription
         let time = CMTimeConvertScale(now, timescale: 1_000_000_000, method: .roundTowardZero)
-        var timing = CMSampleTimingInfo(duration: Self.duration, presentationTimeStamp: now, decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: CameraOutput.duration, presentationTimeStamp: now, decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard time.value >= 0,
               CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image,
@@ -278,7 +284,11 @@ private final class CameraStream: NSObject, CMIOExtensionStreamSource {
                                      clockType: .hostTime, source: self)
     }
 
-    var formats: [CMIOExtensionStreamFormat] { [camera.format] }
+    var formats: [CMIOExtensionStreamFormat] {
+        direction == .source ? camera.outputs.map(\.format) : [camera.writerFormat]
+    }
+
+    private var duration: CMTime { direction == .source ? CameraOutput.duration : CameraDevice.duration }
 
     var availableProperties: Set<CMIOExtensionProperty> {
         var properties: Set<CMIOExtensionProperty> = [.streamActiveFormatIndex, .streamFrameDuration]
@@ -290,8 +300,8 @@ private final class CameraStream: NSObject, CMIOExtensionStreamSource {
 
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
         let values = CMIOExtensionStreamProperties(dictionary: [:])
-        if properties.contains(.streamActiveFormatIndex) { values.activeFormatIndex = 0 }
-        if properties.contains(.streamFrameDuration) { values.frameDuration = CameraDevice.duration }
+        if properties.contains(.streamActiveFormatIndex) { values.activeFormatIndex = direction == .source ? camera.outputIndex : 0 }
+        if properties.contains(.streamFrameDuration) { values.frameDuration = duration }
         if direction == .sink {
             if properties.contains(.streamSinkBufferQueueSize) { values.sinkBufferQueueSize = 3 }
             if properties.contains(.streamSinkBuffersRequiredForStartup) { values.sinkBuffersRequiredForStartup = 1 }
@@ -300,9 +310,12 @@ private final class CameraStream: NSObject, CMIOExtensionStreamSource {
     }
 
     func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
-        if let index = streamProperties.activeFormatIndex, index != 0 { throw CameraExtensionError.invalidFormat }
-        if let duration = streamProperties.frameDuration, duration != CameraDevice.duration {
+        if let requested = streamProperties.frameDuration, CMTimeCompare(requested, duration) != 0 {
             throw CameraExtensionError.invalidFormat
+        }
+        if let index = streamProperties.activeFormatIndex {
+            guard formats.indices.contains(index) else { throw CameraExtensionError.invalidFormat }
+            if direction == .source { camera.outputIndex = index }
         }
     }
 

@@ -76,7 +76,7 @@ public enum HostInputStatus: Equatable, Sendable {
 }
 
 public enum CameraSetupState: Equatable, Sendable {
-    case notInstalled, requiresUpgrade, checking, inactive, needsApproval, starting, deviceMissing
+    case notInstalled, requiresUpgrade, checking, inactive, needsApproval, starting, disabled, deviceMissing
     case ready, updateAvailable, deactivating, needsRestart, failed(String)
 }
 

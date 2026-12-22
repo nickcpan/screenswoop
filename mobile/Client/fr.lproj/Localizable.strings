@@ -251,7 +251,7 @@
 "camera.cancel" = "Annuler l’activation de la caméra";
 "camera.starting" = "Activation de la caméra…";
 "camera.live" = "Caméra en direct";
-"camera.disabled" = "Installez et activez ScreenSwoop Camera, autorisez la caméra du client sur le Mac distant, puis reconnectez-vous.";
+"camera.disabled" = "Sur le Mac distant, vérifiez « Caméra du client » dans ScreenSwoop → Réglages → Autorisations.";
 "camera.description" = "Envoie la vidéo de la caméra de cet appareil au Mac distant pendant cette session.";
 "camera.error.permission" = "Autorisez ScreenSwoop à accéder à la caméra dans Réglages.";
 "camera.error.locked" = "Déverrouillez le Mac distant avant de partager votre caméra.";

@@ -9,7 +9,17 @@ import Foundation
 enum VirtualCameraDevice {
     private static let deviceUIDs = ["xyz.pan1c.remote.camera.device", "2078863D-B2A5-48B1-8B80-5016460C8A94"]
 
+    // Register before the first enumeration. Polling alone can leave a long-lived
+    // DAL client with the device list it saw before the extension was activated.
+    private static let monitor: OSStatus = {
+        var devices = address(kCMIOHardwarePropertyDevices)
+        return CMIOObjectAddPropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &devices, .main) { _, _ in
+            NotificationCenter.default.post(name: VirtualCamera.devicesDidChange, object: nil)
+        }
+    }()
+
     static func findSink() -> (CMIODeviceID, CMIOStreamID)? {
+        _ = monitor
         let system = CMIOObjectID(kCMIOObjectSystemObject)
         var deviceAddress = address(kCMIOHardwarePropertyDevices)
         for device in objectIDs(system, address: &deviceAddress) {
@@ -23,12 +33,10 @@ enum VirtualCameraDevice {
             guard deviceUIDs.contains(where: { identifier.caseInsensitiveCompare($0) == .orderedSame }) else { continue }
 
             var streamAddress = address(kCMIODevicePropertyStreams, scope: kCMIODevicePropertyScopeOutput)
-            var streams = objectIDs(device, address: &streamAddress)
-            if streams.isEmpty {
-                streamAddress = address(kCMIODevicePropertyStreams)
-                streams = objectIDs(device, address: &streamAddress)
-            }
-            for stream in streams {
+            let outputs = objectIDs(device, address: &streamAddress)
+            streamAddress = address(kCMIODevicePropertyStreams)
+            let all = objectIDs(device, address: &streamAddress)
+            for stream in outputs + all.filter({ !outputs.contains($0) }) {
                 var directionAddress = address(kCMIOStreamPropertyDirection)
                 var direction: UInt32 = 1
                 if CMIOObjectGetPropertyData(stream, &directionAddress, 0, nil,

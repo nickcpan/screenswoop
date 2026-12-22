@@ -65,7 +65,9 @@ else
     fi
 fi
 
-"$root/driver/camera/build.sh" "$extensions" "$team" "$version" "$build"
+# CMIO can lose the camera during a live replacement. Only request a new
+# extension when its own version changes, independently of the app and helper.
+"$root/driver/camera/build.sh" "$extensions" "$team"
 for localization in "$contents/Resources/"*.lproj; do
     destination="$extension/Contents/Resources/$(basename "$localization")"
     mkdir -p "$destination"

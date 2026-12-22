@@ -109,6 +109,11 @@ assert entitlements(extension)['com.apple.security.app-sandbox'] is True
 groups = entitlements(extension)['com.apple.security.application-groups']
 assert groups == entitlements(manager)['com.apple.security.application-groups']
 with (extension / 'Contents/Info.plist').open('rb') as fp:
-    assert plistlib.load(fp)['CMIOExtension']['CMIOExtensionMachServiceName'] in groups
+    extension_info = plistlib.load(fp)
+assert extension_info['CMIOExtension']['CMIOExtensionMachServiceName'] in groups
+with (Path(sys.argv[3]).parent / 'driver/camera/Info.plist').open('rb') as fp:
+    version_info = plistlib.load(fp)
+for key in ('CFBundleVersion', 'CFBundleShortVersionString'):
+    assert extension_info[key] == version_info[key], 'Camera extension version must be independent of the helper'
 print('Verified app-only default, individual and combined selections, bundled installers and signed components.')
 PY
