@@ -544,7 +544,6 @@
 "ScreenSwoop Microphone needs setup." = "ScreenSwoop Microphone の設定が必要です。";
 "ScreenSwoop Camera needs setup." = "ScreenSwoop Camera の設定が必要です。";
 "Install ScreenSwoop Microphone on this Mac." = "このMacに ScreenSwoop Microphone をインストールしてください。";
-"Install ScreenSwoop Camera on this Mac." = "このMacに ScreenSwoop Camera をインストールしてください。";
 "Setup timed out. Try again." = "設定がタイムアウトしました。もう一度お試しください。";
 "Installation didn’t finish. Try again." = "インストールが完了しませんでした。もう一度お試しください。";
 "ScreenSwoop Microphone didn’t become available. Try again." = "ScreenSwoop Microphone が利用可能になりませんでした。もう一度お試しください。";
@@ -559,9 +558,16 @@
 "ScreenSwoop Microphone is installed but unavailable." = "ScreenSwoop Microphone はインストール済みですが、利用できません。";
 "Install ScreenSwoop Microphone and turn this on again." = "ScreenSwoop Microphone をインストールしてから、もう一度オンにしてください。";
 "Turn on to set up ScreenSwoop Camera." = "オンにすると ScreenSwoop Camera を設定できます。";
-"Install ScreenSwoop Camera and turn this on again." = "ScreenSwoop Camera をインストールしてから、もう一度オンにしてください。";
 "Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component." = "設定を開けません。ScreenSwoop Direct または追加コンポーネントを再インストールしてください。";
 "In the app receiving video, select ScreenSwoop Camera." = "映像を受信するアプリで ScreenSwoop Camera を選択します。";
+"Install a copy of ScreenSwoop Direct that includes the camera extension." = "カメラ機能拡張を含む ScreenSwoop Direct をインストールしてください。";
+"Move ScreenSwoop to Applications and reopen it to enable the camera." = "ScreenSwoop を「アプリケーション」に移動して開き直すと、カメラを有効にできます。";
+"Remove ScreenSwoop Microphone?" = "ScreenSwoop Microphone を削除しますか？";
+"Remove Microphone" = "マイクを削除";
+"Remove Microphone…" = "マイクを削除…";
+"Removing ScreenSwoop Microphone…" = "ScreenSwoop Microphone を削除中…";
+"Microphone removal didn’t finish. Try again." = "マイクを削除できませんでした。やり直してください。";
+"This turns off microphone sharing and removes the device for everyone on this Mac. Audio in other apps will briefly stop." = "マイク共有をオフにし、この Mac のすべてのユーザからデバイスを削除します。他のアプリのオーディオが一時的に中断されます。";
 "Reload Microphone…" = "マイクを再読み込み…";
 "The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac." = "インストーラの実行中は、この Mac 上のすべてのアプリで音声再生、通話、録音が一時的に中断されます。";
 "Deactivate Camera Extension…" = "カメラ機能拡張を無効にする…";

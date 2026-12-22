@@ -20,6 +20,6 @@ cat > "$stage/reader.plist" <<'PLIST'
     <key>com.apple.security.device.camera</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign "$identity" --identifier xyz.pan1c.remote --timestamp=none \
+codesign --force --sign "$identity" --identifier "${DIRECT_BUNDLE_ID:-xyz.pan1c.remote}" --timestamp=none \
     --options runtime --entitlements "$stage/reader.plist" "$stage/CheckLoopback"
 "$stage/CheckLoopback"

@@ -15,11 +15,16 @@ final class CameraProvider: NSObject, CMIOExtensionProviderSource {
     init(bundle: Bundle) throws {
         let group = bundle.object(forInfoDictionaryKey: "CMIOExtension") as? [String: String]
         let service = group?["CMIOExtensionMachServiceName"]
-        guard let team = service?.split(separator: ".").first,
+        let suffix = ".camera.extension"
+        guard let identifier = bundle.bundleIdentifier, identifier.hasSuffix(suffix),
+              let team = service?.split(separator: ".").first,
               team.count == 10, team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) else {
             throw CameraExtensionError.invalidSigningConfiguration
         }
-        camera = try CameraDevice(team: String(team))
+        let hostID = String(identifier.dropLast(suffix.count))
+        guard hostID.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil,
+              service == "\(team).\(hostID).camera" else { throw CameraExtensionError.invalidSigningConfiguration }
+        camera = try CameraDevice(team: String(team), hostID: hostID)
         super.init()
         provider = CMIOExtensionProvider(source: self, clientQueue: camera.queue)
         try provider.addDevice(camera.device)
@@ -78,9 +83,9 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         didSet { outputs[outputIndex].invalidate() }
     }
 
-    init(team: String) throws {
+    init(team: String, hostID: String) throws {
         var requirement: SecRequirement?
-        let expression = "anchor apple generic and identifier \"xyz.pan1c.remote\" and certificate leaf[subject.OU] = \"\(team)\""
+        let expression = "anchor apple generic and identifier \"\(hostID)\" and certificate leaf[subject.OU] = \"\(team)\""
         guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess,
               let requirement else {
             throw CameraExtensionError.invalidSigningConfiguration

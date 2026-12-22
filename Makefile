@@ -16,6 +16,7 @@ build-direct:
 package-direct:
 	./scripts/build-app.sh "$(PROFILE)" --dmg
 
+# Optional enterprise distribution. The public release publishes the DMG.
 installer-direct: build-direct
 	./scripts/build-installer.sh build/direct/ScreenSwoop.app build/direct/ScreenSwoop.pkg
 

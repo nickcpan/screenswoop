@@ -3,12 +3,12 @@
 # Licensed under the ScreenSwoop Community License 1.0
 # Read-only Installer queries and isolated checks of a temporary expansion. Never install.
 set -euo pipefail
-pkg="${1:?Expected Direct installer}"
+pkg="${1:?Expected enterprise installer}"
 scripts="$(cd "$(dirname "$0")" && pwd)"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 pkgutil --expand-full "$pkg" "$stage/distribution"
-python3 - "$pkg" "$stage" "$scripts" "${2:-}" <<'PY'
+python3 - "$pkg" "$stage" "$scripts" <<'PY'
 from pathlib import Path
 import os, plistlib, shlex, subprocess, sys
 import xml.etree.ElementTree as ET
@@ -16,8 +16,6 @@ import xml.etree.ElementTree as ET
 pkg = Path(sys.argv[1]).resolve()
 stage = Path(sys.argv[2])
 postinstall = Path(sys.argv[3]) / 'microphone-installer/postinstall'
-assert sys.argv[4] in ('', '--require-notarized-camera')
-require_notarized_camera = sys.argv[4] == '--require-notarized-camera'
 tree = stage / 'distribution'
 def check_refresh(component):
     script = component / 'Scripts/postinstall'
@@ -48,7 +46,7 @@ def simulate_refresh():
             assert not marker.exists()
 
 simulate_refresh()
-choices = {'app': 'ScreenSwoop', 'microphone': 'ScreenSwoopMicrophone', 'camera': 'ScreenSwoopCamera'}
+choices = {'app': 'ScreenSwoop', 'microphone': 'ScreenSwoopMicrophone'}
 query = ['/usr/sbin/installer', '-pkg', str(pkg), '-target', '/']
 defaults = plistlib.loads(subprocess.check_output(query + ['-showChoicesXML']))[0]['childItems']
 assert {row['choiceIdentifier'] for row in defaults} == set(choices)
@@ -68,53 +66,24 @@ for row in defaults:
         assert info.find('scripts') is None and not (component / 'Scripts').exists()
     assert info.get('relocatable') == 'false'
     assert info.get('install-location') == ('/Library/Audio/Plug-Ins/HAL' if name == 'microphone' else '/Applications')
-for selection in (['microphone'], ['camera'], ['microphone', 'camera']):
-    changes = stage / 'choices.plist'
-    changes.write_bytes(plistlib.dumps([dict(choiceIdentifier=k, choiceAttribute='selected',
-                                             attributeSetting=1) for k in selection]))
-    effective = plistlib.loads(subprocess.check_output(query + ['-showChoicesAfterApplyingChangesXML', str(changes)]))
-    selected = {row['choiceIdentifier'] for row in effective
-                if row['choiceAttribute'] == 'selected' and row['attributeSetting'] == 1}
-    assert selected == {'app', *selection}, selected
+changes = stage / 'choices.plist'
+changes.write_bytes(plistlib.dumps([dict(choiceIdentifier='microphone', choiceAttribute='selected',
+                                         attributeSetting=1)]))
+effective = plistlib.loads(subprocess.check_output(query + ['-showChoicesAfterApplyingChangesXML', str(changes)]))
+selected = {row['choiceIdentifier'] for row in effective
+            if row['choiceAttribute'] == 'selected' and row['attributeSetting'] == 1}
+assert selected == {'app', 'microphone'}, selected
+assert {component.name for component in tree.glob('*.pkg')} == {'ScreenSwoop.pkg', 'ScreenSwoopMicrophone.pkg'}
 
 app = tree / 'ScreenSwoop.pkg/Payload/ScreenSwoop.app'
-manager = tree / 'ScreenSwoopCamera.pkg/Payload/ScreenSwoop Camera.app'
-extension = manager / 'Contents/Library/SystemExtensions/xyz.pan1c.remote.camera.extension.systemextension'
-driver = tree / 'ScreenSwoopMicrophone.pkg/Payload/ScreenSwoopMicrophone.driver'
-assert not list(app.rglob('*.systemextension')) and not list(app.rglob('*.driver'))
-for name in ('ScreenSwoopMicrophone.pkg', 'ScreenSwoopCamera.pkg'):
-    embedded = app / 'Contents/Resources' / name
-    assert embedded.is_file()
-    subprocess.run(['pkgutil', '--expand-full', str(embedded), str(stage / name)], check=True)
-    assert (stage / name / 'PackageInfo').read_bytes() == (tree / name / 'PackageInfo').read_bytes()
-check_refresh(stage / 'ScreenSwoopMicrophone.pkg')
-if require_notarized_camera:
-    for helper in (manager, stage / 'ScreenSwoopCamera.pkg/Payload/ScreenSwoop Camera.app'):
-        subprocess.run(['xcrun', 'stapler', 'validate', str(helper)], check=True)
-        subprocess.run(['spctl', '--assess', '--type', 'execute', '-vv', str(helper)], check=True)
-        subprocess.run(['codesign', '--verify', '--strict', '--all-architectures', '--check-notarization',
-                        str(helper / extension.relative_to(manager))], check=True)
-for bundle in (app, manager, extension, driver):
-    subprocess.run(['codesign', '--verify', '--deep', '--strict', '--all-architectures', str(bundle)], check=True)
-def entitlements(bundle):
-    return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', str(bundle)],
-                                                  stderr=subprocess.DEVNULL))
-with (manager / 'Contents/Info.plist').open('rb') as fp:
-    helper_info = plistlib.load(fp)
-assert helper_info['LSBackgroundOnly'] is True and helper_info['ScreenSwoopCameraIPCVersion'] == 1
-assert helper_info['ScreenSwoopCameraReportsReaders'] is True
-assert helper_info['CFBundleExecutable'] == 'ScreenSwoopCamera'
-privilege = 'com.apple.developer.system-extension.install'
-assert privilege not in entitlements(app) and entitlements(manager)[privilege] is True
-assert entitlements(extension)['com.apple.security.app-sandbox'] is True
-groups = entitlements(extension)['com.apple.security.application-groups']
-assert groups == entitlements(manager)['com.apple.security.application-groups']
-with (extension / 'Contents/Info.plist').open('rb') as fp:
-    extension_info = plistlib.load(fp)
-assert extension_info['CMIOExtension']['CMIOExtensionMachServiceName'] in groups
-with (Path(sys.argv[3]).parent / 'driver/camera/Info.plist').open('rb') as fp:
-    version_info = plistlib.load(fp)
-for key in ('CFBundleVersion', 'CFBundleShortVersionString'):
-    assert extension_info[key] == version_info[key], 'Camera extension version must be independent of the helper'
-print('Verified app-only default, individual and combined selections, bundled installers and signed components.')
+mic_package = 'ScreenSwoopMicrophone.pkg'
+driver = tree / mic_package / 'Payload/ScreenSwoopMicrophone.driver'
+embedded = app / 'Contents/Resources' / mic_package
+assert embedded.is_file()
+subprocess.run(['pkgutil', '--expand-full', str(embedded), str(stage / mic_package)], check=True)
+assert (stage / mic_package / 'PackageInfo').read_bytes() == (tree / mic_package / 'PackageInfo').read_bytes()
+check_refresh(stage / mic_package)
+subprocess.run(['codesign', '--verify', '--deep', '--strict', '--all-architectures', str(driver)], check=True)
+print('Verified enterprise installer choices and microphone driver.')
 PY
+bash "$scripts/test-direct-app.sh" "$stage/distribution/ScreenSwoop.pkg/Payload/ScreenSwoop.app"

@@ -203,7 +203,6 @@ public final class CoreClient: ObservableObject {
     private lazy var inputSetup = HostInputPermissionSetup(
         status: { [weak self] in self?.hostInputStatus($0) ?? .unavailable },
         cameraState: { [weak self] in self?.cameraSetupState ?? .notInstalled },
-        cameraInstallerAvailable: { [weak self] in self?.cameraInstallerAvailable == true },
         cameraAction: { [weak self] in self?.performCameraSetup($0) == true },
         openInstaller: { [weak self] in await self?.host?.openInputInstaller($0) },
         enable: { [weak self] in self?.setHostPreference($0.rawValue, value: true) },
@@ -231,7 +230,12 @@ public final class CoreClient: ObservableObject {
     func openHostInputInstaller(_ permission: IncomingPermission) async -> Bool {
         await inputSetup.launchInstaller(permission) != nil
     }
-    var cameraInstallerAvailable: Bool { host?.cameraInstallerAvailable == true }
+    func removeHostMicrophone() {
+        guard let host, connected, !isPreview else { return }
+        inputSetup.removeMicrophone(disable: { setHostPreference(IncomingPermission.microphone.rawValue, value: false) },
+                                    remove: { await host.removeMicrophoneDriver() })
+    }
+
     var cameraSetupState: CameraSetupState { host?.cameraSetupState ?? .notInstalled }
     @discardableResult
     func performCameraSetup(_ action: CameraSetupAction) -> Bool {

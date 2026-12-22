@@ -38,7 +38,7 @@ jobs:
       - name: Exercise the virtual microphone plug-in without installing it
         if: matrix.check == 'Direct'
         run: ./driver/test.sh
-      - name: Verify the optional devices and installer without installation
+      - name: Verify the embedded camera and optional enterprise installer
         if: matrix.check == 'Direct'
         run: |
           ./driver/camera/test.sh

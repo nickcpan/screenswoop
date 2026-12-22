@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 missing=0
-for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD CAMERA_MANAGER_PROFILE_BASE64 ASC_PRIVATE_KEY_BASE64 ASC_KEY_ID ASC_ISSUER_ID; do
+for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD DIRECT_PROFILE_BASE64 ASC_PRIVATE_KEY_BASE64 ASC_KEY_ID ASC_ISSUER_ID; do
   if [[ -z "${!name:-}" ]]; then
     echo "::error::Missing release environment setting $name"
     missing=1
@@ -23,13 +23,13 @@ trap cleanup EXIT
 
 printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 -D > "$dir/developer.p12"
 printf '%s' "$ASC_PRIVATE_KEY_BASE64" | base64 -D > "$dir/auth.p8"
-export CAMERA_MANAGER_PROFILE="$dir/camera.provisionprofile"
-printf '%s' "$CAMERA_MANAGER_PROFILE_BASE64" | base64 -D > "$CAMERA_MANAGER_PROFILE"
+export DIRECT_PROFILE="$dir/direct.provisionprofile"
+printf '%s' "$DIRECT_PROFILE_BASE64" | base64 -D > "$DIRECT_PROFILE"
 if [[ -n "${CAMERA_EXTENSION_PROFILE_BASE64:-}" ]]; then
   export CAMERA_EXTENSION_PROFILE="$dir/camera-extension.provisionprofile"
   printf '%s' "$CAMERA_EXTENSION_PROFILE_BASE64" | base64 -D > "$CAMERA_EXTENSION_PROFILE"
 fi
-unset DEVELOPER_ID_P12_BASE64 ASC_PRIVATE_KEY_BASE64 CAMERA_MANAGER_PROFILE_BASE64 CAMERA_EXTENSION_PROFILE_BASE64
+unset DEVELOPER_ID_P12_BASE64 ASC_PRIVATE_KEY_BASE64 DIRECT_PROFILE_BASE64 CAMERA_EXTENSION_PROFILE_BASE64
 
 password="$(openssl rand -hex 32)"
 security create-keychain -p "$password" "$NOTARY_KEYCHAIN"

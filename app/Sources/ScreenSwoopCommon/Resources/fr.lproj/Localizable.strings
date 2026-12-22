@@ -544,7 +544,6 @@
 "ScreenSwoop Microphone needs setup." = "ScreenSwoop Microphone doit être configuré.";
 "ScreenSwoop Camera needs setup." = "ScreenSwoop Camera doit être configurée.";
 "Install ScreenSwoop Microphone on this Mac." = "Installez ScreenSwoop Microphone sur ce Mac.";
-"Install ScreenSwoop Camera on this Mac." = "Installez ScreenSwoop Camera sur ce Mac.";
 "Setup timed out. Try again." = "Le délai de configuration a expiré. Réessayez.";
 "Installation didn’t finish. Try again." = "L’installation est inachevée. Réessayez.";
 "ScreenSwoop Microphone didn’t become available. Try again." = "ScreenSwoop Microphone est toujours indisponible. Réessayez.";
@@ -559,9 +558,16 @@
 "ScreenSwoop Microphone is installed but unavailable." = "ScreenSwoop Microphone est installé, mais indisponible.";
 "Install ScreenSwoop Microphone and turn this on again." = "Installez ScreenSwoop Microphone, puis réactivez l’option.";
 "Turn on to set up ScreenSwoop Camera." = "Activez l’option pour configurer ScreenSwoop Camera.";
-"Install ScreenSwoop Camera and turn this on again." = "Installez ScreenSwoop Camera, puis réactivez l’option.";
 "Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component." = "Impossible d’ouvrir la configuration. Réinstallez ScreenSwoop Direct ou le composant en option.";
 "In the app receiving video, select ScreenSwoop Camera." = "Sélectionnez ScreenSwoop Camera dans l’app qui reçoit la vidéo.";
+"Install a copy of ScreenSwoop Direct that includes the camera extension." = "Installez une version de ScreenSwoop Direct qui inclut l’extension de caméra.";
+"Move ScreenSwoop to Applications and reopen it to enable the camera." = "Déplacez ScreenSwoop dans Applications et rouvrez l’app pour activer la caméra.";
+"Remove ScreenSwoop Microphone?" = "Supprimer ScreenSwoop Microphone ?";
+"Remove Microphone" = "Supprimer le microphone";
+"Remove Microphone…" = "Supprimer le microphone…";
+"Removing ScreenSwoop Microphone…" = "Suppression de ScreenSwoop Microphone…";
+"Microphone removal didn’t finish. Try again." = "Le microphone n’a pas pu être supprimé. Réessayez.";
+"This turns off microphone sharing and removes the device for everyone on this Mac. Audio in other apps will briefly stop." = "Le partage du microphone sera désactivé et le périphérique sera supprimé pour tous les utilisateurs de ce Mac. Le son des autres apps sera brièvement interrompu.";
 "Reload Microphone…" = "Recharger le microphone…";
 "The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac." = "Le programme d’installation interrompt brièvement la lecture audio, les appels et les enregistrements dans toutes les apps sur ce Mac.";
 "Deactivate Camera Extension…" = "Désactiver l’extension de caméra…";

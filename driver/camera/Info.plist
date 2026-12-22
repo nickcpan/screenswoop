@@ -5,9 +5,9 @@
     <key>CFBundleDisplayName</key>
     <string>ScreenSwoop Camera</string>
     <key>CFBundleExecutable</key>
-    <string>xyz.pan1c.remote.camera.extension</string>
+    <string>$(DIRECT_BUNDLE_ID).camera.extension</string>
     <key>CFBundleIdentifier</key>
-    <string>xyz.pan1c.remote.camera.extension</string>
+    <string>$(DIRECT_BUNDLE_ID).camera.extension</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -25,7 +25,7 @@
     <key>CMIOExtension</key>
     <dict>
         <key>CMIOExtensionMachServiceName</key>
-        <string>TEAM_IDENTIFIER.xyz.pan1c.remote.camera</string>
+        <string>$(DEVELOPMENT_TEAM).$(DIRECT_BUNDLE_ID).camera</string>
     </dict>
 </dict>
 </plist>

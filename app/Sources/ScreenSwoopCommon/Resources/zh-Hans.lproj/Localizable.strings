@@ -544,7 +544,6 @@
 "ScreenSwoop Microphone needs setup." = "需要设置 ScreenSwoop Microphone。";
 "ScreenSwoop Camera needs setup." = "需要设置 ScreenSwoop Camera。";
 "Install ScreenSwoop Microphone on this Mac." = "请在此 Mac 上安装 ScreenSwoop Microphone。";
-"Install ScreenSwoop Camera on this Mac." = "请在此 Mac 上安装 ScreenSwoop Camera。";
 "Setup timed out. Try again." = "设置超时。请重试。";
 "Installation didn’t finish. Try again." = "安装未完成。请重试。";
 "ScreenSwoop Microphone didn’t become available. Try again." = "ScreenSwoop Microphone 未就绪。请重试。";
@@ -559,9 +558,16 @@
 "ScreenSwoop Microphone is installed but unavailable." = "ScreenSwoop Microphone 已安装，暂不可用。";
 "Install ScreenSwoop Microphone and turn this on again." = "请安装 ScreenSwoop Microphone，然后重新打开开关。";
 "Turn on to set up ScreenSwoop Camera." = "打开开关即可设置 ScreenSwoop Camera。";
-"Install ScreenSwoop Camera and turn this on again." = "请安装 ScreenSwoop Camera，然后重新打开开关。";
 "Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component." = "无法打开设置程序，请重新安装随屏直装版或相应的可选组件。";
 "In the app receiving video, select ScreenSwoop Camera." = "在接收视频的应用中选择 ScreenSwoop Camera。";
+"Install a copy of ScreenSwoop Direct that includes the camera extension." = "请安装包含摄像头扩展的随屏直装版。";
+"Move ScreenSwoop to Applications and reopen it to enable the camera." = "请将随屏移到「应用程序」并重新打开，以启用摄像头。";
+"Remove ScreenSwoop Microphone?" = "移除 ScreenSwoop Microphone？";
+"Remove Microphone" = "移除麦克风";
+"Remove Microphone…" = "移除麦克风…";
+"Removing ScreenSwoop Microphone…" = "正在移除 ScreenSwoop Microphone…";
+"Microphone removal didn’t finish. Try again." = "未能移除麦克风。请重试。";
+"This turns off microphone sharing and removes the device for everyone on this Mac. Audio in other apps will briefly stop." = "这将关闭麦克风共享并为此 Mac 上的所有用户移除该设备。其他应用的音频将短暂中断。";
 "Reload Microphone…" = "重新加载麦克风…";
 "The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac." = "安装器会短暂中断这台 Mac 上所有应用的音频播放、通话和录音。";
 "Deactivate Camera Extension…" = "停用摄像头扩展…";

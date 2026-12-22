@@ -5,10 +5,16 @@
 set -euo pipefail
 resources="$(cd "$(dirname "$0")" && pwd)/installer-resources"
 app="${1:?Expected ScreenSwoop.app}"
-output="${2:?Expected output.pkg}"
+output="${2:?Expected enterprise output.pkg}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 build="$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")"
+bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")"
+extension="$app/Contents/Library/SystemExtensions/$bundle_id.camera.extension.systemextension"
+if [[ ! -d "$extension" ]]; then
+    echo "The enterprise installer requires Direct with its embedded camera extension. Build with DIRECT_PROFILE." >&2
+    exit 1
+fi
 codesign --verify --deep --strict "$app"
 mkdir -p "$stage/root"
 ditto "$app" "$stage/root/ScreenSwoop.app"
@@ -18,18 +24,6 @@ pkgbuild --root "$stage/root" --component-plist "$stage/components.plist" \
     --install-location /Applications --ownership recommended \
     --identifier xyz.pan1c.remote.pkg --version "$build" "$stage/ScreenSwoop.pkg"
 cp "$app/Contents/Resources/ScreenSwoopMicrophone.pkg" "$stage/"
-camera_line=""
-camera_choice=""
-if [[ -f "$app/Contents/Resources/ScreenSwoopCamera.pkg" ]]; then
-    cp "$app/Contents/Resources/ScreenSwoopCamera.pkg" "$stage/"
-    camera_line='<line choice="camera"/>'
-    camera_choice='
-    <choice id="camera" title="ScreenSwoop Camera" start_selected="false"
-            description="Optional for shared Macs. After installation, activate the camera under Settings → Permissions in ScreenSwoop.">
-        <pkg-ref id="xyz.pan1c.remote.camera.pkg"/>
-    </choice>
-    <pkg-ref id="xyz.pan1c.remote.camera.pkg">#ScreenSwoopCamera.pkg</pkg-ref>'
-fi
 cat > "$stage/Distribution.xml" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <installer-gui-script minSpecVersion="2">
@@ -40,7 +34,6 @@ cat > "$stage/Distribution.xml" <<XML
     <choices-outline>
         <line choice="app"/>
         <line choice="microphone"/>
-        $camera_line
     </choices-outline>
     <choice id="app" title="ScreenSwoop" start_selected="true" start_enabled="false"
             description="Install just the app to control other devices. You can add optional devices later in Settings → Permissions.">
@@ -50,7 +43,6 @@ cat > "$stage/Distribution.xml" <<XML
             description="Optional for shared Macs. Installing the microphone briefly interrupts audio for all users. Finish calls and recordings first.">
         <pkg-ref id="xyz.pan1c.remote.microphone.pkg"/>
     </choice>
-    $camera_choice
     <pkg-ref id="xyz.pan1c.remote.pkg">#ScreenSwoop.pkg</pkg-ref>
     <pkg-ref id="xyz.pan1c.remote.microphone.pkg">#ScreenSwoopMicrophone.pkg</pkg-ref>
 </installer-gui-script>

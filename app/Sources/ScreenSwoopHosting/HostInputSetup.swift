@@ -7,13 +7,11 @@ import ScreenSwoopCommon
 /// Nothing here runs an installer, requests privileges or activates a device on launch.
 @MainActor
 enum HostInputSetup {
-    static let manager = URL(fileURLWithPath: "/Applications/ScreenSwoop Camera.app")
     static let microphonePath = "/Library/Audio/Plug-Ins/HAL/ScreenSwoopMicrophone.driver"
 
     static func installer(_ permission: IncomingPermission) -> URL? {
-        guard permission.isInputDevice else { return nil }
-        let name = permission == .camera ? "ScreenSwoopCamera" : "ScreenSwoopMicrophone"
-        return Bundle.main.url(forResource: name, withExtension: "pkg")
+        guard permission == .microphone else { return nil }
+        return Bundle.main.url(forResource: "ScreenSwoopMicrophone", withExtension: "pkg")
     }
 
     static func status(_ permission: IncomingPermission, microphone: Bool, camera: Bool) -> HostInputStatus {
@@ -25,12 +23,10 @@ enum HostInputSetup {
                 installerAvailable: installer(.microphone) != nil
             )
         case .camera:
-            if camera { return .ready }
-            if FileManager.default.fileExists(atPath: manager.path) { return .needsActivation }
+            return camera ? .ready : .needsActivation
         default:
             return .unavailable
         }
-        return installer(permission) == nil ? .unavailable : .needsInstallation
     }
 
     nonisolated static func microphoneStatus(
@@ -45,8 +41,7 @@ enum HostInputSetup {
         guard let package = installer(permission),
               let installer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.installer")
         else { return nil }
-        let receiptName = permission == .microphone ? "xyz.pan1c.remote.microphone.pkg" : "xyz.pan1c.remote.camera.pkg"
-        let receipt = URL(fileURLWithPath: "/var/db/receipts/\(receiptName).plist")
+        let receipt = URL(fileURLWithPath: "/var/db/receipts/xyz.pan1c.remote.microphone.pkg.plist")
         func receiptDate() -> Date? {
             // Bypass URL resource caching across the installation.
             let attributes = try? FileManager.default.attributesOfItem(atPath: receipt.path)

@@ -8,16 +8,21 @@ if [[ $# -ne 2 || -z "$1" || ! "$2" =~ ^[A-Z0-9]{10}$ ]]; then
 fi
 
 source_dir="$(cd "$(dirname "$0")" && pwd)"
-identifier=xyz.pan1c.remote.camera.extension
-mach_service="$2.xyz.pan1c.remote.camera"
+direct_id="${DIRECT_BUNDLE_ID:-xyz.pan1c.remote}"
+[[ "$direct_id" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || { echo "Invalid Direct bundle ID" >&2; exit 1; }
+identifier="$direct_id.camera.extension"
+mach_service="$2.$direct_id.camera"
 bundle="$1/$identifier.systemextension"
 executable="$bundle/Contents/MacOS/$identifier"
 mkdir -p "$bundle/Contents/MacOS"
 cp "$source_dir/Info.plist" "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier $identifier" \
+    -c "Set :CFBundleExecutable $identifier" \
     -c "Set :CMIOExtension:CMIOExtensionMachServiceName $mach_service" \
     "$bundle/Contents/Info.plist"
 
+cp -R "$source_dir/Resources" "$bundle/Contents/"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT

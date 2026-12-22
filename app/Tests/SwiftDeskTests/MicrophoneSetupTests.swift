@@ -6,6 +6,14 @@ import XCTest
 @testable import ScreenSwoopHosting
 
 final class MicrophoneSetupTests: XCTestCase {
+    @MainActor
+    func testRemovalScriptCompilesWithoutRunningIt() async throws {
+        let script = try XCTUnwrap(NSAppleScript(source: MicrophoneRemoval.script))
+        var error: NSDictionary?
+        XCTAssertTrue(script.compileAndReturnError(&error), "\(String(describing: error))")
+        XCTAssertNil(HostInputSetup.installer(.camera))
+    }
+
     func testMissingDriverRequiresAnAvailableInstaller() {
         let bundled = HostInputSetup.microphoneStatus(
             deviceAvailable: false, driverInstalled: false, installerAvailable: true

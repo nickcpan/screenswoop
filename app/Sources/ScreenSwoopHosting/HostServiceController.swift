@@ -29,7 +29,10 @@ public final class HostServiceController: ObservableObject, LocalHosting {
         self?.objectWillChange.send()
     }
 
-    public var cameraInstallerAvailable: Bool { HostInputSetup.installer(.camera) != nil }
+    public func removeMicrophoneDriver() async -> Bool {
+        await MicrophoneRemoval.run()
+    }
+
     public var cameraSetupState: CameraSetupState { cameraSetup.state }
 
     @discardableResult

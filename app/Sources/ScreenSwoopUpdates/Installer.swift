@@ -7,6 +7,7 @@ import Security
 
 struct Installer {
     static let identifier = "xyz.pan1c.remote"
+    static let cameraIdentifier = identifier + ".camera.extension"
     static let bundleName = "ScreenSwoop.app"
     let app: URL
     let team: String
@@ -81,10 +82,25 @@ struct Installer {
 
     func validateCandidate(_ candidate: URL, release: Release) throws {
         try validateSignature(candidate, identifier: Self.identifier)
+        // The system extension is installed separately by macOS. Verify its
+        // own identity and team before replacing a working Direct bundle.
+        try validateSignature(Self.embeddedCamera(in: candidate), identifier: Self.cameraIdentifier)
         guard let info = try? Self.metadata(candidate),
               info["CFBundleIdentifier"] == Self.identifier, info["CFBundleExecutable"] == "ScreenSwoop",
               info["CFBundleShortVersionString"] == release.version,
               info["LSMinimumSystemVersion"] == release.minimumOS else { throw UpdateFailure.verification }
+    }
+
+    static func embeddedCamera(in app: URL) throws -> URL {
+        let relative = "Contents/Library/SystemExtensions/\(cameraIdentifier).systemextension"
+        let camera = app.resolvingSymlinksInPath().appending(path: relative, directoryHint: .isDirectory)
+        guard camera.resolvingSymlinksInPath().path == camera.path,
+              let info = try? metadata(camera),
+              info["CFBundlePackageType"] == "SYSX",
+              info["CFBundleIdentifier"] == cameraIdentifier,
+              info["CFBundleExecutable"] == cameraIdentifier,
+              info["CFBundleVersion"]?.isEmpty == false else { throw UpdateFailure.verification }
+        return camera
     }
 
     static func metadata(_ app: URL) throws -> [String: String] {

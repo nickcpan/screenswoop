@@ -6,7 +6,8 @@ source_dir="$(cd "$(dirname "$0")" && pwd)"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 team=ABCDE12345
-identifier=xyz.pan1c.remote.camera.extension
+export DIRECT_BUNDLE_ID=com.example.custom-direct
+identifier="$DIRECT_BUNDLE_ID.camera.extension"
 bundle="$stage/$identifier.systemextension"
 plist="$bundle/Contents/Info.plist"
 
@@ -25,13 +26,12 @@ for key in CFBundleShortVersionString CFBundleVersion; do
     [[ "$(plist_value "$key")" == "$(plutil -extract "$key" raw -o - "$source_dir/Info.plist")" ]]
 done
 [[ "$(plist_value LSMinimumSystemVersion)" == 14.0 ]]
-[[ "$(plist_value CMIOExtension:CMIOExtensionMachServiceName)" == "$team.xyz.pan1c.remote.camera" ]]
+[[ "$(plist_value CMIOExtension:CMIOExtensionMachServiceName)" == "$team.$DIRECT_BUNDLE_ID.camera" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$source_dir/Camera.entitlements")" == true ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$source_dir/Camera.entitlements")" == '$(DEVELOPMENT_TEAM).xyz.pan1c.remote.camera' ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$source_dir/Camera.entitlements")" == '$(DEVELOPMENT_TEAM).$(DIRECT_BUNDLE_ID).camera' ]]
 echo "ScreenSwoop Camera build checks passed"
 
-manager_dir="$source_dir/../CameraManager"
-xcrun swiftc "$source_dir/../../app/Sources/ScreenSwoopHosting/CameraSettings.swift" "$manager_dir/Tests/CameraSettingsTests.swift" \
+xcrun swiftc "$source_dir/../../app/Sources/ScreenSwoopHosting/CameraSettings.swift" "$source_dir/CameraSettingsTests.swift" \
     -o "$stage/camera-settings-tests"
 "$stage/camera-settings-tests"
 

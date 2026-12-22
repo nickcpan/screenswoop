@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Copyright 2026 ScreenSwoop Contributors
 # Licensed under the ScreenSwoop Community License 1.0
-# Notarize a distribution container or just the on-demand camera helper.
+# Notarize the Direct app or a distribution container.
 set -euo pipefail
-target="${1:?Expected a DMG, PKG or ScreenSwoop Camera.app}"
+target="${1:?Expected a DMG, PKG or ScreenSwoop.app}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 case "$target" in
-  */"ScreenSwoop Camera.app")
+  */ScreenSwoop.app|ScreenSwoop.app)
     codesign --verify --deep --strict --all-architectures \
-      -R='anchor apple generic and identifier "xyz.pan1c.remote.camera" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$target"
-    upload="$stage/ScreenSwoopCamera.zip"
+      -R="anchor apple generic and identifier \"${DIRECT_BUNDLE_ID:-xyz.pan1c.remote}\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$target"
+    upload="$stage/ScreenSwoop.zip"
     ditto -c -k --keepParent "$target" "$upload"
     ;;
   *.dmg|*.pkg) upload="$target" ;;

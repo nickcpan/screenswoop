@@ -6,67 +6,24 @@ import ScreenSwoopCommon
 @testable import ScreenSwoopHosting
 
 final class CameraSetupTests: XCTestCase {
-    func testApprovalPromptArrivesWhileTheHelperIsStillWaiting() throws {
-        let pipe = Pipe()
-        let pending = expectation(description: "Prompt before closing the pipe")
-        let done = expectation(description: "Activation finished")
-        DispatchQueue.global().async {
-            do {
-                try CameraHelperDecoder.readEvents(from: pipe.fileHandleForReading) { event in
-                    switch event {
-                    case .approvalPending: pending.fulfill()
-                    case .enabled: done.fulfill()
-                    default: XCTFail("Unexpected IPC message: \(event)")
-                    }
-                }
-            } catch { XCTFail("Pipe read failed: \(error)") }
-        }
-        let writer = pipe.fileHandleForWriting
-        defer { try? writer.close() }
-        try writer.write(contentsOf: JSONEncoder().encode(CameraHelperEvent.approvalPending) + Data([10]))
-        wait(for: [pending], timeout: 2)
-        try writer.write(contentsOf: JSONEncoder().encode(CameraHelperEvent.enabled) + Data([10]))
-        wait(for: [done], timeout: 2)
-    }
-
-    func testPipeFramesCanBeSplitOrCoalesced() throws {
-        var decoder = CameraHelperDecoder()
-        let events: [CameraHelperEvent] = [.approvalPending, .failed("设备\n尚未就绪")]
-        let data = try events.reduce(into: Data()) { bytes, event in
-            bytes.append(try JSONEncoder().encode(event))
-            bytes.append(10)
-        }
-        XCTAssertEqual(try decoder.append(data.prefix(3)), [])
-        XCTAssertEqual(try decoder.append(data.dropFirst(3)), events)
-        XCTAssertThrowsError(try decoder.append(Data("bad\n".utf8)))
-        var oversized = CameraHelperDecoder()
-        XCTAssertThrowsError(try oversized.append(Data(repeating: 65, count: 4097)))
-    }
-
-    func testRejectsOldWindowedManagerWithoutLaunchingIt() throws {
+    @MainActor
+    func testOnlyMatchingEmbeddedCameraIsAccepted() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let client = CameraHelperClient(bundle: root)
+        let client = CameraExtensionClient(application: root, directID: "example.custom.Direct")
+        XCTAssertEqual(client.identifier, "example.custom.Direct.camera.extension")
         XCTAssertEqual(client.installation, .absent)
-        let contents = root.appendingPathComponent("Contents")
+        let contents = root.appending(path: "Contents/Library/SystemExtensions/example.custom.Direct.camera.extension.systemextension/Contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let file = contents.appendingPathComponent("Info.plist")
-        var info: [String: Any] = ["CFBundleIdentifier": CameraHelperTrust.identifier,
-                                   "CFBundleExecutable": "ScreenSwoopCamera", "CFBundleVersion": "111"]
-        func write() throws {
-            try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: file)
-        }
-        try write()
+        let file = contents.appending(path: "Info.plist")
+        var info = ["CFBundleIdentifier": "another.extension", "CFBundlePackageType": "SYSX",
+                    "CFBundleExecutable": client.identifier, "CFBundleVersion": "115"]
+        try PropertyListEncoder().encode(info).write(to: file)
         XCTAssertEqual(client.installation, .incompatible)
-        info["ScreenSwoopCameraIPCVersion"] = 1
-        try write()
-        XCTAssertEqual(client.installation, .incompatible)
-        info["LSBackgroundOnly"] = true
-        try write()
-        XCTAssertEqual(client.installation, .incompatible)
-        info["ScreenSwoopCameraReportsReaders"] = true
-        try write()
-        XCTAssertEqual(client.installation, .installed("111"))
+        for await _ in client.events(for: .activate) { XCTFail("Malformed extension submitted") }
+        info["CFBundleIdentifier"] = client.identifier
+        try PropertyListEncoder().encode(info).write(to: file)
+        XCTAssertEqual(client.installation, .installed("115"))
     }
 
     @MainActor
@@ -122,7 +79,7 @@ final class CameraSetupTests: XCTestCase {
     }
 
     @MainActor
-    func testApprovalIsStreamedThenCompletedWithoutSpawningMoreHelpers() async {
+    func testApprovalIsStreamedThenCompletedWithoutResubmittingRequests() async {
         let h = Harness()
         h.controller.perform(.check)
         await h.reply(.inactive, expecting: .inactive)
@@ -148,7 +105,7 @@ final class CameraSetupTests: XCTestCase {
     }
 
     @MainActor
-    func testDeviceChangesDuringUpdateWaitForTheHelperReply() async {
+    func testDeviceChangesDuringUpdateWaitForActivation() async {
         let h = Harness()
         h.controller.perform(.check)
         await h.reply(.updateAvailable, expecting: .updateAvailable)
@@ -208,17 +165,17 @@ final class CameraSetupTests: XCTestCase {
 
 @MainActor
 private final class Harness {
-    var installation: CameraHelperClient.Installation = .installed("111")
-    var commands: [CameraHelperCommand] = []
+    var installation: CameraExtensionClient.Installation = .installed("111")
+    var commands: [CameraExtensionCommand] = []
     var links: [URL] = []
     var available = false
     var deviceChecks = 0
-    var replyStream: AsyncStream<CameraHelperEvent>.Continuation?
+    var replyStream: AsyncStream<CameraExtensionEvent>.Continuation?
     lazy var controller = CameraSetupController(
         installation: { [unowned self] in installation },
         events: { [unowned self] command in
             commands.append(command)
-            let channel = AsyncStream<CameraHelperEvent>.makeStream()
+            let channel = AsyncStream<CameraExtensionEvent>.makeStream()
             replyStream = channel.continuation
             return channel.stream
         },
@@ -229,7 +186,7 @@ private final class Harness {
         openURL: { [unowned self] url in links.append(url); return true }
     )
 
-    func reply(_ event: CameraHelperEvent, expecting state: CameraSetupState) async {
+    func reply(_ event: CameraExtensionEvent, expecting state: CameraSetupState) async {
         replyStream?.yield(event)
         if event != .approvalPending { replyStream?.finish() }
         await wait(for: state)

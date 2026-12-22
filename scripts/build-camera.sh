@@ -1,86 +1,46 @@
 #!/usr/bin/env bash
 # Copyright 2026 ScreenSwoop Contributors
 # Licensed under the ScreenSwoop Community License 1.0
-# Package the on-demand background helper. Direct never needs system-extension.install.
+# Build and sign nested code before signing the containing Direct application.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-output="${1:?Expected output.pkg}"
+app="${1:?Expected containing application}"
 identity="${2:?Expected signing identity}"
-version="${3:?Expected version}"
-build="${4:?Expected build number}"
+team="${3:?Expected signing team}"
+app_entitlements="${4:?Expected prepared Direct entitlements}"
+shift 4
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-app="$stage/root/ScreenSwoop Camera.app"
-contents="$app/Contents"
-binary="$contents/MacOS/ScreenSwoopCamera"
-manager_id=xyz.pan1c.remote.camera
-extension_id="$manager_id.extension"
-extensions="$contents/Library/SystemExtensions"
+
+direct_id="${DIRECT_BUNDLE_ID:-xyz.pan1c.remote}"
+extension_id="$direct_id.camera.extension"
+extensions="$app/Contents/Library/SystemExtensions"
 extension="$extensions/$extension_id.systemextension"
-mkdir -p "$contents/MacOS" "$contents/Resources"
-cp "$root/LICENSE" "$contents/Resources"
-cp "$root/app/Sources/ScreenSwoopCommon/Resources/AppIcon.icns" "$contents/Resources"
-cp -R "$root/driver/CameraManager/"*.lproj "$contents/Resources/"
-cat > "$contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-    <key>CFBundleIdentifier</key><string>$manager_id</string>
-    <key>CFBundleExecutable</key><string>ScreenSwoopCamera</string>
-    <key>CFBundleDisplayName</key><string>ScreenSwoop Camera</string>
-    <key>CFBundleName</key><string>ScreenSwoop Camera</string>
-    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
-    <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>LSBackgroundOnly</key><true/>
-    <key>ScreenSwoopCameraIPCVersion</key><integer>1</integer>
-    <key>ScreenSwoopCameraReportsReaders</key><true/>
-    <key>CFBundleShortVersionString</key><string>$version</string>
-    <key>CFBundleVersion</key><string>$build</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>NSSystemExtensionUsageDescription</key>
-    <string>Make ScreenSwoop Camera available to Mac apps during a remote session.</string>
-</dict></plist>
-PLIST
-
-for arch in arm64 x86_64; do
-    xcrun --sdk macosx swiftc -O -parse-as-library -swift-version 6 -target "$arch-apple-macosx14.0" \
-        "$root/driver/CameraManager/CameraManager.swift" \
-        "$root/app/Sources/ScreenSwoopHosting/CameraHelperProtocol.swift" -o "$stage/$arch"
-done
-xcrun lipo -create "$stage/arm64" "$stage/x86_64" -output "$binary"
-
-signing=(--options runtime)
-if [[ "$identity" == - && "${CAMERA_TEST_BUILD:-}" == 1 ]]; then
-    # CI can validate the entire installer layout without a signing identity.
-    team=TESTONLY00
-elif [[ "$identity" == - || -z "${CAMERA_MANAGER_PROFILE:-}" ]]; then
-    echo "Camera activation requires an Apple signing identity and CAMERA_MANAGER_PROFILE." >&2
+if [[ "$identity" == - ]]; then
+    [[ "${CAMERA_TEST_BUILD:-0}" == 1 && "$team" == TESTONLY00 && -z "${DIRECT_PROFILE:-}${CAMERA_EXTENSION_PROFILE:-}" ]] ||
+        { echo 'Only CAMERA_TEST_BUILD without profiles supports ad-hoc camera signing.' >&2; exit 1; }
+elif [[ -z "${DIRECT_PROFILE:-}" ]]; then
+    echo "Camera activation requires DIRECT_PROFILE for $direct_id." >&2
     exit 1
-else
-    codesign --force --sign "$identity" --timestamp=none "$binary"
-    signature="$(codesign -dv --verbose=2 "$binary" 2>&1)"
-    team="$(sed -n 's/^TeamIdentifier=//p' <<< "$signature")"
-    if grep -q '^Authority=Developer ID Application:' <<< "$signature"; then
-        signing+=(--timestamp)
-    fi
 fi
 
-# CMIO can lose the camera during a live replacement. Only request a new
-# extension when its own version changes, independently of the app and helper.
 "$root/driver/camera/build.sh" "$extensions" "$team"
-for localization in "$contents/Resources/"*.lproj; do
-    destination="$extension/Contents/Resources/$(basename "$localization")"
-    mkdir -p "$destination"
-    cp "$localization/InfoPlist.strings" "$destination/"
+# The extension has its own version, independent of ordinary Direct updates.
+sed -e "s/\$(DEVELOPMENT_TEAM)/$team/g" -e "s/\$(DIRECT_BUNDLE_ID)/$direct_id/g" \
+    "$root/driver/camera/Camera.entitlements" > "$stage/extension.plist"
+/usr/libexec/PlistBuddy -c "Add :com.apple.developer.system-extension.install bool true" \
+    -c "Add :com.apple.security.application-groups: string $team.$direct_id.camera" "$app_entitlements"
+for locale in "$extension/Contents/Resources/"*.lproj; do
+    cat "$locale/InfoPlist.strings" >> "$app/Contents/Resources/$(basename "$locale")/InfoPlist.strings"
 done
-xattr -cr "$stage/root"
-sign_camera_bundle() {
-    local bundle="$1" entitlements="$2" profile="$3" bundle_id="$4"
-    sed "s/\$(DEVELOPMENT_TEAM)/$team/g" "$entitlements" > "$stage/entitlements"
-    if [[ -n "$profile" ]]; then
-        security cms -D -i "$profile" > "$stage/profile.plist"
-        python3 - "$stage/profile.plist" "$team" "$bundle_id" "$stage/entitlements" <<'PY'
+plutil -insert NSSystemExtensionUsageDescription -string \
+    "Make ScreenSwoop Camera available to Mac apps during a remote session." "$app/Contents/Info.plist"
+
+provision() {
+    local bundle="$1" identifier="$2" profile="$3" target="$4"
+    [[ -n "$profile" ]] || return 0
+    security cms -D -i "$profile" > "$stage/profile.plist"
+    python3 - "$stage/profile.plist" "$team" "$identifier" "$target" <<'PY'
 import plistlib, sys, datetime
 path, team, identifier, target = sys.argv[1:]
 with open(path, 'rb') as fp: profile = plistlib.load(fp)
@@ -97,28 +57,10 @@ entitlements['com.apple.application-identifier'] = team + '.' + identifier
 entitlements['com.apple.developer.team-identifier'] = team
 with open(target, 'wb') as fp: plistlib.dump(entitlements, fp)
 PY
-        cp "$profile" "$bundle/Contents/embedded.provisionprofile"
-    fi
-    codesign --force --sign "$identity" "${signing[@]}" --entitlements "$stage/entitlements" "$bundle"
-    codesign --verify --deep --strict "$bundle"
+    cp "$profile" "$bundle/Contents/embedded.provisionprofile"
 }
-sign_camera_bundle "$extension" "$root/driver/camera/Camera.entitlements" "${CAMERA_EXTENSION_PROFILE:-}" "$extension_id"
-sign_camera_bundle "$app" "$root/driver/CameraManager/CameraManager.entitlements" "${CAMERA_MANAGER_PROFILE:-}" "$manager_id"
-
-# The on-demand installer must carry its own verified camera ticket. Never
-# package a failed submission or depend on a ticket for an older helper.
-if [[ "${5:-}" == --notarize || "${NOTARIZE_CAMERA:-0}" == 1 ]]; then
-    "$root/scripts/notarize-artifact.sh" "$app"
-elif [[ "${CAMERA_TEST_BUILD:-0}" != 1 ]]; then
-    echo "Local camera build only. Set NOTARIZE_CAMERA=1 for activation on another Mac." >&2
-fi
-
-pkgbuild --analyze --root "$stage/root" "$stage/components.plist"
-plutil -replace 0.BundleIsRelocatable -bool NO "$stage/components.plist"
-installer=()
-if [[ -n "${INSTALLER_IDENTITY:-}" ]]; then
-    installer+=(--sign "$INSTALLER_IDENTITY" --timestamp)
-fi
-pkgbuild --root "$stage/root" --component-plist "$stage/components.plist" --ownership recommended \
-    --identifier "$manager_id.pkg" --version "$build" --install-location /Applications \
-    ${installer[@]+"${installer[@]}"} "$output"
+provision "$app" "$direct_id" "${DIRECT_PROFILE:-}" "$app_entitlements"
+provision "$extension" "$extension_id" "${CAMERA_EXTENSION_PROFILE:-}" "$stage/extension.plist"
+xattr -cr "$extension"
+codesign --force --sign "$identity" --options runtime "$@" --entitlements "$stage/extension.plist" "$extension"
+codesign --verify --strict --all-architectures "$extension"

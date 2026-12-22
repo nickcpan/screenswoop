@@ -101,7 +101,7 @@ public protocol LocalHosting: AnyObject {
     var isRunning: Bool { get }
     func inputStatus(_ permission: IncomingPermission) -> HostInputStatus
     func openInputInstaller(_ permission: IncomingPermission) async -> HostInputInstaller?
-    var cameraInstallerAvailable: Bool { get }
+    func removeMicrophoneDriver() async -> Bool
     var cameraSetupState: CameraSetupState { get }
     @discardableResult func performCameraSetup(_ action: CameraSetupAction) -> Bool
     var relayStatus: HostRelayStatus { get }

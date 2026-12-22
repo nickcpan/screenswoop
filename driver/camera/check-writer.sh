@@ -13,6 +13,6 @@ lib="$(swift build --package-path "$kit" --show-bin-path)"
 xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -I "$lib" -I "$lib/Modules" -L "$lib" \
     -lSwiftDeskHostFull -lSwiftDeskHostCore -lSwiftDeskCore \
     "$root/driver/camera/CheckWriter.swift" -o "$stage/CheckWriter"
-codesign --force --sign "$identity" --identifier xyz.pan1c.remote --timestamp=none \
+codesign --force --sign "$identity" --identifier "${DIRECT_BUNDLE_ID:-xyz.pan1c.remote}" --timestamp=none \
     --options runtime "$stage/CheckWriter"
 "$stage/CheckWriter"

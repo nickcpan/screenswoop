@@ -8,7 +8,7 @@ import ScreenSwoopCommon
 final class HostInputPermissionSetup {
     enum Phase: Equatable {
         case confirmMicrophone
-        case installer
+        case installer, removing
         case waiting
         case failed(String)
 
@@ -20,7 +20,6 @@ final class HostInputPermissionSetup {
 
     private let status: (IncomingPermission) -> HostInputStatus
     private let cameraState: () -> CameraSetupState
-    private let cameraInstallerAvailable: () -> Bool
     private let cameraAction: (CameraSetupAction) -> Bool
     private let openInstaller: (IncomingPermission) async -> HostInputInstaller?
     private let enable: (IncomingPermission) -> Void
@@ -40,7 +39,6 @@ final class HostInputPermissionSetup {
 
     init(status: @escaping (IncomingPermission) -> HostInputStatus,
          cameraState: @escaping () -> CameraSetupState,
-         cameraInstallerAvailable: @escaping () -> Bool,
          cameraAction: @escaping (CameraSetupAction) -> Bool,
          openInstaller: @escaping (IncomingPermission) async -> HostInputInstaller?,
          enable: @escaping (IncomingPermission) -> Void,
@@ -49,7 +47,6 @@ final class HostInputPermissionSetup {
          onChange: @escaping () -> Void = {}) {
         self.status = status
         self.cameraState = cameraState
-        self.cameraInstallerAvailable = cameraInstallerAvailable
         self.cameraAction = cameraAction
         self.openInstaller = openInstaller
         self.enable = enable
@@ -121,19 +118,7 @@ final class HostInputPermissionSetup {
         while !Task.isCancelled {
             let current = status(permission)
             let camera = cameraState()
-            let ready: Bool
-            let install: Bool
-            if permission == .microphone {
-                ready = current == .ready
-                install = !ready && current.canOpenInstaller
-            } else {
-                // A manually installed camera may already publish its device even
-                // when the bundled helper is absent or cannot manage the extension.
-                let acceptsDevice = [CameraSetupState.ready, .notInstalled, .requiresUpgrade].contains(camera)
-                ready = acceptsDevice && current == .ready
-                install = !ready && [.notInstalled, .requiresUpgrade].contains(camera) && cameraInstallerAvailable()
-            }
-
+            let ready = current == .ready && (permission == .microphone || camera == .ready)
             if ready {
                 if permission == .camera { ownsCameraActivation = false }
                 cancel(permission)
@@ -141,10 +126,9 @@ final class HostInputPermissionSetup {
                 return
             }
 
-            if install && installerFinishedAt == nil {
+            if permission == .microphone && installerFinishedAt == nil {
                 guard await installPackage(permission) else { return }
                 installerFinishedAt = .now
-                if permission == .camera { _ = cameraAction(.check) }
             } else if permission == .camera {
                 switch camera {
                 case .inactive, .updateAvailable:
@@ -159,7 +143,7 @@ final class HostInputPermissionSetup {
                         fail(permission, "Couldn’t set up the camera extension.")
                         return
                     }
-                    // Approval during activation is opened by the helper controller.
+                    // Approval during activation is opened by the activation controller.
                     if !openedSettings && !ownsCameraActivation {
                         openedSettings = true
                         guard cameraAction(.openSettings) else {
@@ -174,7 +158,7 @@ final class HostInputPermissionSetup {
                     fail(permission, "Restart this Mac to finish applying changes to the camera extension.")
                     return
                 case .notInstalled, .requiresUpgrade:
-                    fail(permission, "Install ScreenSwoop Camera on this Mac.")
+                    fail(permission, "Install a copy of ScreenSwoop Direct that includes the camera extension.")
                     return
                 case .ready, .checking, .starting, .deactivating:
                     break
@@ -189,12 +173,31 @@ final class HostInputPermissionSetup {
         }
     }
 
+    /// Revocation is synchronous. Never restore a grant after a cancelled or failed
+    /// admin prompt, and keep both Home and Settings locked during removal.
+    func removeMicrophone(disable: () -> Void, remove: @escaping () async -> Bool) {
+        guard phases[.microphone]?.isPending != true else { return }
+        guard !installerRunning(.microphone) else {
+            fail(.microphone, "Finish installation and close Installer.")
+            return
+        }
+        phases[.microphone] = .removing
+        disable()
+        tasks[.microphone] = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let removed = await remove()
+            guard let self, !Task.isCancelled else { return }
+            tasks[.microphone] = nil
+            phases[.microphone] = removed ? nil : .failed("Microphone removal didn’t finish. Try again.")
+        }
+    }
+
     private func installerRunning(_ permission: IncomingPermission) -> Bool {
         launching.contains(permission) || installers[permission]?.hasExited() == false
     }
 
     func launchInstaller(_ permission: IncomingPermission) async -> HostInputInstaller? {
-        guard !installerRunning(permission) else { return nil }
+        guard permission == .microphone, phases[permission] != .removing, !installerRunning(permission) else { return nil }
         launching.insert(permission)
         defer { launching.remove(permission) }
         let instance = await openInstaller(permission)

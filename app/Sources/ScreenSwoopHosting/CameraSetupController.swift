@@ -10,9 +10,9 @@ import SwiftDeskHostFull
 /// grant permission, open Settings, or interrupt a request awaiting approval.
 @MainActor
 final class CameraSetupController {
-    typealias Installation = CameraHelperClient.Installation
+    typealias Installation = CameraExtensionClient.Installation
     private let installation: () -> Installation
-    private let events: (CameraHelperCommand) -> AsyncStream<CameraHelperEvent>
+    private let events: (CameraExtensionCommand) -> AsyncStream<CameraExtensionEvent>
     private let available: () -> Bool
     private let openURL: (URL) -> Bool
     private let willChange: () -> Void
@@ -28,7 +28,7 @@ final class CameraSetupController {
     }
 
     convenience init(willChange: @escaping () -> Void) {
-        let client = CameraHelperClient(bundle: HostInputSetup.manager)
+        let client = CameraExtensionClient()
         self.init(installation: { client.installation }, events: client.events,
                   available: { VirtualCamera.isAvailable }, openURL: NSWorkspace.shared.open,
                   willChange: willChange)
@@ -39,7 +39,7 @@ final class CameraSetupController {
     }
 
     init(installation: @escaping () -> Installation,
-         events: @escaping (CameraHelperCommand) -> AsyncStream<CameraHelperEvent>,
+         events: @escaping (CameraExtensionCommand) -> AsyncStream<CameraExtensionEvent>,
          available: @escaping () -> Bool, openURL: @escaping (URL) -> Bool,
          willChange: @escaping () -> Void = {}) {
         self.installation = installation
@@ -97,7 +97,7 @@ final class CameraSetupController {
         userRequestedActivation = false
     }
 
-    private func start(_ command: CameraHelperCommand) {
+    private func start(_ command: CameraExtensionCommand) {
         publishDeadline = nil
         userRequestedActivation = command == .activate
         switch command {
@@ -134,7 +134,7 @@ final class CameraSetupController {
         }
     }
 
-    private func receive(_ reply: CameraHelperEvent) {
+    private func receive(_ reply: CameraExtensionEvent) {
         switch reply {
         case .enabled:
             if userRequestedActivation {
@@ -155,7 +155,7 @@ final class CameraSetupController {
 
     func refreshDevice() {
         // CMIO can report the removal of the old stream while an update is
-        // pending. Only the helper's final reply starts the publication window.
+        // pending. Only the final activation reply starts the publication window.
         guard operation == nil, installed != nil else { return }
         // A system extension can remain enabled even when its CMIO service
         // failed to start during replacement. Wait for the actual device.

@@ -44,9 +44,7 @@ struct HostInputDevicesView: View {
     private func refreshDevices(cameraAction: CameraSetupAction = .check) {
         microphoneStatus = core.hostInputStatus(.microphone)
         cameraStatus = core.hostInputStatus(.camera)
-        if core.hostInputSetupPhase(.camera) != .installer {
-            core.performCameraSetup(cameraAction)
-        }
+        core.performCameraSetup(cameraAction)
     }
 }
 
@@ -57,6 +55,7 @@ private struct HostInputDeviceRow: View {
     @EnvironmentObject private var access: HostAccess
     @Environment(\.l10n) private var l10n
     @State private var confirmsAudioInterruption = false
+    @State private var confirmsRemoval = false
     @State private var confirmsReopen = false
     @State private var confirmsDeactivation = false
     @State private var actionFailed = false
@@ -93,7 +92,7 @@ private struct HostInputDeviceRow: View {
                 Text(l10n(explanation))
                     .foregroundStyle(actionFailed || setupFailed ? Color.orange : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if pending {
+                if pending && phase != .removing {
                     HStack(spacing: 8) {
                         if phase == .confirmMicrophone {
                             Button(l10n("Open Installer…")) { core.confirmHostMicrophoneSetup() }
@@ -114,6 +113,16 @@ private struct HostInputDeviceRow: View {
         } message: {
             Text(l10n("The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac."))
         }
+        .confirmationDialog(l10n("Remove ScreenSwoop Microphone?"), isPresented: $confirmsRemoval,
+                            titleVisibility: .visible) {
+            Button(l10n("Remove Microphone"), role: .destructive) {
+                actionFailed = false
+                core.removeHostMicrophone()
+            }
+            Button(l10n("Cancel"), role: .cancel) {}
+        } message: {
+            Text(l10n("This turns off microphone sharing and removes the device for everyone on this Mac. Audio in other apps will briefly stop."))
+        }
         .confirmationDialog(l10n("Quit and reopen ScreenSwoop?"), isPresented: $confirmsReopen,
                             titleVisibility: .visible) {
             Button(l10n("Quit & Reopen")) { access.reopenApp() }
@@ -123,7 +132,10 @@ private struct HostInputDeviceRow: View {
         }
         .confirmationDialog(l10n("Deactivate the camera extension?"), isPresented: $confirmsDeactivation,
                             titleVisibility: .visible) {
-            Button(l10n("Deactivate Camera Extension"), role: .destructive) { perform(.deactivate) }
+            Button(l10n("Deactivate Camera Extension"), role: .destructive) {
+                core.setHostInputPermission(.camera, enabled: false)
+                perform(.deactivate)
+            }
             Button(l10n("Cancel"), role: .cancel) {}
         } message: {
             Text(l10n("ScreenSwoop Camera will become unavailable to all apps on this Mac. This will stop any active client camera sharing."))
@@ -140,12 +152,17 @@ private struct HostInputDeviceRow: View {
     private var canSetUp: Bool {
         guard allowed && !pending && status != .ready else { return false }
         if isMicrophone { return status.canOpenInstaller }
-        return state == .inactive || (core.cameraInstallerAvailable && [.notInstalled, .requiresUpgrade].contains(state))
+        return state == .inactive
+    }
+
+    private var hasMicrophoneDriver: Bool {
+        if case .microphoneNeedsReload = status { return true }
+        return status == .ready
     }
 
     private var hasActions: Bool {
         if canSetUp { return true }
-        if isMicrophone { return !pending && status == .microphoneNeedsReload(installerAvailable: true) }
+        if isMicrophone { return !pending && hasMicrophoneDriver }
         if pending { return canManageCamera }
         return canManageCamera || canDeactivate
     }
@@ -157,8 +174,14 @@ private struct HostInputDeviceRow: View {
                     actionFailed = false
                     core.setHostInputPermission(permission, enabled: true)
                 }
-            } else if isMicrophone {
-                Button(l10n("Reload Microphone…")) { confirmsAudioInterruption = true }
+            }
+            if isMicrophone {
+                if !canSetUp && status == .microphoneNeedsReload(installerAvailable: true) {
+                    Button(l10n("Reload Microphone…")) { confirmsAudioInterruption = true }
+                }
+                if hasMicrophoneDriver && !pending {
+                    Button(l10n("Remove Microphone…"), role: .destructive) { confirmsRemoval = true }
+                }
             } else {
                 if canManageCamera {
                     Button(l10n("Manage in System Settings…")) { perform(.openSettings) }
@@ -189,6 +212,7 @@ private struct HostInputDeviceRow: View {
         }
         switch phase {
         case .failed(let detail): return detail
+        case .removing: return "Removing ScreenSwoop Microphone…"
         case .installer: return "Finish installation and close Installer."
         case .confirmMicrophone: return "The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac."
         case .waiting:
@@ -212,12 +236,7 @@ private struct HostInputDeviceRow: View {
     private var cameraExplanation: String {
         switch state {
         case .notInstalled, .requiresUpgrade:
-            if status == .ready { return "In the app receiving video, select ScreenSwoop Camera." }
-            if allowed {
-                return core.cameraInstallerAvailable ? "ScreenSwoop Camera needs setup." : "Install ScreenSwoop Camera on this Mac."
-            }
-            return core.cameraInstallerAvailable ? "Turn on to set up ScreenSwoop Camera."
-                                                 : "Install ScreenSwoop Camera and turn this on again."
+            return "Install a copy of ScreenSwoop Direct that includes the camera extension."
         case .checking: return "Checking the camera extension…"
         case .inactive: return allowed ? "ScreenSwoop Camera needs setup." : "Turn on to set up ScreenSwoop Camera."
         case .needsApproval: return "Allow the ScreenSwoop camera extension in System Settings."
@@ -228,7 +247,7 @@ private struct HostInputDeviceRow: View {
         case .updateAvailable: return "An update is available for the camera extension."
         case .deactivating: return "Deactivating the camera extension…"
         case .needsRestart: return "Restart this Mac to finish applying changes to the camera extension."
-        case .failed: return "Couldn’t set up the camera extension."
+        case .failed(let detail): return detail.isEmpty ? "Couldn’t set up the camera extension." : detail
         }
     }
 

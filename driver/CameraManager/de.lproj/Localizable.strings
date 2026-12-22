@@ -1,3 +1,0 @@
-"macOS did not return camera extension properties." = "macOS hat keine Informationen zur Kameraerweiterung zurückgegeben.";
-"macOS returned an unknown camera extension result." = "macOS hat einen unbekannten Status für die Kameraerweiterung zurückgegeben.";
-"macOS rejected the camera signature. Install a notarized copy of ScreenSwoop Camera and try again." = "macOS hat die Kamerasignatur abgelehnt. Installiere eine von Apple beglaubigte Version von ScreenSwoop Camera und versuche es erneut.";

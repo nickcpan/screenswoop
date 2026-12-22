@@ -33,6 +33,15 @@ case "$MODE" in
   *) usage ;;
 esac
 
+[[ "$BUNDLE_ID" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || { echo "Invalid Direct bundle ID" >&2; exit 1; }
+if [[ -z "${DIRECT_PROFILE:-}" && ( "$MODE" == --notarize || -n "${CAMERA_EXTENSION_PROFILE:-}" ) ]]; then
+  echo "Set DIRECT_PROFILE to a provisioning profile for $BUNDLE_ID with System Extension enabled." >&2
+  exit 1
+fi
+if [[ -z "${DIRECT_PROFILE:-}" && "${CAMERA_TEST_BUILD:-0}" != 1 ]]; then
+  echo "Camera extension omitted from this local build. Set DIRECT_PROFILE to include it."
+fi
+
 IDENTITY="${CODESIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
   IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null)" || IDENTITIES=""
@@ -91,11 +100,6 @@ if [[ "$MODE" == --notarize && -z "${INSTALLER_IDENTITY:-}" ]]; then
   export INSTALLER_IDENTITY
 fi
 "$ROOT/scripts/build-microphone.sh" "$APP/Contents/Resources/ScreenSwoopMicrophone.pkg" "$IDENTITY" "$MODE"
-if [[ -n "${CAMERA_MANAGER_PROFILE:-}" || "${CAMERA_TEST_BUILD:-0}" == 1 || "${NOTARIZE_CAMERA:-0}" == 1 || "$MODE" == --notarize ]]; then
-  "$ROOT/scripts/build-camera.sh" "$APP/Contents/Resources/ScreenSwoopCamera.pkg" "$IDENTITY" "$VERSION" "$BUILD_NUMBER" "$MODE"
-else
-  echo "Camera manager omitted from this development build. Set CAMERA_MANAGER_PROFILE to include it."
-fi
 cp "$APP_RESOURCES/AppIcon.icns" "$APP_RESOURCES/BrandMark.pdf" "$APP_RESOURCES/MenuBarIcon.pdf" \
    "$APP/Contents/Resources/"
 cp -R "$APP_RESOURCES/"*.lproj "$APP/Contents/Resources/"
@@ -140,22 +144,11 @@ PLIST
 xattr -cr "$APP" 2>/dev/null || true
 echo "==> signing ScreenSwoop.app (Direct)"
 VERIFY_FLAGS=()
-if [[ "$IDENTITY" != - ]]; then
-  if [[ "$MODE" == --notarize ]]; then
-    VERIFY_FLAGS=(-R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
-  fi
-  source "$ROOT/scripts/sign-distribution.sh"
-  sign_distribution_app "$ROOT/app/Configs/Direct.entitlements"
-else
-  # Keep microphone access in local ad-hoc builds without claiming a Team ID.
-  (
-    entitlements="$(mktemp "$BUILD_DIR/.direct-entitlements.XXXXXXXX")"
-    trap 'rm "$entitlements"' EXIT
-    plutil -convert xml1 -o "$entitlements" "$ROOT/app/Configs/Direct.entitlements"
-    /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$entitlements"
-    codesign --force --sign "$IDENTITY" --entitlements "$entitlements" "$APP"
-  )
+if [[ "$MODE" == --notarize ]]; then
+  VERIFY_FLAGS=(-R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
 fi
+source "$ROOT/scripts/sign-distribution.sh"
+sign_distribution_app "$ROOT/app/Configs/Direct.entitlements"
 codesign --verify --deep --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$APP"
 
 if [[ -n "$MODE" ]]; then
@@ -163,6 +156,7 @@ if [[ -n "$MODE" ]]; then
   LABEL=signed
   if [[ "$MODE" == --notarize ]]; then
     LABEL=notarized
+    "$ROOT/scripts/notarize-artifact.sh" "$APP"
   fi
   NAME="ScreenSwoop-Direct-$VERSION-${ARCH// /-}-$LABEL-$BUILD_NUMBER.dmg"
   IMAGE="$STAGING_DIR/$NAME"
@@ -173,11 +167,7 @@ if [[ -n "$MODE" ]]; then
   codesign --verify --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$IMAGE"
   hdiutil verify "$IMAGE"
   if [[ "$MODE" == --notarize ]]; then
-    INSTALLER="$STAGING_DIR/${NAME%.dmg}.pkg"
-    "$ROOT/scripts/build-installer.sh" "$APP" "$INSTALLER"
     "$ROOT/scripts/notarize-artifact.sh" "$IMAGE"
-    "$ROOT/scripts/notarize-artifact.sh" "$INSTALLER"
-    mv -f "$INSTALLER" "$BUILD_DIR/"
   fi
   mv -f "$IMAGE" "$BUILD_DIR/$NAME"
   echo "==> done: $BUILD_DIR/$NAME"

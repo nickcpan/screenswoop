@@ -35,7 +35,7 @@ For your first connection, put both devices on the same Wi-Fi network.
 
 ## Use your microphone or camera in a remote Mac app
 
-A Mac, iPad or iPhone used only to control another device needs no drivers. In Direct builds with the optional installer, both devices start unchecked. You can also add either device later on the shared Mac in **Settings → Permissions**.
+A Mac, iPad or iPhone used only to control another device needs no drivers. On the Mac you want to share, drag ScreenSwoop Direct from the DMG to **Applications**. Direct includes the camera extension and an optional microphone installer. Both permissions start off.
 
 On the shared Mac, turn on [Client microphone](docs/connecting.md#share-your-microphone) or [Client camera](docs/connecting.md#share-your-camera) and follow any setup prompts. The corresponding button appears in the controller’s toolbar as soon as the device is ready, even during an existing session. Click or tap it to start sharing, then select **ScreenSwoop Microphone** or **ScreenSwoop Camera** in the remote app. Each connection starts with both off.
 

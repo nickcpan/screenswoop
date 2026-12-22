@@ -1,3 +1,2 @@
 "Install just the app to control other devices. You can add optional devices later in Settings → Permissions." = "ほかのデバイスを操作するだけならアプリのみをインストールしてください。後から「設定 → 権限」でデバイスを追加できます。";
 "Optional for shared Macs. Installing the microphone briefly interrupts audio for all users. Finish calls and recordings first." = "共有する Mac 用のオプションです。マイクのインストール中はすべてのユーザのオーディオが一時的に中断されます。先に通話や録音を終了してください。";
-"Optional for shared Macs. After installation, activate the camera under Settings → Permissions in ScreenSwoop." = "共有する Mac 用のオプションです。インストール後、ScreenSwoop の「設定 → 権限」でカメラを有効にしてください。";

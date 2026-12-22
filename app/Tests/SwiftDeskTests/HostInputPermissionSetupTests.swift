@@ -7,20 +7,17 @@ import ScreenSwoopCommon
 
 @MainActor
 final class HostInputPermissionSetupTests: XCTestCase {
-    func testReadyManualDevicesNeedOnlyTheSwitch() async {
+    func testMissingEmbeddedExtensionCannotLaunchAnInstallerOrGrant() async {
         let h = Harness()
-        h.microphone = .ready
         h.camera = .ready
-        h.cameraState = .notInstalled
-
-        h.setup.begin(.microphone)
         h.setup.begin(.camera)
-        await h.wait { h.enabled == [.microphone, .camera] }
+        await h.wait { h.setup.phases[.camera]?.isPending == false }
+        XCTAssertTrue(h.enabled.isEmpty)
         XCTAssertTrue(h.installations.isEmpty)
         XCTAssertEqual(h.actions, [.check])
     }
 
-    func testAlreadyActiveCameraDoesNotLaunchTheHelperAgain() {
+    func testAlreadyActiveCameraDoesNotSubmitAnotherRequest() {
         let h = Harness()
         h.camera = .ready
         h.cameraState = .ready
@@ -69,20 +66,20 @@ final class HostInputPermissionSetupTests: XCTestCase {
     func testCancelWhileInstallerLaunchIsPendingIgnoresLateInstallation() async {
         let h = Harness()
         h.deferInstallerLaunch = true
-        h.setup.begin(.camera)
+        h.setup.begin(.microphone)
+        h.setup.confirmMicrophone()
         await h.wait { h.launch != nil }
-        h.setup.cancel(.camera)
+        h.setup.cancel(.microphone)
 
-        h.camera = .ready
-        h.cameraState = .ready
+        h.microphone = .ready
         h.exited = true
         h.receipt = true
         h.launch?.resume(returning: h.installer)
         h.launch = nil
         await h.ticks()
         XCTAssertTrue(h.enabled.isEmpty)
-        XCTAssertNil(h.setup.phases[.camera])
-        XCTAssertEqual(h.actions, [.check])
+        XCTAssertNil(h.setup.phases[.microphone])
+        XCTAssertTrue(h.actions.isEmpty)
     }
 
     func testCancelledInstallerCannotProvideReceiptForRetry() async {
@@ -124,13 +121,11 @@ final class HostInputPermissionSetupTests: XCTestCase {
         XCTAssertTrue(h.enabled.isEmpty)
     }
 
-    func testCameraInstallationActivationApprovalAndPublication() async {
+    func testEmbeddedCameraActivationApprovalAndPublication() async {
         let h = Harness()
-        h.setup.begin(.camera)
-        await h.wait { h.installations == [.camera] }
         h.cameraState = .inactive
-        h.exited = true
-        h.receipt = true
+        h.setup.begin(.camera)
+        XCTAssertTrue(h.installations.isEmpty)
         await h.wait { h.actions.contains(.activate) }
         XCTAssertTrue(h.enabled.isEmpty)
 
@@ -157,6 +152,32 @@ final class HostInputPermissionSetupTests: XCTestCase {
         h.cameraState = .ready
         await h.ticks()
         XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testRemovalRevokesFirstAndBlocksOverlappingSetupEvenOnFailure() async {
+        let h = Harness()
+        h.microphone = .ready
+        var revoked = false
+        h.setup.removeMicrophone(disable: { revoked = true }, remove: {
+            XCTAssertTrue(revoked)
+            return false
+        })
+        XCTAssertTrue(revoked)
+        XCTAssertEqual(h.setup.phases[.microphone], .removing)
+        h.setup.begin(.microphone)
+        h.setup.removeMicrophone(disable: { XCTFail("Duplicate removal") }, remove: { true })
+        await h.wait { h.setup.phases[.microphone]?.isPending == false }
+        XCTAssertTrue(h.enabled.isEmpty)
+        h.setup.removeMicrophone(disable: {}, remove: { true })
+        await h.wait { h.setup.phases[.microphone] == nil }
+        XCTAssertTrue(h.enabled.isEmpty)
+    }
+
+    func testRemovalCannotRaceAnInstaller() async {
+        let h = Harness()
+        _ = await h.setup.launchInstaller(.microphone)
+        h.setup.removeMicrophone(disable: { XCTFail() }, remove: { XCTFail(); return true })
+        XCTAssertEqual(h.setup.phases[.microphone], .failed("Finish installation and close Installer."))
     }
 
     func testCameraTimeoutAndFailedSetupCannotGrantLater() async {
@@ -204,7 +225,6 @@ private final class Harness {
     lazy var setup = HostInputPermissionSetup(
         status: { [unowned self] in $0 == .microphone ? microphone : camera },
         cameraState: { [unowned self] in cameraState },
-        cameraInstallerAvailable: { true },
         cameraAction: { [unowned self] action in
             actions.append(action)
             if action == .activate || action == .update { cameraState = .starting }
