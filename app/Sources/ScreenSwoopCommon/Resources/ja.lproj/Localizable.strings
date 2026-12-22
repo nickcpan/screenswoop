@@ -516,7 +516,8 @@
 "Select a physical microphone in System Settings → Sound → Input, then try again." = "「システム設定」→「サウンド」→「入力」で物理マイクを選択してからやり直してください。";
 
 "Client microphone" = "クライアントのマイク";
-"In the app receiving audio, select ScreenSwoop Microphone as the input device." = "音声を受け取るアプリで、入力デバイスに「ScreenSwoop Microphone」を選択します。";
+"Select ScreenSwoop Microphone in the receiving app. For Voice Memos, choose it in Sound → Input. Check again after switching headphones." = "音声を受け取るアプリで「ScreenSwoop Microphone」を選びます。「ボイスメモ」では「サウンド」→「入力」で選びます。ヘッドフォンを切り替えた後は、もう一度確認してください。";
+"Open Sound Settings…" = "サウンド設定を開く…";
 "Unlock the remote Mac before sharing your microphone." = "マイクを共有する前にリモートMacのロックを解除してください。";
 
 /* Client camera sharing */

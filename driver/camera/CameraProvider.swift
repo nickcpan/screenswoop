@@ -59,7 +59,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     private static let freshness = CMTime(value: 1, timescale: 3)
     private static let clock = CMClockGetHostTimeClock()
     private static let log = Logger(subsystem: "xyz.pan1c.remote.camera.extension", category: "Writer")
-    private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssr2_glob_0000")
+    private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssr3_glob_0000")
 
     // CoreMediaIO delivers provider and stream requests on this same queue.
     let queue = DispatchQueue(label: "xyz.pan1c.remote.camera.streams", qos: .userInitiated)
@@ -79,6 +79,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
     private var writerRunning = false
     private var writerGeneration: UInt64 = 0
     private var consuming = false
+    private var outputFailed = false
     private var frame: CMSampleBuffer? {
         didSet { outputs[outputIndex].invalidate() }
     }
@@ -238,15 +239,21 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         guard sourceClients > 0 else { return }
 
         let output = outputs[outputIndex]
-        let image = output.image(for: frame?.imageBuffer)
-        let description = output.format.formatDescription
         let time = CMTimeConvertScale(now, timescale: 1_000_000_000, method: .roundTowardZero)
-        var timing = CMSampleTimingInfo(duration: CameraOutput.duration, presentationTimeStamp: now, decodeTimeStamp: .invalid)
-        var sample: CMSampleBuffer?
-        guard time.value >= 0,
-              CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image,
-                  formatDescription: description, sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
-              let sample else { return }
+        guard time.value >= 0 else { return }
+        let sample: CMSampleBuffer
+        do {
+            sample = try output.sample(for: frame?.imageBuffer, at: now)
+            outputFailed = false
+        } catch {
+            if !outputFailed {
+                Self.log.error("Camera sample creation failed (code \((error as NSError).code, privacy: .public)).")
+                outputFailed = true
+            }
+            // A stalled preview can leave the previous picture visible.
+            guard frame != nil, let blank = try? output.sample(for: nil, at: now) else { return }
+            sample = blank
+        }
         source.stream.send(sample, discontinuity: [], hostTimeInNanoseconds: UInt64(time.value))
     }
 

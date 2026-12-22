@@ -68,6 +68,18 @@ final class CameraOutput {
         return cached ?? blank
     }
 
+    func sample(for input: CVPixelBuffer?, at time: CMTime) throws -> CMSampleBuffer {
+        let image = image(for: input)
+        // H.264 decoding adds color and field attachments. Pixel transfer can
+        // propagate these to YUV too. The blank frame's description then
+        // fails CoreMedia's image-buffer check, even at the same size and FourCC.
+        let description = image === blank ? format.formatDescription :
+            try CMVideoFormatDescription(imageBuffer: image)
+        return try CMSampleBuffer(imageBuffer: image, formatDescription: description,
+            sampleTiming: CMSampleTimingInfo(duration: Self.duration, presentationTimeStamp: time,
+                                             decodeTimeStamp: .invalid))
+    }
+
     private static func convert(_ input: CVPixelBuffer, pool: CVPixelBufferPool,
                                 transfer: VTPixelTransferSession) -> CVPixelBuffer? {
         let limit = [kCVPixelBufferPoolAllocationThresholdKey: 8] as CFDictionary

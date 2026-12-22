@@ -2,7 +2,10 @@
 // Licensed under the ScreenSwoop Community License 1.0
 
 import Foundation
+import OSLog
 import SwiftDeskCore
+
+private let inputLog = Logger(subsystem: "xyz.pan1c.remote", category: "HostInputs")
 
 public protocol HostInputSink<Frame>: AnyObject, Sendable {
     associatedtype Frame
@@ -44,6 +47,7 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
         let worker: Task<Void, Never>
         var watchdog: Task<Void, Never>?
         var lastFrame: UInt64 = 0
+        var decodedFrames = 0
         var nextLockCheck = ContinuousClock.now
     }
 
@@ -143,7 +147,9 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
                                 self.stream?.nextLockCheck = .now.advanced(by: .milliseconds(50))
                             }
                             try grant.sink.write(frame)
+                            self.stream?.decodedFrames += 1
                             if let watchdog = stream.watchdog {
+                                inputLog.notice("\(String(describing: Decoder.self), privacy: .public) delivered its first frame to the virtual device")
                                 watchdog.cancel()
                                 self.stream?.watchdog = nil
                             }
@@ -164,6 +170,7 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
                 await self?.revoke(id, status: .unavailable, onlyIfWaiting: true)
             }
             stream = Stream(id: id, input: input, worker: worker, watchdog: watchdog)
+            inputLog.notice("\(String(describing: Decoder.self), privacy: .public) requested by a reader")
             return .ready(mediaGeneration: id)
         } catch {
             releaseLocked()
@@ -219,6 +226,7 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
 
     private func pauseLocked() {
         guard let stream else { return }
+        inputLog.notice("\(String(describing: Decoder.self), privacy: .public) stopped after \(stream.decodedFrames, privacy: .public) decoded frames")
         self.stream = nil
         stream.watchdog?.cancel()
         stream.input.finish()

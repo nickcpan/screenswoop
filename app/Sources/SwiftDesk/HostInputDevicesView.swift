@@ -92,6 +92,10 @@ private struct HostInputDeviceRow: View {
                 Text(l10n(explanation))
                     .foregroundStyle(actionFailed || setupFailed ? Color.orange : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if isMicrophone, allowed, status == .ready, phase == nil,
+                   let sound = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input") {
+                    Link(l10n("Open Sound Settings…"), destination: sound)
+                }
                 if pending && phase != .removing {
                     HStack(spacing: 8) {
                         if phase == .confirmMicrophone {
@@ -224,7 +228,7 @@ private struct HostInputDeviceRow: View {
 
     private var microphoneExplanation: String {
         switch status {
-        case .ready: return "In the app receiving audio, select ScreenSwoop Microphone as the input device."
+        case .ready: return "Select ScreenSwoop Microphone in the receiving app. For Voice Memos, choose it in Sound → Input. Check again after switching headphones."
         case .needsInstallation:
             return allowed ? "ScreenSwoop Microphone needs setup." : "Turn on to install ScreenSwoop Microphone."
         case .microphoneNeedsReload(installerAvailable: true): return "ScreenSwoop Microphone is installed but unavailable."

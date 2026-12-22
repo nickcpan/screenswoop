@@ -397,6 +397,7 @@ final class MobileSession: ObservableObject {
 
     func handleDidBecomeActive() {
         inBackground = false
+        audioPlayer.resumeAfterInterruption()
         endKeepAliveBackgroundTask()
         reconnectRetryTask?.cancel()
         reconnectRetryTask = nil
@@ -801,7 +802,9 @@ final class MobileSession: ObservableObject {
         guard audioAllowed else { return }
         audioEnabled = enabled
         resumeContext?.audioEnabled = enabled
-        if !enabled {
+        if enabled {
+            audioPlayer.resumeAfterInterruption()
+        } else {
             audioPlayer.stop()
         }
     }

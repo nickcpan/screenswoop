@@ -36,6 +36,12 @@ struct TestCameraOutput {
     static func main() throws {
         let black = makeFrame(0xff000000)
         let white = makeFrame(0xffffffff)
+        let decoded = makeFrame(0xffffffff)
+        CVBufferSetAttachment(decoded, kCVImageBufferColorPrimariesKey,
+                              kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(decoded, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(decoded, kCVImageBufferFieldCountKey, 1 as CFNumber, .shouldPropagate)
         let outputs = try CameraOutput.formats(black: black)
         precondition(outputs.map { CVPixelBufferGetPixelFormatType($0.blank) } == [
             kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr8, kCVPixelFormatType_32BGRA
@@ -56,6 +62,18 @@ struct TestCameraOutput {
             output.invalidate()
             precondition(brightness(output.image(for: white), x: width/2) > 210)
             precondition(brightness(output.image(for: nil), x: width/2) < 28)
+
+            // Exercise the same sample construction as the live CMIO source.
+            // Checking only the converted pixel values misses rejected samples.
+            let now = CMClockGetHostTimeClock().time
+            let live = try output.sample(for: decoded, at: now)
+            let image = live.imageBuffer!
+            precondition(live.presentationTimeStamp == now && live.duration == duration)
+            precondition(CMVideoFormatDescriptionMatchesImageBuffer(live.formatDescription!, imageBuffer: image))
+            precondition(CVPixelBufferGetPixelFormatType(image) == CVPixelBufferGetPixelFormatType(output.blank))
+            precondition(brightness(image, x: width / 2) > 210)
+            let idle = try output.sample(for: nil, at: now + duration)
+            precondition(brightness(idle.imageBuffer!, x: width / 2) < 28)
         }
         print("Camera output passed 720p30 format, full-width output, frame refresh and privacy checks.")
     }
