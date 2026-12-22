@@ -33,6 +33,12 @@ For your first connection, put both devices on the same Wi-Fi network.
 
 [More connection options and troubleshooting](docs/connecting.md) · [iPad and iPhone gestures](mobile/README.md#connect-to-a-mac)
 
+## Use your microphone or camera in a remote Mac app
+
+A Mac, iPad or iPhone used only to control another device needs no drivers. In Direct builds with the optional installer, both devices start unchecked. You can also add either device later on the shared Mac in **Settings → Permissions**.
+
+[Set up the microphone](docs/connecting.md#share-your-microphone) or [set up the camera](docs/connecting.md#share-your-camera), then reconnect. Turn on **Share Microphone** or **Share Camera** in the session controls and select **ScreenSwoop Microphone** or **ScreenSwoop Camera** in the remote app. Each connection starts with both off.
+
 ## Frequently asked questions
 
 ### Do I need a subscription?

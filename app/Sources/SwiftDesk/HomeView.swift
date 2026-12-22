@@ -51,6 +51,7 @@ struct HomeView: View {
     @State private var newPermanentPassword = ""
     @State private var savingPermanentPassword = false
     @State private var permanentPasswordSaved = false
+    @State private var showsInputDevices = false
     @State private var showsReadyPermissions = false
     @State private var showsPausedPermissions = false
 
@@ -154,6 +155,16 @@ struct HomeView: View {
                                 HostSetupView(mode: .guided)
                                 hostIdentity
                                 accessOptionsCard
+                            }
+                            if !hostingPaused {
+                                DeskCard {
+                                    DisclosureGroup(isExpanded: $showsInputDevices) {
+                                        if showsInputDevices { HostInputDevicesView().padding(.top, 14) }
+                                    } label: {
+                                        Label(l10n("Optional microphone and camera"), systemImage: "video")
+                                            .fontWeight(.medium)
+                                    }
+                                }
                             }
                         }
                     }

@@ -440,6 +440,8 @@ private final class ActivePeerSession: @unchecked Sendable {
     private let displayRequests = AsyncStream.makeStream(of: DisplayRequest.self, bufferingPolicy: .bufferingOldest(64))
     private var negotiated = SessionPreferences()
     private var effectiveCapabilities = HostCapabilities.basicDefault
+    private let microphone = MicrophoneReceiver()
+    private let camera = CameraReceiver()
     private var videoQueue = AsyncPacketSender<VideoPacket>(capacity: 3)
     private var audioQueue = AsyncPacketSender<AudioPacket>(capacity: 32)
     private var tasks: [Task<Void, Never>] = []
@@ -493,6 +495,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                     onCleanupComplete(id)
                     lock.withLock { self.stopTask = nil }
                 }
+                microphone.close()
+                camera.close()
                 videoQueue.finish()
                 audioQueue.finish()
                 let stopCursor = lock.withLock { () -> (@Sendable () -> Void)? in
@@ -735,6 +739,14 @@ private final class ActivePeerSession: @unchecked Sendable {
             // Step 4: Control message reader loop
             while !Task.isCancelled {
                 let (kind, payload) = try await tunnel.receive()
+                if kind == .camera {
+                    if lock.withLock({ effectiveCapabilities.camera }) { camera.enqueue(payload) }
+                    continue
+                }
+                if kind == .audio {
+                    if lock.withLock({ effectiveCapabilities.microphone }) { microphone.enqueue(payload) }
+                    continue
+                }
                 if kind == .bulk {
                     if lock.withLock({ effectiveCapabilities.fileTransfer }) {
                         lock.withLock { filePipe }?.enqueue(payload)
@@ -761,6 +773,40 @@ private final class ActivePeerSession: @unchecked Sendable {
         lock.unlock()
     }
 
+    private func refreshInputAvailability(notifyPeer: Bool) async {
+        let allowMicrophone = config.policy.allowMicrophone
+        let allowCamera = config.policy.allowCamera
+        let devices = config.runtime.inputAvailability(checkMicrophone: allowMicrophone, checkCamera: allowCamera)
+        let availability = HostInputAvailability(
+            microphone: allowMicrophone && devices.microphone,
+            camera: allowCamera && devices.camera
+        )
+        let revoked = lock.withLock { () -> (microphone: UInt64?, camera: UInt64?)? in
+            guard !stopped, effectiveCapabilities.edition == .full,
+                  effectiveCapabilities.microphone != availability.microphone
+                    || effectiveCapabilities.camera != availability.camera
+            else { return nil }
+            effectiveCapabilities.microphone = availability.microphone
+            effectiveCapabilities.camera = availability.camera
+            return (
+                availability.microphone ? nil : microphone.suspend(),
+                availability.camera ? nil : camera.suspend()
+            )
+        }
+        guard let revoked else { return }
+        if notifyPeer {
+            try? await sendControl(.hostInputAvailability(availability))
+        } else {
+            // Older peers understand per-grant revocation.
+            if let id = revoked.microphone {
+                try? await sendControl(.microphoneStatus(generation: id, status: .unavailable))
+            }
+            if let id = revoked.camera {
+                try? await sendControl(.cameraStatus(generation: id, status: .unavailable))
+            }
+        }
+    }
+
     private func handleControlMessage(_ message: ControlMessage) async throws {
         let caps = lock.withLock { effectiveCapabilities }
         switch message {
@@ -771,6 +817,26 @@ private final class ActivePeerSession: @unchecked Sendable {
                 try? await self?.sendControl(.pong(timestampMicros: ts))
             }
             trackTask(task)
+        case .microphoneStart(let id):
+            let status: MicrophoneStatus = lock.withLock {
+                guard !stopped, effectiveCapabilities.microphone else { return .unavailable }
+                return microphone.start(id, runtime: config.runtime) { [weak self] in
+                    try? await self?.sendControl(.microphoneStatus(generation: id, status: .unavailable))
+                }
+            }
+            try await sendControl(.microphoneStatus(generation: id, status: status))
+        case .microphoneStop(let id):
+            microphone.stop(id)
+        case .cameraStart(let id):
+            let status: CameraStatus = lock.withLock {
+                guard !stopped, effectiveCapabilities.camera else { return .unavailable }
+                return camera.start(id, runtime: config.runtime) { [weak self] status in
+                    try? await self?.sendControl(.cameraStatus(generation: id, status: status))
+                }
+            }
+            try await sendControl(.cameraStatus(generation: id, status: status))
+        case .cameraStop(let id):
+            camera.stop(id)
         case .input(let event):
             // Server-side authoritative enforcement: read-only / Basic hosts strictly drop all input.
             guard caps.remoteInput else { return }
@@ -912,10 +978,19 @@ private final class ActivePeerSession: @unchecked Sendable {
                 requests.continuation.yield(.viewport(request))
             }
             if capabilities.edition == .full {
-                trackTask(Task {
+                let checksInputDevices = config.policy.allowCamera || config.policy.allowMicrophone
+                let notifyInputChanges = preferences.supportsHostInputAvailability == true
+                trackTask(Task { [weak self] in
                     var reportedLocked = displays.contains { $0.showsLockScreen == true }
+                    var nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
                     while !Task.isCancelled {
                         let locked = runtime.isScreenLocked()
+                        if locked, let id = self?.microphone.suspend() {
+                            try? await self?.sendControl(.microphoneStatus(generation: id, status: .locked))
+                        }
+                        if locked, let id = self?.camera.suspend() {
+                            try? await self?.sendControl(.cameraStatus(generation: id, status: .locked))
+                        }
                         if locked != reportedLocked {
                             switch requests.continuation.yield(.screenLockChanged) {
                             case .enqueued: reportedLocked = locked
@@ -923,6 +998,10 @@ private final class ActivePeerSession: @unchecked Sendable {
                             case .terminated: return
                             @unknown default: return
                             }
+                        }
+                        if checksInputDevices, ContinuousClock.now >= nextInputCheck {
+                            await self?.refreshInputAvailability(notifyPeer: notifyInputChanges)
+                            nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
                         }
                         try? await Task.sleep(for: .milliseconds(250))
                     }

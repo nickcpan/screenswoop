@@ -420,6 +420,66 @@ struct SessionControlsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: Binding(
+                        get: { session.microphoneStarting || session.microphoneActive },
+                        set: { session.setMicrophoneEnabled($0) }
+                    )) {
+                        Label("Share Microphone", systemImage: session.microphoneActive ? "mic.fill" : "mic")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                    }
+                    .disabled(!session.microphoneAllowed || session.phase != .viewing)
+                    .accessibilityIdentifier("session.microphone.share")
+
+                    Group {
+                        if let error = session.microphoneError {
+                            Text(error).foregroundStyle(.orange)
+                        } else if !session.microphoneAllowed {
+                            Text("Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.")
+                        } else if session.microphoneStarting {
+                            Text("Starting microphone…")
+                        } else {
+                            Text("Sends this device’s microphone to the remote Mac for this session.")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: Binding(
+                        get: { session.cameraStarting || session.cameraActive },
+                        set: { session.setCameraEnabled($0) }
+                    )) {
+                        Label("camera.share", systemImage: session.cameraActive ? "video.fill" : "video")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                    }
+                    .disabled(!session.cameraAllowed || session.phase != .viewing)
+                    .accessibilityIdentifier("session.camera.share")
+
+                    Group {
+                        if let error = session.cameraError {
+                            Text(error).foregroundStyle(.orange)
+                        } else if !session.cameraAllowed {
+                            Text("camera.disabled")
+                        } else if session.cameraStarting {
+                            Text("camera.starting")
+                        } else if session.cameraActive {
+                            Text("camera.live").foregroundStyle(.red)
+                        } else {
+                            Text("camera.description")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
             }
             .padding(14)
             .deskCard()

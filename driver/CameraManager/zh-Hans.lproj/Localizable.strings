@@ -1,0 +1,3 @@
+"macOS did not return camera extension properties." = "macOS 未返回摄像头扩展信息。";
+"macOS returned an unknown camera extension result." = "macOS 返回了未知的摄像头扩展状态。";
+"macOS rejected the camera signature. Install a notarized copy of ScreenSwoop Camera and try again." = "macOS 未通过摄像头签名验证。请安装经 Apple 公证的 ScreenSwoop Camera 后重试。";

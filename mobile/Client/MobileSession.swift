@@ -162,6 +162,14 @@ final class MobileSession: ObservableObject {
     @Published private(set) var name = ""
     @Published private(set) var inputAllowed = false
     @Published private(set) var audioAllowed = true
+    @Published private(set) var cameraAllowed = false
+    @Published private(set) var cameraStarting = false
+    @Published private(set) var cameraActive = false
+    @Published private(set) var cameraError: String?
+    @Published private(set) var microphoneAllowed = false
+    @Published private(set) var microphoneStarting = false
+    @Published private(set) var microphoneActive = false
+    @Published private(set) var microphoneError: String?
     @Published private(set) var audioEnabled = true
     @Published private(set) var supportsFocus = false
     @Published private(set) var displayLayout = RemoteDisplayLayout()
@@ -186,6 +194,10 @@ final class MobileSession: ObservableObject {
     private let audioPlayer = MobileAudioPlayer()
     private var bonjourBrowser: BonjourHostBrowser?
     private var activeClient: SwiftDeskClient?
+    private var microphoneStartTask: Task<Void, Never>?
+    private var microphoneRequest: UUID?
+    private var cameraStartTask: Task<Void, Never>?
+    private var cameraRequest: UUID?
     private var connectTask: Task<Void, Never>?
     private var firstFrameTask: Task<Void, Never>?
     private var statsTask: Task<Void, Never>?
@@ -319,6 +331,8 @@ final class MobileSession: ObservableObject {
 
     func handleDidEnterBackground() {
         inBackground = true
+        stopCamera()
+        stopMicrophone()
         guard activeClient != nil, showsDesktop || phase == .connecting || phase == .authenticating else { return }
         recordDiagnostic("app entered background; requesting keep-alive background task")
         beginKeepAliveBackgroundTask()
@@ -475,6 +489,13 @@ final class MobileSession: ObservableObject {
                             self.applyDisplayList(list, current: current, revision: revision)
                         }
                     },
+                    onHostInputAvailability: { [weak self, weak client] _ in
+                        Task { @MainActor in
+                            guard let self, let client, self.generation == sessionGen,
+                                  self.activeClient === client else { return }
+                            self.applyHostInputAvailability(client.hostInputAvailability)
+                        }
+                    },
                     onDisconnect: { [weak self] error in
                         Task { @MainActor in
                             guard let self, self.generation == sessionGen else { return }
@@ -513,6 +534,8 @@ final class MobileSession: ObservableObject {
                 self.remoteHostEdition = caps.edition
                 self.inputAllowed = caps.remoteInput
                 self.audioAllowed = caps.systemAudio
+                // An update can arrive while the connection handshake is returning.
+                self.applyHostInputAvailability(client.hostInputAvailability)
                 if !caps.systemAudio {
                     self.audioEnabled = false
                 }
@@ -621,6 +644,12 @@ final class MobileSession: ObservableObject {
     }
 
     private func teardownActiveClient() {
+        stopCamera()
+        cameraAllowed = false
+        cameraError = nil
+        stopMicrophone()
+        microphoneAllowed = false
+        microphoneError = nil
         generation = UUID()
         connectTask?.cancel()
         connectTask = nil
@@ -704,6 +733,134 @@ final class MobileSession: ObservableObject {
         resumeContext?.audioEnabled = enabled
         if !enabled {
             audioPlayer.stop()
+        }
+    }
+
+    private func applyHostInputAvailability(_ availability: HostInputAvailability) {
+        if cameraAllowed != availability.camera {
+            if !availability.camera { stopCamera() }
+            cameraAllowed = availability.camera
+        }
+        if microphoneAllowed != availability.microphone {
+            if !availability.microphone { stopMicrophone() }
+            microphoneAllowed = availability.microphone
+        }
+    }
+
+    func setCameraEnabled(_ enabled: Bool) {
+        cameraError = nil
+        if !enabled {
+            stopCamera()
+            return
+        }
+        guard !inBackground, phase == .viewing, cameraAllowed, cameraRequest == nil,
+              let client = activeClient else { return }
+
+        let request = UUID()
+        cameraRequest = request
+        cameraStarting = true
+        cameraStartTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            do {
+                try await client.startCamera { [weak self] error in
+                    Task { @MainActor in self?.handleCameraFailure(error, request: request) }
+                }
+                guard let self, self.cameraRequest == request else { return }
+                self.cameraStartTask = nil
+                self.cameraActive = true
+                self.cameraStarting = false
+            } catch {
+                self?.handleCameraFailure(error, request: request)
+            }
+        }
+    }
+
+    private func stopCamera() {
+        guard cameraRequest != nil else { return }
+        cameraRequest = nil
+        cameraStartTask?.cancel()
+        cameraStartTask = nil
+        activeClient?.stopCamera()
+        cameraStarting = false
+        cameraActive = false
+    }
+
+    private func handleCameraFailure(_ error: Error, request: UUID) {
+        guard cameraRequest == request else { return }
+        stopCamera()
+        switch error as? CameraCaptureError {
+        case .permissionDenied:
+            cameraError = String(localized: "camera.error.permission")
+        case .locked:
+            cameraError = String(localized: "camera.error.locked")
+        case .busy:
+            cameraError = String(localized: "camera.error.busy")
+        case .interrupted:
+            cameraError = String(localized: "camera.error.interrupted")
+        case .virtualCamera:
+            cameraError = String(localized: "camera.error.virtual")
+        default:
+            cameraError = String(localized: "camera.error.generic")
+        }
+    }
+
+    func setMicrophoneEnabled(_ enabled: Bool) {
+        microphoneError = nil
+        if !enabled {
+            stopMicrophone()
+            return
+        }
+        guard !inBackground, phase == .viewing, microphoneAllowed, microphoneRequest == nil,
+              let client = activeClient else { return }
+
+        let request = UUID()
+        microphoneRequest = request
+        microphoneStarting = true
+        microphoneStartTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            do {
+                try await client.startMicrophone { [weak self] error in
+                    Task { @MainActor in self?.handleMicrophoneFailure(error, request: request) }
+                }
+                guard let self, self.microphoneRequest == request else { return }
+                self.microphoneStartTask = nil
+                self.microphoneStarting = false
+                self.microphoneActive = true
+            } catch {
+                self?.handleMicrophoneFailure(error, request: request)
+            }
+        }
+    }
+
+    private func stopMicrophone() {
+        guard microphoneRequest != nil else { return }
+        microphoneRequest = nil
+        microphoneStartTask?.cancel()
+        microphoneStartTask = nil
+        activeClient?.stopMicrophone()
+        microphoneStarting = false
+        microphoneActive = false
+    }
+
+    private func handleMicrophoneFailure(_ error: Error, request: UUID) {
+        guard microphoneRequest == request else { return }
+        stopMicrophone()
+        switch error as? MicrophoneCaptureError {
+        case .permissionDenied:
+            microphoneError = String(localized: "Allow microphone access for ScreenSwoop in Settings.")
+        case .interrupted, .routeChanged:
+            microphoneError = String(localized: "Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready.")
+        default:
+            switch error as? MicrophoneRedirectionError {
+            case .locked:
+                microphoneError = String(localized: "Unlock the remote Mac before sharing your microphone.")
+            case .unavailable:
+                microphoneError = String(localized: "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect.")
+            case .busy:
+                microphoneError = String(localized: "Another session is using the microphone on the remote Mac. Try again when it’s free.")
+            default:
+                microphoneError = String(localized: "Couldn’t share your microphone. Check that a microphone is connected and try again.")
+            }
         }
     }
 

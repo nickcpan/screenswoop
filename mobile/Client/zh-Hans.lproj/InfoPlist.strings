@@ -1,3 +1,7 @@
 "CFBundleName" = "随屏";
 "CFBundleDisplayName" = "随屏";
 "NSLocalNetworkUsageDescription" = "随屏需要访问本地网络，以发现并连接你的 Mac。";
+
+"NSMicrophoneUsageDescription" = "在会话中开启「共享麦克风」时，随屏会将你的麦克风音频发送到远程 Mac。";
+
+"NSCameraUsageDescription" = "在会话中开启“共享摄像头”时，随屏会将您的摄像头画面发送到远程 Mac。";

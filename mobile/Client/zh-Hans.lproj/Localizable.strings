@@ -230,3 +230,32 @@
 "The relay server timed out waiting for the Mac." = "中继服务器等待 Mac 响应超时。";
 "The relay server lost its connection to the Mac." = "中继服务器与 Mac 的连接已断开。";
 "Could not resume capture on a physical display. Reconnect to the Mac." = "无法恢复采集物理显示器的画面。请重新连接到 Mac。";
+
+"Share Microphone" = "共享麦克风";
+"Microphone" = "麦克风";
+"Mute Microphone" = "关闭麦克风";
+"Cancel Microphone Start" = "取消启用麦克风";
+"Starting microphone…" = "正在启用麦克风…";
+"Sends this device’s microphone to the remote Mac for this session." = "在此会话期间将本机的麦克风音频发送到远程 Mac。";
+"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "在远程 Mac 上安装 ScreenSwoop Microphone，允许「客户端麦克风」，然后重新连接。";
+"Another session is using the microphone on the remote Mac. Try again when it’s free." = "另一个会话正在使用远程 Mac 的麦克风。请待麦克风空闲后重试。";
+"Couldn’t share your microphone. Check that a microphone is connected and try again." = "无法共享麦克风。请确认麦克风已连接，然后重试。";
+"Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "音频输入已更改或中断，麦克风共享已停止。准备就绪后可再次开启。";
+"Allow microphone access for ScreenSwoop in Settings." = "请在「设置」中允许随屏访问麦克风。";
+"Unlock the remote Mac before sharing your microphone." = "请先解锁远程 Mac，再共享麦克风。";
+
+/* Client camera sharing */
+"camera.title" = "摄像头";
+"camera.share" = "共享摄像头";
+"camera.stop" = "停止共享摄像头";
+"camera.cancel" = "取消启动摄像头";
+"camera.starting" = "正在启动摄像头…";
+"camera.live" = "摄像头正在共享";
+"camera.disabled" = "请在远程 Mac 上安装并启用 ScreenSwoop Camera，允许客户端摄像头后重新连接。";
+"camera.description" = "在此会话中，将本设备的摄像头画面发送到远程 Mac。";
+"camera.error.permission" = "请在“设置”中允许随屏访问摄像头。";
+"camera.error.locked" = "请先解锁远程 Mac，再共享摄像头。";
+"camera.error.busy" = "另一个会话正在使用远程 Mac 上的摄像头。请在摄像头空闲后重试。";
+"camera.error.interrupted" = "摄像头共享已中断。准备好后可重新开启。";
+"camera.error.virtual" = "请连接实体摄像头，然后重试。";
+"camera.error.generic" = "无法共享摄像头。请确认摄像头已连接，然后重试。";

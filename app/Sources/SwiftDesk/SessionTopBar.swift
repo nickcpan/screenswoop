@@ -199,6 +199,12 @@ struct SessionTopBar<PopoverContent: View>: View {
     let sessionAudioEnabled: Bool
     let audioTitle: String
     let audioHelp: String
+    let microphoneStarting: Bool
+    let microphoneActive: Bool
+    let onMuteMicrophone: () -> Void
+    let cameraStarting: Bool
+    let cameraActive: Bool
+    let onStopCamera: () -> Void
     let hasAlert: Bool
     @Binding var showsSessionControls: Bool
     let onToggleAudio: () -> Void
@@ -224,8 +230,20 @@ struct SessionTopBar<PopoverContent: View>: View {
                     .padding(.bottom, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else {
-                edgeGrabber
-                    .transition(.opacity)
+                HStack(spacing: 0) {
+                    edgeGrabber
+                    if microphoneStarting || microphoneActive {
+                        microphoneButton
+                            .background(.regularMaterial, in: Circle())
+                            .padding(.top, 3)
+                    }
+                    if cameraStarting || cameraActive {
+                        cameraButton
+                            .background(.regularMaterial, in: Circle())
+                            .padding(.top, 3)
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .fixedSize()
@@ -288,6 +306,33 @@ struct SessionTopBar<PopoverContent: View>: View {
         .help(l10n("Session Controls"))
     }
 
+    private var microphoneButton: some View {
+        let label = l10n(microphoneStarting ? "Cancel Microphone Start" : "Mute Microphone")
+        return SessionBarIconButton(
+            systemImage: microphoneStarting ? "mic" : "mic.fill",
+            label: label,
+            help: label,
+            tint: .orange,
+            isActive: true,
+            action: onMuteMicrophone
+        )
+        .accessibilityIdentifier("session.microphone.mute")
+    }
+
+    private var cameraButton: some View {
+        let action = l10n(cameraStarting ? "camera.cancel" : "camera.stop")
+        return SessionBarIconButton(
+            systemImage: cameraActive ? "video.fill" : "video",
+            label: action,
+            help: l10n(cameraActive ? "camera.live" : "camera.starting"),
+            tint: cameraActive ? .red : .orange,
+            isActive: true,
+            action: onStopCamera
+        )
+        .accessibilityValue(l10n(cameraActive ? "camera.live" : "camera.starting"))
+        .accessibilityIdentifier("session.camera.stop")
+    }
+
     private var floatingPill: some View {
         HStack(spacing: 4) {
             if !isFullScreen {
@@ -314,6 +359,13 @@ struct SessionTopBar<PopoverContent: View>: View {
                 isDisabled: !isSessionReady || !remoteAudioAllowed,
                 action: onToggleAudio
             )
+
+            if microphoneStarting || microphoneActive {
+                microphoneButton
+            }
+            if cameraStarting || cameraActive {
+                cameraButton
+            }
 
             SessionBarIconButton(
                 systemImage: hasAlert ? "exclamationmark.circle" : "slider.horizontal.3",
@@ -397,7 +449,7 @@ struct SessionTopBar<PopoverContent: View>: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 160, alignment: .leading)
+                .frame(maxWidth: microphoneActive || microphoneStarting || cameraActive || cameraStarting ? 124 : 160, alignment: .leading)
             if !remoteInputAllowed {
                 Label(l10n("View Only"), systemImage: "eye")
                     .font(.system(size: 11, weight: .medium))

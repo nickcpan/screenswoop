@@ -498,3 +498,73 @@
 "Couldn’t save the password to your keychain." = "パスワードをキーチェーンに保存できませんでした。";
 "Couldn’t read the saved password. Enter the current password." = "保存したパスワードを読み込めません。現在のパスワードを入力してください。";
 "Source license" = "ソースコードのライセンス";
+
+"Share Microphone" = "マイクを共有";
+"Microphone" = "マイク";
+"Mute Microphone" = "マイクをミュート";
+"Cancel Microphone Start" = "マイクの起動をキャンセル";
+"Starting microphone…" = "マイクを起動中…";
+"Sends this device’s microphone to the remote Mac for this session." = "このセッション中、このデバイスのマイク音声をリモート Mac に送信します。";
+"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "リモート Mac に ScreenSwoop Microphone をインストールし、「クライアントのマイク」を許可してから再接続してください。";
+"Another session is using the microphone on the remote Mac. Try again when it’s free." = "別のセッションがリモート Mac のマイクを使用しています。使用が終わってからやり直してください。";
+"Couldn’t share your microphone. Check that a microphone is connected and try again." = "マイクを共有できませんでした。マイクの接続を確認してやり直してください。";
+"Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "音声入力が変更または中断されたため、マイクの共有を停止しました。準備ができたらもう一度オンにしてください。";
+"Allow microphone access for ScreenSwoop in System Settings → Privacy & Security → Microphone." = "「システム設定」→「プライバシーとセキュリティ」→「マイク」で ScreenSwoop にマイクの使用を許可してください。";
+"Select a physical microphone in System Settings → Sound → Input, then try again." = "「システム設定」→「サウンド」→「入力」で物理マイクを選択してからやり直してください。";
+
+"Client microphone" = "クライアントのマイク";
+"In the app receiving audio, select ScreenSwoop Microphone as the input device." = "音声を受け取るアプリで、入力デバイスに「ScreenSwoop Microphone」を選択します。";
+"After installation, allow a few seconds for the microphone to appear, then reconnect." = "インストール後、マイクが表示されるまで数秒待ってから、再接続してください。";
+"Install ScreenSwoop Microphone…" = "ScreenSwoop Microphoneをインストール…";
+"Couldn’t open the microphone installer. Reinstall ScreenSwoop Direct." = "マイクのインストーラを開けませんでした。ScreenSwoop Directを再インストールしてください。";
+"Unlock the remote Mac before sharing your microphone." = "マイクを共有する前にリモートMacのロックを解除してください。";
+
+/* Client camera sharing */
+"camera.title" = "カメラ";
+"camera.share" = "カメラを共有";
+"camera.stop" = "カメラの共有を停止";
+"camera.cancel" = "カメラの起動をキャンセル";
+"camera.starting" = "カメラを起動中…";
+"camera.live" = "カメラを共有中";
+"camera.disabled" = "接続先のMacにScreenSwoop Cameraをインストールして有効にし、クライアントのカメラを許可してから再接続してください。";
+"camera.description" = "このセッション中、このデバイスのカメラ映像を接続先のMacに送信します。";
+"camera.error.permission" = "「システム設定」→「プライバシーとセキュリティ」→「カメラ」でScreenSwoopにアクセスを許可してください。";
+"camera.error.locked" = "カメラを共有する前に、接続先のMacのロックを解除してください。";
+"camera.error.busy" = "別のセッションが接続先のMacでカメラを使用しています。空いてからもう一度お試しください。";
+"camera.error.interrupted" = "カメラの共有が中断されました。準備ができたら、もう一度オンにしてください。";
+"camera.error.virtual" = "物理カメラを接続して、もう一度お試しください。";
+"camera.error.generic" = "カメラを共有できませんでした。カメラが接続されていることを確認して、もう一度お試しください。";
+
+"Client camera" = "クライアントのカメラ";
+
+/* Optional host input devices */
+"Optional microphone and camera" = "オプションのマイクとカメラ";
+"Only install devices on a Mac that will receive sound or video. You can add them later in Settings → Permissions." = "音声や映像を受信する Mac にのみインストールしてください。後から「設定 → 権限」で追加できます。";
+"Allow each device separately. Changing permissions disconnects current sessions. Sharing starts off on every connection." = "デバイスごとに許可してください。権限を変更すると現在のセッションが切断されます。接続時は常に共有がオフです。";
+"Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component." = "設定を開けません。ScreenSwoop Direct または追加コンポーネントを再インストールしてください。";
+"In the app receiving video, select ScreenSwoop Camera." = "映像を受信するアプリで ScreenSwoop Camera を選択します。";
+"If you just installed the microphone, wait a few seconds. If it still hasn’t appeared, reload it using the installer, then reconnect." = "マイクをインストールした直後は、数秒お待ちください。まだ表示されない場合は、インストーラでマイクを再読み込みしてから再接続してください。";
+"The microphone is installed and hasn’t appeared yet. If it’s still missing after a few seconds, use the latest ScreenSwoop Microphone installer." = "マイクはインストール済みで、まだ表示されていません。数秒待っても表示されない場合は、最新の ScreenSwoop Microphone インストーラを使用してください。";
+"Reload Microphone…" = "マイクを再読み込み…";
+"The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac." = "インストーラの実行中は、この Mac 上のすべてのアプリで音声再生、通話、録音が一時的に中断されます。";
+"This build doesn’t include the installer for this device." = "このビルドにこのデバイスのインストーラは含まれていません。";
+"Install ScreenSwoop Camera…" = "ScreenSwoop Camera をインストール…";
+"Deactivate Camera Extension…" = "カメラ機能拡張を無効にする…";
+"Deactivate the camera extension?" = "カメラ機能拡張を無効にしますか？";
+"Deactivate Camera Extension" = "カメラ機能拡張を無効にする";
+"ScreenSwoop Camera will become unavailable to all apps on this Mac. This will stop any active client camera sharing." = "この Mac のすべてのアプリで ScreenSwoop Camera が使えなくなります。クライアントのカメラを共有中の場合は、共有が停止します。";
+"Couldn’t complete the camera action. Try again." = "カメラの操作を完了できませんでした。もう一度お試しください。";
+"Install ScreenSwoop Camera on this Mac to set up the camera extension." = "この Mac に ScreenSwoop Camera をインストールして、カメラ機能拡張を設定してください。";
+"Install the current version of ScreenSwoop Camera to manage the extension here." = "ここで機能拡張を管理するには、最新版の ScreenSwoop Camera をインストールしてください。";
+"Checking the camera extension…" = "カメラ機能拡張を確認中…";
+"Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "この Mac で ScreenSwoop Camera を使えるように、カメラ機能拡張を有効にしてください。";
+"Allow the ScreenSwoop camera extension in System Settings." = "「システム設定」で ScreenSwoop のカメラ機能拡張を許可してください。";
+"Waiting for ScreenSwoop Camera to become available…" = "ScreenSwoop Camera が利用可能になるのを待っています…";
+"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "システム設定で ScreenSwoop Camera をオンにしてください。すでにオンの場合は、オフにして数秒待ってからオンに戻してください。";
+"An update is available for the camera extension." = "カメラ機能拡張のアップデートがあります。";
+"Deactivating the camera extension…" = "カメラ機能拡張を無効化中…";
+"Restart this Mac to finish applying changes to the camera extension." = "カメラ機能拡張への変更を反映するため、この Mac を再起動してください。";
+"Couldn’t set up the camera extension." = "カメラ機能拡張を設定できませんでした。";
+"Upgrade ScreenSwoop Camera…" = "ScreenSwoop Camera をアップグレード…";
+"Activate Camera Extension" = "カメラ機能拡張を有効にする";
+"Update Camera Extension" = "カメラ機能拡張をアップデート";

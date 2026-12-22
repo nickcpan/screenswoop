@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 missing=0
-for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD ASC_PRIVATE_KEY_BASE64 ASC_KEY_ID ASC_ISSUER_ID; do
+for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD CAMERA_MANAGER_PROFILE_BASE64 ASC_PRIVATE_KEY_BASE64 ASC_KEY_ID ASC_ISSUER_ID; do
   if [[ -z "${!name:-}" ]]; then
     echo "::error::Missing release environment setting $name"
     missing=1
@@ -23,13 +23,19 @@ trap cleanup EXIT
 
 printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 -D > "$dir/developer.p12"
 printf '%s' "$ASC_PRIVATE_KEY_BASE64" | base64 -D > "$dir/auth.p8"
-unset DEVELOPER_ID_P12_BASE64 ASC_PRIVATE_KEY_BASE64
+export CAMERA_MANAGER_PROFILE="$dir/camera.provisionprofile"
+printf '%s' "$CAMERA_MANAGER_PROFILE_BASE64" | base64 -D > "$CAMERA_MANAGER_PROFILE"
+if [[ -n "${CAMERA_EXTENSION_PROFILE_BASE64:-}" ]]; then
+  export CAMERA_EXTENSION_PROFILE="$dir/camera-extension.provisionprofile"
+  printf '%s' "$CAMERA_EXTENSION_PROFILE_BASE64" | base64 -D > "$CAMERA_EXTENSION_PROFILE"
+fi
+unset DEVELOPER_ID_P12_BASE64 ASC_PRIVATE_KEY_BASE64 CAMERA_MANAGER_PROFILE_BASE64 CAMERA_EXTENSION_PROFILE_BASE64
 
 password="$(openssl rand -hex 32)"
 security create-keychain -p "$password" "$NOTARY_KEYCHAIN"
 security set-keychain-settings -lut 3600 "$NOTARY_KEYCHAIN"
 security unlock-keychain -p "$password" "$NOTARY_KEYCHAIN"
-security import "$dir/developer.p12" -k "$NOTARY_KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+security import "$dir/developer.p12" -k "$NOTARY_KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
 unset DEVELOPER_ID_P12_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$NOTARY_KEYCHAIN" >/dev/null
 unset password

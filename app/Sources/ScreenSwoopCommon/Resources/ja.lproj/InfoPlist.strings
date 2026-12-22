@@ -3,3 +3,7 @@
 "NSLocalNetworkUsageDescription" = "ScreenSwoop はローカルネットワーク上の Mac を検出して接続します。";
 "NSScreenCaptureUsageDescription" = "ScreenSwoop は、許可したリモート接続にこの Mac の画面を共有します。";
 "NSAppleEventsUsageDescription" = "ScreenSwoop は Apple イベントを使ってヘルパーサービスを管理します。";
+
+"NSMicrophoneUsageDescription" = "セッション中に「マイクを共有」をオンにすると、ScreenSwoop はマイクの音声をリモート Mac に送信します。";
+
+"NSCameraUsageDescription" = "セッション中に「カメラを共有」をオンにすると、ScreenSwoopがカメラの映像を接続先のMacに送信します。";

@@ -1,3 +1,7 @@
 "CFBundleName" = "ScreenSwoop";
 "CFBundleDisplayName" = "ScreenSwoop";
 "NSLocalNetworkUsageDescription" = "ScreenSwoop sucht nach Macs in deinem lokalen Netzwerk und verbindet sich mit ihnen.";
+
+"NSMicrophoneUsageDescription" = "ScreenSwoop sendet dein Mikrofonsignal an den entfernten Mac, wenn du in einer Sitzung die Mikrofonfreigabe aktivierst.";
+
+"NSCameraUsageDescription" = "ScreenSwoop sendet dein Kamerabild an den entfernten Mac, wenn du in einer Sitzung „Kamera teilen“ aktivierst.";

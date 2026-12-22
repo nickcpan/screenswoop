@@ -230,3 +230,32 @@
 "The relay server timed out waiting for the Mac." = "Le Mac n’a pas répondu à temps au serveur relais.";
 "The relay server lost its connection to the Mac." = "La connexion entre le serveur relais et le Mac a été interrompue.";
 "Could not resume capture on a physical display. Reconnect to the Mac." = "Impossible de reprendre la capture de l’écran physique. Reconnectez-vous au Mac.";
+
+"Share Microphone" = "Partager le microphone";
+"Microphone" = "Microphone";
+"Mute Microphone" = "Couper le microphone";
+"Cancel Microphone Start" = "Annuler le démarrage du microphone";
+"Starting microphone…" = "Démarrage du microphone…";
+"Sends this device’s microphone to the remote Mac for this session." = "Envoie le son du microphone de cet appareil au Mac distant pour cette session.";
+"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "Installez ScreenSwoop Microphone, autorisez le microphone client sur le Mac distant, puis reconnectez-vous.";
+"Another session is using the microphone on the remote Mac. Try again when it’s free." = "Une autre session utilise le microphone du Mac distant. Réessayez lorsqu’il sera libre.";
+"Couldn’t share your microphone. Check that a microphone is connected and try again." = "Impossible de partager votre microphone. Vérifiez qu’un microphone est connecté, puis réessayez.";
+"Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "Le partage du microphone s’est arrêté à la suite d’un changement ou d’une interruption de l’entrée audio. Réactivez-le quand vous êtes prêt.";
+"Allow microphone access for ScreenSwoop in Settings." = "Autorisez ScreenSwoop à accéder au microphone dans Réglages.";
+"Unlock the remote Mac before sharing your microphone." = "Déverrouillez le Mac distant avant de partager votre microphone.";
+
+/* Client camera sharing */
+"camera.title" = "Caméra";
+"camera.share" = "Partager la caméra";
+"camera.stop" = "Arrêter le partage de la caméra";
+"camera.cancel" = "Annuler l’activation de la caméra";
+"camera.starting" = "Activation de la caméra…";
+"camera.live" = "Caméra en direct";
+"camera.disabled" = "Installez et activez ScreenSwoop Camera, autorisez la caméra du client sur le Mac distant, puis reconnectez-vous.";
+"camera.description" = "Envoie la vidéo de la caméra de cet appareil au Mac distant pendant cette session.";
+"camera.error.permission" = "Autorisez ScreenSwoop à accéder à la caméra dans Réglages.";
+"camera.error.locked" = "Déverrouillez le Mac distant avant de partager votre caméra.";
+"camera.error.busy" = "Une autre session utilise la caméra sur le Mac distant. Réessayez quand elle sera disponible.";
+"camera.error.interrupted" = "Le partage de la caméra a été interrompu. Réactivez-le quand vous êtes prêt.";
+"camera.error.virtual" = "Connectez une caméra physique, puis réessayez.";
+"camera.error.generic" = "Impossible de partager la caméra. Vérifiez qu’une caméra est connectée, puis réessayez.";

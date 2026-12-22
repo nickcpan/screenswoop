@@ -1,3 +1,7 @@
 "CFBundleName" = "隨屏";
 "CFBundleDisplayName" = "隨屏";
 "NSLocalNetworkUsageDescription" = "隨屏需要取用區域網路，以探索並連線到你的 Mac。";
+
+"NSMicrophoneUsageDescription" = "在工作階段開啟「分享麥克風」時，隨屏會將你的麥克風音訊傳送至遠端 Mac。";
+
+"NSCameraUsageDescription" = "在工作階段中開啟「分享相機」時，隨屏會將您的相機畫面傳送至遠端 Mac。";

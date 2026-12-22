@@ -40,11 +40,20 @@ public protocol HostRuntime: AnyObject, Sendable {
     /// Computes live capabilities from build edition + OS availability + current permissions.
     func currentCapabilities() -> HostCapabilities
 
+    /// Checks availability without opening devices or requesting system permissions.
+    func inputAvailability(checkMicrophone: Bool, checkCamera: Bool) -> HostInputAvailability
+
     /// Returns the current macOS permission state for this host runtime.
     func permissionState() -> HostPermissionState
 
     /// Requests a specific permission when supported by this runtime, returning updated state.
     func requestPermission(_ kind: HostPermissionKind) -> HostPermissionState
+
+    /// Acquires exclusive use of the virtual input until the session mutes or disconnects.
+    func openMicrophone() throws -> any HostMicrophoneSink
+
+    /// Acquires exclusive access to the host virtual camera.
+    func openCamera() throws -> any HostCameraSink
 
     /// Injects a remote input event when supported and authorized.
     func injectInput(_ event: RemoteInputEvent)
@@ -69,6 +78,16 @@ public protocol HostRuntime: AnyObject, Sendable {
 }
 
 public extension HostRuntime {
+    func inputAvailability(checkMicrophone: Bool, checkCamera: Bool) -> HostInputAvailability {
+        let capabilities = currentCapabilities()
+        return HostInputAvailability(
+            microphone: checkMicrophone && capabilities.microphone,
+            camera: checkCamera && capabilities.camera
+        )
+    }
+
+    func openCamera() throws -> any HostCameraSink { throw CameraRedirectionError.unavailable }
+    func openMicrophone() throws -> any HostMicrophoneSink { throw MicrophoneRedirectionError.unavailable }
     func injectInput(_ event: RemoteInputEvent) {}
     func applyRemoteClipboard(_ payload: ClipboardPayload) {}
     func startCursorMonitoring(onShape: @escaping @Sendable (CursorShape) -> Void) -> (@Sendable () -> Void)? { nil }

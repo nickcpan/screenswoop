@@ -21,6 +21,16 @@ The Direct entry point supplies its in-process sharing service from `ScreenSwoop
 
 Store and Mobile link the client and its public API dependencies. The `SwiftDeskHost*` modules and local permission requests for screen capture and Accessibility are exclusive to Direct. Store's **Connect** page provides a **Learn More** link to the [host setup documentation](../README.md#screenswoop-host).
 
+**Microphone redirection** uses the authenticated tunnel’s client-to-host audio direction. The host advertises support only with the Direct runtime, a writable virtual device and explicit local permission. The controller requests a grant for each unmute. Generation IDs keep late packets out of a later grant. The client converts local input to 48 kHz and encodes AAC-ELD. The host validates the format and decodes to 512-frame mono Float32 blocks. Screen capture and remote playback are independent.
+
+The optional C plug-in in `driver/` implements Apple’s AudioServerPlugIn interface. It exposes one input and accepts blocks through a Core Audio custom property. A local writer lease prevents concurrent writers and stale resets. It does not authenticate local applications. The property returns no voice data on read. The plug-in discards samples when no input client is running and returns silence on underflow, expiry or mute.
+
+**Camera redirection** uses its own authenticated client-to-host media channel over direct QUIC or the encrypted relay. Each grant is scoped to the active session and generation. The client sends up to 15 independent JPEG frames per second, each at most 64 KiB. The receiver validates dimensions, converts frames to 640 × 480 BGRA and writes them to the Core Media I/O sink. The extension exposes a virtual camera source and emits black when the writer stops or frames expire.
+
+Direct bundles separate installers as resources. Only the optional ScreenSwoop Camera background helper contains the [camera system extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o) and the privilege to activate it. The app, Store client and mobile clients all lack that privilege. User actions for device installation, host policy and individual session capture are independent.
+
+Direct owns the camera controls and System Settings links. It validates the optional helper’s signature and launches its executable with a fixed command and anonymous pipes. The helper verifies the signing team and identifier of the parent before submitting one system extension request. It reports approval and completion over the output pipe, then exits. Closing the parent pipe ends a pending request. There is no login item or persistent IPC listener. Passive checks never activate a device. The **Client camera** permission and per-session capture are independent of the helper process.
+
 The Direct host intersects environment capabilities, permissions, user policy, and client preferences before advertising features. All clients use the negotiated capabilities to determine which controls to show, including adaptive Retina display resizing. The server enforces the same constraints when handling input, display, clipboard, and file transfer messages.
 
 ## Identity and Settings

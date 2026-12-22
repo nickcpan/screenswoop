@@ -1,0 +1,320 @@
+// Copyright 2026 ScreenSwoop Contributors
+// Licensed under the ScreenSwoop Community License 1.0
+
+@preconcurrency import CoreMedia
+import CoreMediaIO
+import CoreVideo
+import Foundation
+import OSLog
+import Security
+
+final class CameraProvider: NSObject, CMIOExtensionProviderSource {
+    private let camera: CameraDevice
+    private(set) var provider: CMIOExtensionProvider!
+
+    init(bundle: Bundle) throws {
+        let group = bundle.object(forInfoDictionaryKey: "CMIOExtension") as? [String: String]
+        let service = group?["CMIOExtensionMachServiceName"]
+        guard let team = service?.split(separator: ".").first,
+              team.count == 10, team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) else {
+            throw CameraExtensionError.invalidSigningConfiguration
+        }
+        camera = try CameraDevice(team: String(team))
+        super.init()
+        provider = CMIOExtensionProvider(source: self, clientQueue: camera.queue)
+        try provider.addDevice(camera.device)
+    }
+
+    var availableProperties: Set<CMIOExtensionProperty> { [.providerManufacturer] }
+
+    func providerProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionProviderProperties {
+        let values = CMIOExtensionProviderProperties(dictionary: [:])
+        if properties.contains(.providerManufacturer) { values.manufacturer = "ScreenSwoop" }
+        return values
+    }
+
+    func setProviderProperties(_ providerProperties: CMIOExtensionProviderProperties) throws {}
+    func connect(to client: CMIOExtensionClient) throws {}
+
+    func disconnect(from client: CMIOExtensionClient) {
+        camera.disconnect(client)
+    }
+}
+
+private enum CameraExtensionError: Error {
+    case invalidSigningConfiguration
+    case invalidFormat
+    case writerUnavailable
+}
+
+private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecked Sendable {
+    static let width = 640
+    static let height = 480
+    static let duration = CMTime(value: 1, timescale: 15)
+    private static let freshness = CMTime(value: 1, timescale: 3)
+    private static let clock = CMClockGetHostTimeClock()
+    private static let log = Logger(subsystem: "xyz.pan1c.remote.camera.extension", category: "Writer")
+
+    // CoreMediaIO delivers provider and stream requests on this same queue.
+    let queue = DispatchQueue(label: "xyz.pan1c.remote.camera.streams", qos: .userInitiated)
+    let format: CMIOExtensionStreamFormat
+    private let blank: CVPixelBuffer
+    private let writerRequirement: SecRequirement
+    private(set) var device: CMIOExtensionDevice!
+    private var source: CameraStream!
+    private var sink: CameraStream!
+    private var timer: DispatchSourceTimer?
+    private var sourceClients = 0
+    private var writer: CMIOExtensionClient?
+    private var writerRunning = false
+    private var writerGeneration: UInt64 = 0
+    private var consuming = false
+    private var frame: CMSampleBuffer?
+
+    init(team: String) throws {
+        var requirement: SecRequirement?
+        let expression = "anchor apple generic and identifier \"xyz.pan1c.remote\" and certificate leaf[subject.OU] = \"\(team)\""
+        guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess,
+              let requirement else {
+            throw CameraExtensionError.invalidSigningConfiguration
+        }
+        writerRequirement = requirement
+
+        var pixels: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        guard CVPixelBufferCreate(nil, Self.width, Self.height, kCVPixelFormatType_32BGRA, attributes, &pixels) == kCVReturnSuccess,
+              let pixels, CVPixelBufferLockBaseAddress(pixels, []) == kCVReturnSuccess else {
+            throw CameraExtensionError.invalidFormat
+        }
+        guard let base = CVPixelBufferGetBaseAddress(pixels) else {
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            throw CameraExtensionError.invalidFormat
+        }
+        fillBlack(base, bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), height: Self.height)
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        blank = pixels
+
+        var description: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixels,
+                                                            formatDescriptionOut: &description) == noErr,
+              let description else {
+            throw CameraExtensionError.invalidFormat
+        }
+        format = CMIOExtensionStreamFormat(formatDescription: description, maxFrameDuration: Self.duration,
+                                           minFrameDuration: Self.duration, validFrameDurations: nil)
+        super.init()
+
+        device = CMIOExtensionDevice(localizedName: "ScreenSwoop Camera",
+                                     deviceID: UUID(uuidString: "2078863D-B2A5-48B1-8B80-5016460C8A94")!,
+                                     legacyDeviceID: "xyz.pan1c.remote.camera.device", source: self)
+        source = CameraStream(camera: self, direction: .source,
+                              id: UUID(uuidString: "6CC14576-D6FB-4573-A3AD-CB4531512E1F")!)
+        sink = CameraStream(camera: self, direction: .sink,
+                            id: UUID(uuidString: "BCCB0545-985D-40B8-981B-DCEB39CDCD8F")!)
+        try device.addStream(source.stream)
+        try device.addStream(sink.stream)
+    }
+
+    var availableProperties: Set<CMIOExtensionProperty> { [.deviceModel] }
+
+    func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionDeviceProperties {
+        let values = CMIOExtensionDeviceProperties(dictionary: [:])
+        if properties.contains(.deviceModel) { values.model = "ScreenSwoop Camera" }
+        return values
+    }
+
+    func setDeviceProperties(_ deviceProperties: CMIOExtensionDeviceProperties) throws {}
+
+    func reserveWriter(_ client: CMIOExtensionClient) -> Bool {
+        guard writer == nil else { return false }
+        let pid = client.pid
+        guard pid > 0 else {
+            Self.log.error("Camera writer authorization failed because CoreMediaIO did not provide a valid process ID.")
+            return false
+        }
+        // A camera extension cannot read the calling process's app bundle. Ask Security
+        // for the running code's signature and still require our team and Direct's ID.
+        let attributes = [
+            kSecGuestAttributePid: NSNumber(value: pid),
+            kSecGuestAttributeDynamicCode: NSNumber(value: true)
+        ] as CFDictionary
+        var code: SecCode?
+        let lookupStatus = SecCodeCopyGuestWithAttributes(nil, attributes, [], &code)
+        guard lookupStatus == errSecSuccess, let code else {
+            Self.log.error("Camera writer process \(pid, privacy: .public) could not be resolved by SecCode (OSStatus \(lookupStatus, privacy: .public)).")
+            return false
+        }
+        let validationStatus = SecCodeCheckValidity(code, [], writerRequirement)
+        guard validationStatus == errSecSuccess else {
+            Self.log.error("Camera writer process \(pid, privacy: .public) failed its signing requirement (OSStatus \(validationStatus, privacy: .public)).")
+            return false
+        }
+        writer = client
+        let generation = writerGeneration
+        queue.asyncAfter(deadline: .now() + .seconds(1)) { [weak self] in
+            guard let self, writerGeneration == generation, !writerRunning else { return }
+            stop(.sink)
+        }
+        return true
+    }
+
+    func disconnect(_ client: CMIOExtensionClient) {
+        if writer?.clientID == client.clientID { stop(.sink) }
+    }
+
+    func start(_ direction: CMIOExtensionStream.Direction) throws {
+        if direction == .source {
+            sourceClients += 1
+        } else {
+            guard writer != nil else { throw CameraExtensionError.writerUnavailable }
+            writerRunning = true
+        }
+        updateTimer()
+    }
+
+    func stop(_ direction: CMIOExtensionStream.Direction) {
+        if direction == .source {
+            sourceClients = max(0, sourceClients - 1)
+        } else {
+            writerGeneration &+= 1
+            writer = nil
+            writerRunning = false
+            consuming = false
+            frame = nil
+        }
+        updateTimer()
+    }
+
+    private func updateTimer() {
+        if sourceClients > 0 || writerRunning {
+            guard timer == nil else { return }
+            let tick = DispatchSource.makeTimerSource(queue: queue)
+            tick.schedule(deadline: .now(), repeating: .nanoseconds(1_000_000_000 / 15), leeway: .milliseconds(2))
+            tick.setEventHandler { [weak self] in self?.tick() }
+            timer = tick
+            tick.resume()
+        } else {
+            timer?.cancel()
+            timer = nil
+        }
+    }
+
+    private func tick() {
+        if writerRunning, let writer, !consuming {
+            consume(from: writer)
+        }
+        let now = Self.clock.time
+        if let frame, !Self.isFresh(frame.presentationTimeStamp, at: now) { self.frame = nil }
+        guard sourceClients > 0 else { return }
+
+        let image = frame?.imageBuffer ?? blank
+        let description = frame?.formatDescription ?? format.formatDescription
+        let time = CMTimeConvertScale(now, timescale: 1_000_000_000, method: .roundTowardZero)
+        var timing = CMSampleTimingInfo(duration: Self.duration, presentationTimeStamp: now, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        guard time.value >= 0,
+              CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image,
+                  formatDescription: description, sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
+              let sample else { return }
+        source.stream.send(sample, discontinuity: [], hostTimeInNanoseconds: UInt64(time.value))
+    }
+
+    private func consume(from client: CMIOExtensionClient) {
+        consuming = true
+        let generation = writerGeneration
+        sink.stream.consumeSampleBuffer(from: client) { [weak self] sample, sequence, _, hasMore, _ in
+            guard let self else { return }
+            let received = ReceivedSample(sample: sample, sequence: sequence, hasMore: hasMore)
+            queue.async { self.receive(received, generation: generation) }
+        }
+    }
+
+    private func receive(_ received: ReceivedSample, generation: UInt64) {
+        guard generation == writerGeneration, writerRunning else { return }
+        consuming = false
+        guard let sample = received.sample else { return }
+        defer {
+            if received.hasMore, let writer { consume(from: writer) }
+        }
+
+        let now = Self.clock.time
+        let time = CMTimeConvertScale(now, timescale: 1_000_000_000, method: .roundTowardZero)
+        if time.value >= 0 {
+            sink.stream.notifyScheduledOutputChanged(CMIOExtensionScheduledOutput(
+                sequenceNumber: received.sequence, hostTimeInNanoseconds: UInt64(time.value)))
+        }
+
+        guard Self.isFresh(sample.presentationTimeStamp, at: now),
+              let pixels = sample.imageBuffer, CVPixelBufferGetWidth(pixels) == Self.width,
+              CVPixelBufferGetHeight(pixels) == Self.height,
+              CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else { return }
+        frame = sample
+    }
+
+    private static func isFresh(_ timestamp: CMTime, at now: CMTime) -> Bool {
+        timestamp.isNumeric && CMTimeCompare(timestamp, now) <= 0 &&
+            CMTimeCompare(now - timestamp, freshness) <= 0
+    }
+
+    // CoreMediaIO hands off an immutable queued sample. It is read on the camera queue.
+    private struct ReceivedSample: @unchecked Sendable {
+        let sample: CMSampleBuffer?
+        let sequence: UInt64
+        let hasMore: Bool
+    }
+}
+
+private final class CameraStream: NSObject, CMIOExtensionStreamSource {
+    private unowned let camera: CameraDevice
+    private let direction: CMIOExtensionStream.Direction
+    private(set) var stream: CMIOExtensionStream!
+
+    init(camera: CameraDevice, direction: CMIOExtensionStream.Direction, id: UUID) {
+        self.camera = camera
+        self.direction = direction
+        super.init()
+        let name = direction == .source ? "ScreenSwoop Camera" : "ScreenSwoop Camera Writer"
+        stream = CMIOExtensionStream(localizedName: name, streamID: id, direction: direction,
+                                     clockType: .hostTime, source: self)
+    }
+
+    var formats: [CMIOExtensionStreamFormat] { [camera.format] }
+
+    var availableProperties: Set<CMIOExtensionProperty> {
+        var properties: Set<CMIOExtensionProperty> = [.streamActiveFormatIndex, .streamFrameDuration]
+        if direction == .sink {
+            properties.formUnion([.streamSinkBufferQueueSize, .streamSinkBuffersRequiredForStartup])
+        }
+        return properties
+    }
+
+    func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
+        let values = CMIOExtensionStreamProperties(dictionary: [:])
+        if properties.contains(.streamActiveFormatIndex) { values.activeFormatIndex = 0 }
+        if properties.contains(.streamFrameDuration) { values.frameDuration = CameraDevice.duration }
+        if direction == .sink {
+            if properties.contains(.streamSinkBufferQueueSize) { values.sinkBufferQueueSize = 3 }
+            if properties.contains(.streamSinkBuffersRequiredForStartup) { values.sinkBuffersRequiredForStartup = 1 }
+        }
+        return values
+    }
+
+    func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
+        if let index = streamProperties.activeFormatIndex, index != 0 { throw CameraExtensionError.invalidFormat }
+        if let duration = streamProperties.frameDuration, duration != CameraDevice.duration {
+            throw CameraExtensionError.invalidFormat
+        }
+    }
+
+    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        direction == .source || camera.reserveWriter(client)
+    }
+
+    func startStream() throws { try camera.start(direction) }
+    func stopStream() throws { camera.stop(direction) }
+}
+
+private func fillBlack(_ address: UnsafeMutableRawPointer, bytesPerRow: Int, height: Int) {
+    let count = bytesPerRow / MemoryLayout<UInt32>.size * height
+    address.initializeMemory(as: UInt32.self, repeating: UInt32(0xff000000).littleEndian, count: count)
+}

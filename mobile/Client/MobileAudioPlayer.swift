@@ -2,6 +2,7 @@ import AudioToolbox
 import AVFAudio
 import Foundation
 import OSLog
+import SwiftDeskClient
 import os
 
 private let audioLogger = Logger(subsystem: "xyz.pan1c.remote", category: "audio")
@@ -22,6 +23,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
         qos: .userInteractive
     )
     private let decodeQueueKey = DispatchSpecificKey<Void>()
+    private let audioSessionID = UUID()
     private let ring: FloatRingBuffer
     private var converter: AudioConverterRef?
     private var engine: AVAudioEngine?
@@ -110,7 +112,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
                     if type == .began {
                         self.engine?.pause()
                     } else if type == .ended {
-                        try? AVAudioSession.sharedInstance().setActive(true)
+                        try? MobileAudioSession.shared.beginPlayback(self.audioSessionID)
                         try? self.engine?.start()
                     }
                 }
@@ -224,16 +226,16 @@ final class MobileAudioPlayer: @unchecked Sendable {
     private func configureOnQueue(sampleRate: UInt32, channels: UInt16) -> Bool {
         teardownOnQueue(deactivateSession: false)
         isStopped = false
+        var configured = false
+        defer {
+            if !configured { MobileAudioSession.shared.endPlayback(audioSessionID) }
+        }
 
         do {
-            let session = AVAudioSession.sharedInstance()
-            // Use a non-mixable primary playback session so iOS/iPadOS triggers
-            // AirPods Automatic Switching instead of staying on the built-in speaker.
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setPreferredIOBufferDuration(0.0053)
-            try session.setActive(true)
+            try MobileAudioSession.shared.beginPlayback(audioSessionID)
         } catch {
             audioLogger.error("AVAudioSession activation failed: \(error.localizedDescription)")
+            return false
         }
 
         var inDesc = AudioStreamBasicDescription(
@@ -311,10 +313,12 @@ final class MobileAudioPlayer: @unchecked Sendable {
             forName: .AVAudioEngineConfigurationChange,
             object: newEngine,
             queue: nil
-        ) { [weak self] _ in
+        ) { [weak self, weak newEngine] _ in
             guard let self else { return }
             self.decodeQueue.async {
-                guard !self.isStopped, self.configuredRate > 0, self.configuredChannels > 0 else { return }
+                guard let newEngine, self.engine === newEngine,
+                      !self.isStopped, self.configuredRate > 0, self.configuredChannels > 0
+                else { return }
                 // Hardware route/format changed (e.g., AirPods connected/disconnected); rebuild cleanly.
                 _ = self.configureOnQueue(sampleRate: self.configuredRate, channels: self.configuredChannels)
             }
@@ -323,6 +327,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
         configuredChannels = channels
         lastTrimCheck = nil
         minWindowOccupied = Int.max
+        configured = true
         audioLogger.info("Mobile audio started: \(sampleRate) Hz, \(channels) ch")
         return true
     }
@@ -351,7 +356,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
         lastTrimCheck = nil
         minWindowOccupied = Int.max
         if deactivateSession {
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            MobileAudioSession.shared.endPlayback(audioSessionID)
         }
     }
 }

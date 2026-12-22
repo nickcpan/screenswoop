@@ -129,7 +129,15 @@ if [[ -z "$(plutil -extract LSApplicationCategoryType raw -o - "$INFO_PLIST" 2>/
   fail "LSApplicationCategoryType missing from Store Info.plist"
 fi
 
-for key in NSScreenCaptureUsageDescription NSAccessibilityUsageDescription NSInputMonitoringUsageDescription; do
+if [[ -z "$(plutil -extract NSMicrophoneUsageDescription raw -o - "$INFO_PLIST" 2>/dev/null || true)" ]]; then
+  fail "NSMicrophoneUsageDescription missing from Store Info.plist"
+fi
+
+if [[ -z "$(plutil -extract NSCameraUsageDescription raw -o - "$INFO_PLIST" 2>/dev/null || true)" ]]; then
+  fail "NSCameraUsageDescription missing from Store Info.plist"
+fi
+
+for key in NSSystemExtensionUsageDescription NSScreenCaptureUsageDescription NSAccessibilityUsageDescription NSInputMonitoringUsageDescription; do
   if plutil -extract "$key" raw -o /dev/null "$INFO_PLIST" 2>/dev/null; then
     fail "Store Info.plist contains a local permission description: $key"
   fi
@@ -157,8 +165,9 @@ try:
     entitlements = plistlib.load(sys.stdin.buffer)
 except plistlib.InvalidFileException:
     sys.exit("Signature does not contain a readable entitlement plist")
-required = ("com.apple.security.app-sandbox", "com.apple.security.network.client")
+required = ("com.apple.security.app-sandbox", "com.apple.security.network.client", "com.apple.security.device.audio-input", "com.apple.security.device.camera")
 forbidden = {
+    "com.apple.developer.system-extension.install",
     "com.apple.security.network.server",
     "com.apple.security.cs.disable-library-validation",
     "com.apple.security.cs.allow-unsigned-executable-memory",
@@ -260,7 +269,7 @@ if grep -rnE --include='*.swift' '(^|[^[:alnum:]_])dlsym[[:space:]]*\(' "${STORE
 fi
 
 echo "[5/5] Checking for nested apps, services or plugins"
-EXTRA_BUNDLES="$(find "$APP_PATH/Contents" -mindepth 1 \( -name "*.app" -o -name "*.xpc" -o -name "*.plugin" \))"
+EXTRA_BUNDLES="$(find "$APP_PATH/Contents" -mindepth 1 \( -name "*.app" -o -name "*.xpc" -o -name "*.plugin" -o -name "*.systemextension" -o -name "*.driver" -o -name "*.pkg" \))"
 if [[ -n "$EXTRA_BUNDLES" ]]; then
   fail "Unexpected nested executable bundles found: $EXTRA_BUNDLES"
 else

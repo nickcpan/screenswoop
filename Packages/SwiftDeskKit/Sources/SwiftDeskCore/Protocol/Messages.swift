@@ -22,6 +22,7 @@ public enum StreamKind: UInt8, Sendable {
     case video = 2
     case audio = 3
     case bulk = 4
+    case camera = 5
 }
 
 /// Supported video codecs on the wire.
@@ -91,6 +92,8 @@ public struct SessionPreferences: Codable, Sendable, Equatable {
     public var hiDPIAllowed: Bool?
     public var displaySwitchingAllowed: Bool?
     public var hostCapabilities: HostCapabilities?
+    /// Clients advertising this flag understand live host input availability messages.
+    public var supportsHostInputAvailability: Bool?
 
     public init(
         preferredCodec: VideoCodecKind = .hevc,
@@ -258,6 +261,26 @@ public struct CursorShape: Codable, Sendable, Equatable {
     }
 }
 
+public enum MicrophoneStatus: String, Codable, Sendable, Equatable {
+    case ready, busy, unavailable, locked
+}
+
+public enum MicrophoneRedirectionError: Error, LocalizedError, Sendable {
+    case busy, unavailable, locked
+
+    public var errorDescription: String? {
+        switch self {
+        case .locked: "Unlock the remote Mac before sharing your microphone."
+        case .busy: "Another session is using ScreenSwoop Microphone."
+        case .unavailable: "ScreenSwoop Microphone is unavailable on the remote Mac."
+        }
+    }
+}
+
+public enum CameraStatus: String, Codable, Sendable, Equatable {
+    case ready, busy, unavailable, locked
+}
+
 /// Control-channel messages serialized over the QUIC control stream.
 public enum ControlMessage: Codable, Sendable, Equatable {
     // Authentication handshake
@@ -274,6 +297,15 @@ public enum ControlMessage: Codable, Sendable, Equatable {
     case requestKeyframe
     case updateBitrate(bps: Int)
     case updateFPS(fps: Int)
+
+    // Only a client may initiate capture. Generations increase with every unmute.
+    case microphoneStart(generation: UInt64)
+    case microphoneStop(generation: UInt64)
+    case microphoneStatus(generation: UInt64, status: MicrophoneStatus)
+    case cameraStart(generation: UInt64)
+    case cameraStop(generation: UInt64)
+    case cameraStatus(generation: UInt64, status: CameraStatus)
+    case hostInputAvailability(HostInputAvailability)
 
     // Interactive events
     case input(RemoteInputEvent)

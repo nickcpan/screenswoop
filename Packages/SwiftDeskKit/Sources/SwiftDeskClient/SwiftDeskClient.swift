@@ -66,6 +66,12 @@ public final class SwiftDeskClient: @unchecked Sendable {
     private var filePipe: FilePipe?
     private var videoDecoder: HardwareVideoDecoder?
     private var audioDecoder: AudioToolboxDecoder?
+    private var microphoneAllowed = false
+    private var nextMicrophoneGeneration: UInt64 = 1
+    private var microphone: MicrophoneUplink?
+    private var cameraAllowed = false
+    private var nextCameraGeneration: UInt64 = 1
+    private var camera: CameraUplink?
     private var tasks: [Task<Void, Never>] = []
 
     private var onVideoFrame: (@Sendable (DecodedVideoFrame) -> Void)?
@@ -73,6 +79,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
     private var onClipboard: (@Sendable (ClipboardPayload) -> Void)?
     private var onDisplayList: (@Sendable ([DisplayDescriptor]) -> Void)?
     private var onCursorShape: (@Sendable (CursorShape) -> Void)?
+    private var onHostInputAvailability: (@Sendable (HostInputAvailability) -> Void)?
     private var onDisconnect: (@Sendable (Error?) -> Void)?
 
     private var pendingResizeContinuations: [UInt64: CheckedContinuation<ViewportResizeAck, Error>] = [:]
@@ -93,6 +100,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
         onClipboard: (@Sendable (ClipboardPayload) -> Void)? = nil,
         onDisplayList: (@Sendable ([DisplayDescriptor]) -> Void)? = nil,
         onCursorShape: (@Sendable (CursorShape) -> Void)? = nil,
+        onHostInputAvailability: (@Sendable (HostInputAvailability) -> Void)? = nil,
         onDisconnect: (@Sendable (Error?) -> Void)? = nil
     ) {
         lock.lock()
@@ -101,14 +109,21 @@ public final class SwiftDeskClient: @unchecked Sendable {
         self.onClipboard = onClipboard
         self.onDisplayList = onDisplayList
         self.onCursorShape = onCursorShape
+        self.onHostInputAvailability = onHostInputAvailability
         self.onDisconnect = onDisconnect
         lock.unlock()
+    }
+
+    /// The latest negotiated microphone and camera availability for the active session.
+    public var hostInputAvailability: HostInputAvailability {
+        lock.withLock { HostInputAvailability(microphone: microphoneAllowed, camera: cameraAllowed) }
     }
 
     private var requestedPreferences: SessionPreferences {
         var prefs = config.preferences
         prefs.fileTransferRequested = config.files != nil
         prefs.fileTransferAccepted = nil
+        prefs.supportsHostInputAvailability = true
         return prefs
     }
 
@@ -195,6 +210,10 @@ public final class SwiftDeskClient: @unchecked Sendable {
                 let cb = self.lock.withLock { self.onVideoFrame }
                 cb?(frame)
             }
+            let effectiveCapabilities = result.hostCapabilities
+                ?? result.negotiated.hostCapabilities
+                ?? HostCapabilities.inferredFromLegacy(result.negotiated)
+
             let aDecoder = result.negotiated.audioEnabled ? (try? AudioToolboxDecoder()) : nil
 
             lock.withLock {
@@ -205,6 +224,8 @@ public final class SwiftDeskClient: @unchecked Sendable {
                 self.activeTunnel = tunnel
                 self.videoDecoder = vDecoder
                 self.audioDecoder = aDecoder
+                self.microphoneAllowed = effectiveCapabilities.microphone
+                self.cameraAllowed = effectiveCapabilities.camera
             }
 
             let readerTask = Task<Void, Never> { [weak self] in
@@ -214,10 +235,6 @@ public final class SwiftDeskClient: @unchecked Sendable {
             lock.withLock {
                 self.tasks.append(readerTask)
             }
-
-            let effectiveCapabilities = result.hostCapabilities
-                ?? result.negotiated.hostCapabilities
-                ?? HostCapabilities.inferredFromLegacy(result.negotiated)
 
             return ConnectedSessionInfo(
                 hostDeviceID: challenge.hostDeviceID,
@@ -230,6 +247,88 @@ public final class SwiftDeskClient: @unchecked Sendable {
             tunnel.close()
             throw error
         }
+    }
+
+    public func startMicrophone(onFailure: @escaping @Sendable (Error) -> Void) async throws {
+        try await startMicrophone(source: MicrophoneCapture(), onFailure: onFailure)
+    }
+
+    func startMicrophone(source: any MicrophoneSource, onFailure: @escaping @Sendable (Error) -> Void) async throws {
+        try Task.checkCancellation()
+        let uplink = try lock.withLock {
+            guard microphoneAllowed, let activeTunnel else { throw MicrophoneRedirectionError.unavailable }
+            guard microphone == nil else { throw MicrophoneRedirectionError.busy }
+            let id = nextMicrophoneGeneration
+            nextMicrophoneGeneration &+= 1
+            let uplink = MicrophoneUplink(generation: id, tunnel: activeTunnel, source: source) { [weak self] error in
+                if self?.stopMicrophone(generation: id) == true { onFailure(error) }
+            }
+            microphone = uplink
+            return uplink
+        }
+        do {
+            try await uplink.start()
+            guard lock.withLock({ microphone === uplink }) else { throw CancellationError() }
+        } catch {
+            stopMicrophone(generation: uplink.generation)
+            throw error
+        }
+    }
+
+    public func stopMicrophone() {
+        stopMicrophone(generation: nil)
+    }
+
+    @discardableResult
+    private func stopMicrophone(generation: UInt64?) -> Bool {
+        let retiring = lock.withLock { () -> MicrophoneUplink? in
+            guard generation == nil || microphone?.generation == generation else { return nil }
+            defer { microphone = nil }
+            return microphone
+        }
+        retiring?.stop()
+        return retiring != nil
+    }
+
+    public func startCamera(onFailure: @escaping @Sendable (Error) -> Void) async throws {
+        try await startCamera(source: CameraCapture(), onFailure: onFailure)
+    }
+
+    func startCamera(source: any CameraSource, onFailure: @escaping @Sendable (Error) -> Void) async throws {
+        let uplink = try lock.withLock {
+            try Task.checkCancellation()
+            guard cameraAllowed, let activeTunnel else { throw CameraCaptureError.unavailable }
+            guard camera == nil else { throw CameraCaptureError.busy }
+            let id = nextCameraGeneration
+            nextCameraGeneration &+= 1
+            let uplink = CameraUplink(generation: id, tunnel: activeTunnel, source: source) { [weak self] error in
+                if self?.stopCamera(generation: id) == true { onFailure(error) }
+            }
+            camera = uplink
+            return uplink
+        }
+        do {
+            try await uplink.start()
+            guard lock.withLock({ camera === uplink }) else { throw CancellationError() }
+        } catch {
+            stopCamera(generation: uplink.generation)
+            throw error
+        }
+    }
+
+    public func stopCamera() {
+        stopCamera(generation: nil)
+    }
+
+    @discardableResult
+    private func stopCamera(generation: UInt64?) -> Bool {
+        let retiring = lock.withLock { () -> CameraUplink? in
+            guard generation == nil || camera?.generation == generation else { return nil }
+            defer { camera = nil }
+            return camera
+        }
+        retiring?.stop()
+        return retiring != nil
     }
 
     public func sendInput(_ event: RemoteInputEvent) async throws {
@@ -385,6 +484,8 @@ public final class SwiftDeskClient: @unchecked Sendable {
     }
 
     public func disconnect(reason: String = "Client disconnected") async {
+        stopMicrophone()
+        stopCamera()
         try? await sendControlMessage(.disconnect(reason: reason))
         teardown(error: nil)
     }
@@ -409,7 +510,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
                 switch kind {
                 case .control:
                     let message = try WireCodec.decodeControl(payload)
-                    if handleControlMessage(message) { return }
+                    if handleControlMessage(message, from: tunnel) { return }
                 case .video:
                     let packet = try WireCodec.decodeVideo(payload)
                     let decoder = lock.withLock { videoDecoder }
@@ -420,6 +521,8 @@ public final class SwiftDeskClient: @unchecked Sendable {
                     if let pcm = try? decoder?.decode(packet), !pcm.isEmpty {
                         cb?(pcm)
                     }
+                case .camera:
+                    continue
                 case .bulk:
                     lock.withLock { filePipe }?.enqueue(payload)
                 }
@@ -430,7 +533,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
     }
 
     /// Returns true if the session should terminate cleanly.
-    private func handleControlMessage(_ message: ControlMessage) -> Bool {
+    private func handleControlMessage(_ message: ControlMessage, from tunnel: any SessionTunnel) -> Bool {
         switch message {
         case .ping(let ts):
             Task { [weak self] in try? await self?.sendControlMessage(.pong(timestampMicros: ts)) }
@@ -439,6 +542,37 @@ public final class SwiftDeskClient: @unchecked Sendable {
         case .pong(let ts):
             let cont = lock.withLock { pendingPingContinuations.removeValue(forKey: ts) }
             cont?.resume(returning: ts)
+            return false
+
+        case .microphoneStatus(let id, let status):
+            let uplink = lock.withLock { microphone }
+            if uplink?.generation == id { uplink?.receive(status) }
+            return false
+
+        case .cameraStatus(let id, let status):
+            let uplink = lock.withLock { camera }
+            if uplink?.generation == id { uplink?.receive(status) }
+            return false
+
+        case .hostInputAvailability(let availability):
+            let update = lock.withLock {
+                () -> (MicrophoneUplink?, CameraUplink?, (@Sendable (HostInputAvailability) -> Void)?)? in
+                guard activeTunnel === tunnel,
+                      microphoneAllowed != availability.microphone || cameraAllowed != availability.camera
+                else { return nil }
+                microphoneAllowed = availability.microphone
+                cameraAllowed = availability.camera
+                return (
+                    availability.microphone ? nil : microphone,
+                    availability.camera ? nil : camera,
+                    onHostInputAvailability
+                )
+            }
+            if let (retiringMicrophone, retiringCamera, callback) = update {
+                retiringMicrophone?.revokeAvailability()
+                retiringCamera?.revokeAvailability()
+                callback?(availability)
+            }
             return false
 
         case .displayList(let displays):
@@ -499,6 +633,12 @@ public final class SwiftDeskClient: @unchecked Sendable {
         let pings = pendingPingContinuations
         let disconnectCb = onDisconnect
 
+        let retiringCamera = camera
+        camera = nil
+        cameraAllowed = false
+        let retiringMicrophone = microphone
+        microphone = nil
+        microphoneAllowed = false
         activeTunnel = nil
         videoDecoder = nil
         audioDecoder = nil
@@ -509,9 +649,12 @@ public final class SwiftDeskClient: @unchecked Sendable {
         pendingResizeContinuations.removeAll()
         pendingPingContinuations.removeAll()
         onDisconnect = nil
+        onHostInputAvailability = nil
         onCursorShape = nil
         lock.unlock()
 
+        retiringMicrophone?.stop()
+        retiringCamera?.stop()
         for (_, cont) in resizes { cont.resume(throwing: error ?? StreamIOError.closed) }
         for (_, cont) in pings { cont.resume(throwing: error ?? StreamIOError.closed) }
         for t in runningTasks { t.cancel() }

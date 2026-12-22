@@ -4,6 +4,8 @@ ScreenSwoop Store is a sandboxed remote desktop client using public Apple APIs. 
 
 The **Learn More** link on the **Connect** page opens the ScreenSwoop documentation in the default browser. The guide explains how to set up incoming connections using the Direct edition on the Mac to be shared. The Store app itself connects as a client and requests no local Screen Recording, Accessibility, or Input Monitoring permission. Local Network permission may be needed for Bonjour and local connections.
 
+The Mac App Store, iPhone and iPad clients request microphone or camera access when the user enables **Share Microphone** or **Share Camera** in **Session Controls**. The Mac App Store client has audio input and camera sandbox entitlements. Only Direct includes the optional host installers. Configure the review Mac before connecting using the [microphone](connecting.md#share-your-microphone) and [camera](connecting.md#share-your-camera) instructions. Check that denying either request leaves screen sharing usable and that the toolbar buttons stop the corresponding capture.
+
 ## Automated audit
 
 Run `make build-store` followed by `make audit-store`. For an archive, run `make archive-store` before `make audit-store`, or pass the archived app path directly to `scripts/audit-store.sh`.

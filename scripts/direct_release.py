@@ -40,7 +40,8 @@ def check():
 def create(repo, version, mode):
     sha = os.environ["GITHUB_SHA"]
     dmg = f"ScreenSwoop-{version}.dmg"
-    files = [dmg, dmg + ".sha256", "ScreenSwoop-update.json"]
+    pkg = f"ScreenSwoop-{version}.pkg"
+    files = [dmg, dmg + ".sha256", pkg, pkg + ".sha256", "ScreenSwoop-update.json"]
     if not all(Path(file).is_file() for file in files):
         raise SystemExit("Missing Direct release files.")
     if mode == "Draft":

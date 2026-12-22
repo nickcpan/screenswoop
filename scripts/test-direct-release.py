@@ -57,7 +57,8 @@ class DirectReleaseTests(unittest.TestCase):
                                     "-f", "ref=refs/tags/v0.0.10", "-f", "sha=" + "a" * 40))
         self.assertEqual(publish.args[:4], ("release", "create", "v0.0.10", "--verify-tag"))
         self.assertIn("--latest", publish.args)
-        self.assertEqual(publish.args[-5:-2], ("ScreenSwoop-0.0.10.dmg", "ScreenSwoop-0.0.10.dmg.sha256",
+        self.assertEqual(publish.args[-7:-2], ("ScreenSwoop-0.0.10.dmg", "ScreenSwoop-0.0.10.dmg.sha256",
+                                              "ScreenSwoop-0.0.10.pkg", "ScreenSwoop-0.0.10.pkg.sha256",
                                               "ScreenSwoop-update.json"))
 
     def test_missing_asset_does_not_create_tag(self):

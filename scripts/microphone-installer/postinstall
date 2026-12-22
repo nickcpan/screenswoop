@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copyright 2026 ScreenSwoop Contributors
+# Licensed under the ScreenSwoop Community License 1.0
+# Installer supplies the target volume as $3. Never interrupt this Mac's audio
+# when preparing another volume. Only the optional microphone owns this script.
+set -eu
+[ "${3:-}" = "/" ] || exit 0
+[ -f /Library/Audio/Plug-Ins/HAL/ScreenSwoopMicrophone.driver/Contents/MacOS/ScreenSwoopMicrophone ] || exit 0
+
+# Request a graceful exit of the system audio server. launchd starts it again
+# on demand, loading the new HAL plug-in. An idle server may already be stopped.
+if ! /usr/bin/pkill -TERM -u _coreaudiod -x coreaudiod; then
+    echo "ScreenSwoop Microphone installed. Core Audio was idle or could not be refreshed." >&2
+fi
+exit 0

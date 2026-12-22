@@ -57,11 +57,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Sign, notarize and staple universal DMG
+      - name: Sign, notarize and staple universal DMG and installer
         env:
           CI_RUNNER_TYPE: ${{ runner.environment }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          CAMERA_MANAGER_PROFILE_BASE64: ${{ secrets.CAMERA_MANAGER_PROFILE_BASE64 }}
+          CAMERA_EXTENSION_PROFILE_BASE64: ${{ secrets.CAMERA_EXTENSION_PROFILE_BASE64 }}
           ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
@@ -75,6 +77,12 @@ jobs:
           cd build/direct
           dmg="ScreenSwoop-$VERSION.dmg"
           mv ScreenSwoop-Direct-"$VERSION"-*-notarized-"$BUILD_NUMBER".dmg "$dmg"
+          pkg="ScreenSwoop-$VERSION.pkg"
+          mv ScreenSwoop-Direct-"$VERSION"-*-notarized-"$BUILD_NUMBER".pkg "$pkg"
+          pkgutil --check-signature "$pkg"
+          xcrun stapler validate "$pkg"
+          "$GITHUB_WORKSPACE/scripts/test-installer.sh" "$pkg" --require-notarized-camera
+          shasum -a 256 "$pkg" > "$pkg.sha256"
           team="$(codesign -dv --verbose=2 "$dmg" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
           [[ "$team" =~ ^[A-Z0-9]{10}$ ]]
           "$RUNNER_TEMP/make-update-manifest" "$VERSION" "$team"

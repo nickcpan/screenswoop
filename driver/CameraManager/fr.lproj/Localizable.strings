@@ -1,0 +1,3 @@
+"macOS did not return camera extension properties." = "macOS n’a fourni aucune information sur l’extension de caméra.";
+"macOS returned an unknown camera extension result." = "macOS a renvoyé un résultat inconnu pour l’extension de caméra.";
+"macOS rejected the camera signature. Install a notarized copy of ScreenSwoop Camera and try again." = "macOS a refusé la signature de la caméra. Installez une version de ScreenSwoop Camera notariée par Apple et réessayez.";

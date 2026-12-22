@@ -133,7 +133,8 @@ struct ContentView: View {
                         displays: core.displays,
                         selectedDisplay: core.remoteDisplayState?.current,
                         acceptsKeyboardInput: core.sessionReady && core.remoteInputAllowed && !showsSessionControls,
-                        isTopBarVisible: topBar.isVisible,
+                        isTopBarVisible: topBar.isVisible || core.microphoneStarting || core.microphoneActive
+                            || core.cameraStarting || core.cameraActive,
                         onTopTriggerZoneChange: { hovering in
                             topBar.setTriggerZoneHover(hovering)
                         },
@@ -170,7 +171,13 @@ struct ContentView: View {
                                     sessionAudioEnabled: core.sessionAudioEnabled,
                                     audioTitle: audioToolbarTitle,
                                     audioHelp: audioToolbarHelp,
-                                    hasAlert: core.lastError != nil || core.displayError != nil,
+                                    microphoneStarting: core.microphoneStarting,
+                                    microphoneActive: core.microphoneActive,
+                                    onMuteMicrophone: { core.setSessionMicrophoneEnabled(false) },
+                                    cameraStarting: core.cameraStarting,
+                                    cameraActive: core.cameraActive,
+                                    onStopCamera: { core.setSessionCameraEnabled(false) },
+                                    hasAlert: core.lastError != nil || core.displayError != nil || core.cameraError != nil,
                                     showsSessionControls: $showsSessionControls,
                                     onToggleAudio: { core.setSessionAudioEnabled(!core.sessionAudioEnabled) },
                                     onCloseWindow: { windowChrome.closeWindow() },
@@ -198,6 +205,22 @@ struct ContentView: View {
                         }
                     )
                     .id(sessionID)
+                    .alert(l10n("Microphone"), isPresented: Binding(
+                        get: { core.microphoneError != nil && !showsSessionControls },
+                        set: { if !$0 { core.microphoneError = nil } }
+                    )) {
+                        Button(l10n("OK")) { core.microphoneError = nil }
+                    } message: {
+                        if let error = core.microphoneError { Text(l10n.message(error)) }
+                    }
+                    .alert(l10n("camera.title"), isPresented: Binding(
+                        get: { core.cameraError != nil && !showsSessionControls },
+                        set: { if !$0 { core.cameraError = nil } }
+                    )) {
+                        Button(l10n("OK")) { core.cameraError = nil }
+                    } message: {
+                        if let error = core.cameraError { Text(l10n.message(error)) }
+                    }
                 } else if showsWelcome {
                     WelcomeView { choice in
                         handleOnboardingChoice(choice)
@@ -281,7 +304,16 @@ struct ContentView: View {
             }
             #endif
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in
+            core.setSessionCameraEnabled(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { notification in
+            guard let window = notification.object as? NSWindow, window === windowChrome.window else { return }
+            core.setSessionCameraEnabled(false)
+        }
         .onDisappear {
+            core.setSessionCameraEnabled(false)
+            core.setSessionMicrophoneEnabled(false)
             resetViewportRequest()
             clipboard.detach()
             core.onFrame = nil
@@ -483,6 +515,56 @@ struct ContentView: View {
                         .font(DeskStyle.detail)
                         .foregroundStyle(.secondary)
                 }
+
+                Toggle(isOn: Binding(
+                    get: { core.microphoneStarting || core.microphoneActive },
+                    set: { core.setSessionMicrophoneEnabled($0) }
+                )) {
+                    Label(l10n("Share Microphone"), systemImage: core.microphoneActive ? "mic.fill" : "mic")
+                }
+                .toggleStyle(.switch)
+                .disabled(!core.sessionReady || !core.remoteMicrophoneAllowed)
+                if let error = core.microphoneError {
+                    Text(l10n.message(error))
+                        .font(DeskStyle.detail)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(l10n(!core.remoteMicrophoneAllowed
+                              ? "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect."
+                              : core.microphoneStarting ? "Starting microphone…"
+                              : "Sends this device’s microphone to the remote Mac for this session."))
+                        .font(DeskStyle.detail)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Toggle(isOn: Binding(
+                    get: { core.cameraStarting || core.cameraActive },
+                    set: { core.setSessionCameraEnabled($0) }
+                )) {
+                    Label(l10n("camera.share"), systemImage: core.cameraActive ? "video.fill" : "video")
+                }
+                .toggleStyle(.switch)
+                .disabled(!core.sessionReady || !core.remoteCameraAllowed)
+                .accessibilityIdentifier("session.camera.share")
+
+                Group {
+                    if let error = core.cameraError {
+                        Text(l10n.message(error)).foregroundStyle(.orange)
+                    } else if !core.remoteCameraAllowed {
+                        Text(l10n("camera.disabled"))
+                    } else if core.cameraStarting {
+                        Text(l10n("camera.starting"))
+                    } else if core.cameraActive {
+                        Text(l10n("camera.live")).foregroundStyle(.red)
+                    } else {
+                        Text(l10n("camera.description"))
+                    }
+                }
+                .font(DeskStyle.detail)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()

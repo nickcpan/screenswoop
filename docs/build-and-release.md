@@ -22,7 +22,7 @@ To control a real Mac, follow the [sharing setup](../README.md#screenswoop-host)
 Include `LICENSE` in distributed builds. The Direct and Store apps bundle it in `Contents/Resources`, the mobile app includes it as a resource, and the relay image stores it under `/usr/share/licenses/swiftdesk-relay/`. For a standalone relay executable, place `LICENSE` alongside it.
 
 All macOS build outputs use isolated subdirectories under `build/` so artifacts never overwrite each other:
-- `build/direct/` — ScreenSwoop Direct `.app` and signed/notarized DMGs (`build/ScreenSwoop.app` symlink preserved for backward compatibility)
+- `build/direct/` — ScreenSwoop Direct `.app` and DMGs and optional-component installers (`build/ScreenSwoop.app` symlink preserved for backward compatibility)
 - `build/store/` — Generated `ScreenSwoopStore.xcodeproj`, `ScreenSwoop.app`, and `ScreenSwoopStore.xcarchive`
 - `build/mobile/` — iOS / iPadOS `ScreenSwoopMobile` DerivedData
 
@@ -47,6 +47,9 @@ make audit-store
 # Package a signed DMG (requires a signing certificate in Keychain)
 make package-direct        # alias: make package
 
+# Build a macOS installer. Only the main app is preselected.
+make installer-direct
+
 # Sign with Hardened Runtime, notarize with Apple, staple, and verify
 make notarize-direct       # alias: make notarize
 
@@ -59,7 +62,15 @@ bash mobile/build-app.sh iphoneos
 
 For local development, use `CODESIGN_IDENTITY=- make build-direct` for ad-hoc signing or select an Apple Development identity to use the system's timestamp defaults. Automatic selection prefers Developer ID Application when available. Developer ID builds request a secure timestamp for the app and any DMG, so they need access to Apple's timestamp service even without notarization.
 
-1. Install a **Developer ID Application** certificate in Keychain.
+The Direct build embeds `Contents/Resources/ScreenSwoopMicrophone.pkg`. Building or launching the app never installs it. Only this optional package runs a postinstall script. On the startup volume it requests a graceful restart of Core Audio to load the driver. Finish calls and recordings before testing installation. Run `./driver/test.sh` to exercise the universal plug-in without installing it, or follow [the setup and sound check](connecting.md#share-your-microphone) on a test Mac. Local ad-hoc builds produce an unsigned installer. For distribution, [sign each nested container](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) before notarizing the DMG.
+
+The ScreenSwoop Camera background helper hosts the [Core Media I/O extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o). Use the same Apple team to sign Direct (`xyz.pan1c.remote`), the manager (`xyz.pan1c.remote.camera`) and its extension (`xyz.pan1c.remote.camera.extension`). Enable System Extension for the manager. Both manager and extension use the team-prefixed app group `<TEAM>.xyz.pan1c.remote.camera`. Set `CAMERA_MANAGER_PROFILE` to the path of the manager’s macOS provisioning profile authorizing system extension installation. Set `CAMERA_EXTENSION_PROFILE` if using a profile for the extension. For notarization use Developer ID profiles. Only the manager requests system extension installation privileges.
+
+Local builds omit the camera installer when no manager profile is supplied. To test packaging without installing anything, run `CAMERA_TEST_BUILD=1 CODESIGN_IDENTITY=- make installer-direct` and `./scripts/test-installer.sh build/direct/ScreenSwoop.pkg`. This ad-hoc test package cannot activate a camera. To test camera setup IPC without changing system settings, run `CODESIGN_IDENTITY="Developer ID Application: …" ./driver/CameraManager/test-ipc.sh` with the signed helper installed, or supply the helper app path as its first argument. It queries the real system extension and checks that a parent with the wrong signing identifier is refused. With the signed extension enabled and no active camera sharing session, run `CODESIGN_IDENTITY="Developer ID Application: …" ./driver/camera/check-writer.sh` using the same team that signed the extension. This opens the virtual camera’s writer twice and sends synthetic black frames without opening a physical camera. It tests queue registration, writer authentication in the real extension sandbox and sustained delivery. For an end-to-end test, [verify the live camera in QuickTime](connecting.md#share-your-camera). Confirm each optional device can be selected independently, skipped on installation and added later from Settings.
+
+The release build notarizes and staples the camera helper before packaging it. For a local cross-Mac test with a Developer ID identity and a manager profile, set `NOTARIZE_CAMERA=1` on `make installer-direct` to submit just the helper and its embedded extension to Apple. This leaves the main app and installer outside that submission. Run `./scripts/test-installer.sh build/direct/ScreenSwoop.pkg --require-notarized-camera` to verify both the optional installer and the copy bundled for later installation. A successful signature or IPC check alone does not establish that macOS will activate the extension.
+
+1. Install **Developer ID Application** and **Developer ID Installer** certificates and private keys in Keychain. The notarization build looks up the installer identity for the application’s team. Set `INSTALLER_IDENTITY` to choose it explicitly or to sign the package in a local build.
 2. Store notarization credentials once:
    ```sh
    xcrun notarytool store-credentials SwiftDesk
@@ -70,7 +81,7 @@ For local development, use `CODESIGN_IDENTITY=- make build-direct` for ad-hoc si
    # Optional overrides:
    CODESIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE=SwiftDesk VERSION=0.2.0 make notarize-direct
    ```
-The notarized DMG is written to `build/direct/ScreenSwoop-Direct-<version>-<arch>-notarized-<build>.dmg`.
+The notarized DMG and installer are written to `build/direct/` with the same base name. The updater continues to use the DMG and leaves device installation to the user.
 
 Both editions use `/Applications/ScreenSwoop.app`. To switch from Store to Direct, quit ScreenSwoop, open the Direct DMG, drag the app to Applications and confirm **Replace** in Finder. A renamed copy or a copy in a different folder stays in place. Each edition keeps its own bundle identifier and update channel. The Direct updater refuses to overwrite a Store bundle even at the same path. See the [host setup instructions](../README.md#screenswoop-host).
 
@@ -80,8 +91,10 @@ Pull requests and pushes to `main` run [CI](../.github/workflows/ci.yml) without
 
 | Environment setting | Type | Value |
 | --- | --- | --- |
-| `DEVELOPER_ID_P12_BASE64` | Secret | Base64 of the Developer ID Application certificate and private key exported together as a .p12 |
+| `DEVELOPER_ID_P12_BASE64` | Secret | Base64 of one .p12 containing the Developer ID Application and Developer ID Installer identities, including both private keys |
 | `DEVELOPER_ID_P12_PASSWORD` | Secret | Password used for that export |
+| `CAMERA_MANAGER_PROFILE_BASE64` | Secret | Base64 of the manager’s Developer ID provisioning profile |
+| `CAMERA_EXTENSION_PROFILE_BASE64` | Secret | Optional Base64 of the camera extension’s Developer ID profile |
 | `ASC_PRIVATE_KEY_BASE64` | Secret | Base64 of the App Store Connect team API key (.p8) |
 | `ASC_KEY_ID` | Variable | Key ID for that team key |
 | `ASC_ISSUER_ID` | Variable | Issuer ID for that team key |
@@ -89,8 +102,8 @@ Pull requests and pushes to `main` run [CI](../.github/workflows/ci.yml) without
 Protect `main` and set the `release` environment to **Protected branches only**. Require the three GitHub Actions checks (`Packages/SwiftDeskKit`, `app`, `Direct`) on pull requests. Squash merge the changes you want to ship before starting a release. Regular merges and tag pushes do not publish builds.
 
 1. Open **Actions → Release Direct → Run workflow** and select `main`. Enter an increasing three-part version such as `0.0.3` without a leading `v` or leading zeros. The workflow rejects existing and older versions before CI and checks again before publication.
-2. Choose **Draft** (default) for a rehearsal. This uses real Apple signing and notarization. Inspect the three assets on the unpublished `preview-<run>-<attempt>` prerelease draft. It does not reserve the version or change the public feed. Discard the rehearsal after inspection.
-3. To ship, run **Release Direct** with **Publish** on `main`. This builds the commit selected at dispatch, which can differ from an earlier rehearsal. After verification the workflow creates `v0.0.3` at that exact commit and publishes the latest release with generated notes and three assets. The workflow never overwrites a tag.
+2. Choose **Draft** (default) for a rehearsal. This uses real Apple signing and notarization. Inspect the DMG, installer, both checksums and update manifest on the unpublished `preview-<run>-<attempt>` prerelease draft. It does not reserve the version or change the public feed. Discard the rehearsal after inspection.
+3. To ship, run **Release Direct** with **Publish** on `main`. This builds the commit selected at dispatch, which can differ from an earlier rehearsal. After verification the workflow creates `v0.0.3` at that exact commit and publishes the latest release with generated notes and five assets. The workflow never overwrites a tag.
 4. Download the DMG and checksum and run `shasum -a 256 -c ScreenSwoop-0.0.3.dmg.sha256`. Confirm that the public `ScreenSwoop-update.json` points to the new version.
 
 If a run stops after creating a tag, compare the tag's commit with the run SHA and check whether the release is public. Do not reuse a published version or move an existing tag. If the release is incomplete, leave it unpublished, investigate the failure and dispatch a higher version from the corrected `main` commit.

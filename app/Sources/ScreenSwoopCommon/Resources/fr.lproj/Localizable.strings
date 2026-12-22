@@ -498,3 +498,73 @@
 "Couldn’t save the password to your keychain." = "Impossible d’enregistrer le mot de passe dans le trousseau.";
 "Couldn’t read the saved password. Enter the current password." = "Impossible de lire le mot de passe enregistré. Saisissez le mot de passe actuel.";
 "Source license" = "Licence du code source";
+
+"Share Microphone" = "Partager le microphone";
+"Microphone" = "Microphone";
+"Mute Microphone" = "Couper le microphone";
+"Cancel Microphone Start" = "Annuler le démarrage du microphone";
+"Starting microphone…" = "Démarrage du microphone…";
+"Sends this device’s microphone to the remote Mac for this session." = "Envoie le son du microphone de cet appareil au Mac distant pour cette session.";
+"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "Installez ScreenSwoop Microphone, autorisez le microphone client sur le Mac distant, puis reconnectez-vous.";
+"Another session is using the microphone on the remote Mac. Try again when it’s free." = "Une autre session utilise le microphone du Mac distant. Réessayez lorsqu’il sera libre.";
+"Couldn’t share your microphone. Check that a microphone is connected and try again." = "Impossible de partager votre microphone. Vérifiez qu’un microphone est connecté, puis réessayez.";
+"Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "Le partage du microphone s’est arrêté à la suite d’un changement ou d’une interruption de l’entrée audio. Réactivez-le quand vous êtes prêt.";
+"Allow microphone access for ScreenSwoop in System Settings → Privacy & Security → Microphone." = "Autorisez ScreenSwoop à accéder au microphone dans Réglages Système → Confidentialité et sécurité → Microphone.";
+"Select a physical microphone in System Settings → Sound → Input, then try again." = "Sélectionnez un microphone physique dans Réglages Système → Son → Entrée, puis réessayez.";
+
+"Client microphone" = "Microphone du client";
+"In the app receiving audio, select ScreenSwoop Microphone as the input device." = "Dans l’application qui reçoit le son, sélectionnez ScreenSwoop Microphone comme entrée.";
+"After installation, allow a few seconds for the microphone to appear, then reconnect." = "Après l’installation, attendez quelques secondes que le microphone apparaisse, puis reconnectez-vous.";
+"Install ScreenSwoop Microphone…" = "Installer ScreenSwoop Microphone…";
+"Couldn’t open the microphone installer. Reinstall ScreenSwoop Direct." = "Impossible d’ouvrir le programme d’installation du microphone. Réinstallez ScreenSwoop Direct.";
+"Unlock the remote Mac before sharing your microphone." = "Déverrouillez le Mac distant avant de partager votre microphone.";
+
+/* Client camera sharing */
+"camera.title" = "Caméra";
+"camera.share" = "Partager la caméra";
+"camera.stop" = "Arrêter le partage de la caméra";
+"camera.cancel" = "Annuler l’activation de la caméra";
+"camera.starting" = "Activation de la caméra…";
+"camera.live" = "Caméra en direct";
+"camera.disabled" = "Installez et activez ScreenSwoop Camera, autorisez la caméra du client sur le Mac distant, puis reconnectez-vous.";
+"camera.description" = "Envoie la vidéo de la caméra de cet appareil au Mac distant pendant cette session.";
+"camera.error.permission" = "Autorisez ScreenSwoop à accéder à la caméra dans Réglages Système → Confidentialité et sécurité → Caméra.";
+"camera.error.locked" = "Déverrouillez le Mac distant avant de partager votre caméra.";
+"camera.error.busy" = "Une autre session utilise la caméra sur le Mac distant. Réessayez quand elle sera disponible.";
+"camera.error.interrupted" = "Le partage de la caméra a été interrompu. Réactivez-le quand vous êtes prêt.";
+"camera.error.virtual" = "Connectez une caméra physique, puis réessayez.";
+"camera.error.generic" = "Impossible de partager la caméra. Vérifiez qu’une caméra est connectée, puis réessayez.";
+
+"Client camera" = "Caméra du client";
+
+/* Optional host input devices */
+"Optional microphone and camera" = "Microphone et caméra en option";
+"Only install devices on a Mac that will receive sound or video. You can add them later in Settings → Permissions." = "Installez ces périphériques uniquement sur le Mac qui reçoit le son ou la vidéo. Vous pourrez les ajouter plus tard dans Réglages → Autorisations.";
+"Allow each device separately. Changing permissions disconnects current sessions. Sharing starts off on every connection." = "Autorisez chaque périphérique séparément. Modifier les autorisations déconnecte les sessions en cours. Le partage est désactivé à chaque connexion.";
+"Couldn’t open setup. Reinstall ScreenSwoop Direct or the optional component." = "Impossible d’ouvrir la configuration. Réinstallez ScreenSwoop Direct ou le composant en option.";
+"In the app receiving video, select ScreenSwoop Camera." = "Sélectionnez ScreenSwoop Camera dans l’app qui reçoit la vidéo.";
+"If you just installed the microphone, wait a few seconds. If it still hasn’t appeared, reload it using the installer, then reconnect." = "Si vous venez d’installer le microphone, attendez quelques secondes. S’il n’apparaît toujours pas, rechargez-le à l’aide du programme d’installation, puis reconnectez-vous.";
+"The microphone is installed and hasn’t appeared yet. If it’s still missing after a few seconds, use the latest ScreenSwoop Microphone installer." = "Le microphone est installé et n’apparaît pas encore. S’il est toujours absent après quelques secondes, utilisez la dernière version du programme d’installation de ScreenSwoop Microphone.";
+"Reload Microphone…" = "Recharger le microphone…";
+"The installer briefly interrupts audio playback, calls, and recording across all apps on this Mac." = "Le programme d’installation interrompt brièvement la lecture audio, les appels et les enregistrements dans toutes les apps sur ce Mac.";
+"This build doesn’t include the installer for this device." = "Cette version ne contient pas le programme d’installation de ce périphérique.";
+"Install ScreenSwoop Camera…" = "Installer ScreenSwoop Camera…";
+"Deactivate Camera Extension…" = "Désactiver l’extension de caméra…";
+"Deactivate the camera extension?" = "Désactiver l’extension de caméra ?";
+"Deactivate Camera Extension" = "Désactiver l’extension de caméra";
+"ScreenSwoop Camera will become unavailable to all apps on this Mac. This will stop any active client camera sharing." = "ScreenSwoop Camera deviendra indisponible pour toutes les apps sur ce Mac. Tout partage en cours de la caméra du client sera interrompu.";
+"Couldn’t complete the camera action. Try again." = "Impossible de terminer l’action sur la caméra. Réessayez.";
+"Install ScreenSwoop Camera on this Mac to set up the camera extension." = "Installez ScreenSwoop Camera sur ce Mac pour configurer l’extension de caméra.";
+"Install the current version of ScreenSwoop Camera to manage the extension here." = "Installez la version actuelle de ScreenSwoop Camera pour gérer l’extension ici.";
+"Checking the camera extension…" = "Vérification de l’extension de caméra…";
+"Activate the camera extension to make ScreenSwoop Camera available on this Mac." = "Activez l’extension de caméra pour rendre ScreenSwoop Camera disponible sur ce Mac.";
+"Allow the ScreenSwoop camera extension in System Settings." = "Autorisez l’extension de caméra ScreenSwoop dans Réglages Système.";
+"Waiting for ScreenSwoop Camera to become available…" = "En attente de la disponibilité de ScreenSwoop Camera…";
+"Enable ScreenSwoop Camera in System Settings. If it’s already on, turn it off, wait a few seconds, then turn it back on." = "Activez ScreenSwoop Camera dans Réglages Système. Si elle est déjà activée, désactivez-la, attendez quelques secondes et réactivez-la.";
+"An update is available for the camera extension." = "Une mise à jour est disponible pour l’extension de caméra.";
+"Deactivating the camera extension…" = "Désactivation de l’extension de caméra…";
+"Restart this Mac to finish applying changes to the camera extension." = "Redémarrez ce Mac pour terminer l’application des modifications apportées à l’extension de caméra.";
+"Couldn’t set up the camera extension." = "Impossible de configurer l’extension de caméra.";
+"Upgrade ScreenSwoop Camera…" = "Mettre à niveau ScreenSwoop Camera…";
+"Activate Camera Extension" = "Activer l’extension de caméra";
+"Update Camera Extension" = "Mettre à jour l’extension de caméra";

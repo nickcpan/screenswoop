@@ -79,6 +79,23 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$SWIFT_BIN" "$APP/Contents/MacOS/ScreenSwoop"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
+if [[ "$MODE" == --notarize && -z "${INSTALLER_IDENTITY:-}" ]]; then
+  codesign --force --sign "$IDENTITY" --timestamp=none "$APP/Contents/MacOS/ScreenSwoop"
+  team="$(codesign -dv --verbose=2 "$APP/Contents/MacOS/ScreenSwoop" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  INSTALLER_IDENTITY="$(security find-identity -v -p basic |
+    awk -F '"' -v team="($team)" '$2 ~ /^Developer ID Installer:/ && index($2, team) && !found {print $2; found=1}')"
+  if [[ -z "$INSTALLER_IDENTITY" ]]; then
+    echo "Set INSTALLER_IDENTITY or import a Developer ID Installer certificate for $team." >&2
+    exit 1
+  fi
+  export INSTALLER_IDENTITY
+fi
+"$ROOT/scripts/build-microphone.sh" "$APP/Contents/Resources/ScreenSwoopMicrophone.pkg" "$IDENTITY" "$MODE"
+if [[ -n "${CAMERA_MANAGER_PROFILE:-}" || "${CAMERA_TEST_BUILD:-0}" == 1 || "${NOTARIZE_CAMERA:-0}" == 1 || "$MODE" == --notarize ]]; then
+  "$ROOT/scripts/build-camera.sh" "$APP/Contents/Resources/ScreenSwoopCamera.pkg" "$IDENTITY" "$VERSION" "$BUILD_NUMBER" "$MODE"
+else
+  echo "Camera manager omitted from this development build. Set CAMERA_MANAGER_PROFILE to include it."
+fi
 cp "$APP_RESOURCES/AppIcon.icns" "$APP_RESOURCES/BrandMark.pdf" "$APP_RESOURCES/MenuBarIcon.pdf" \
    "$APP/Contents/Resources/"
 cp -R "$APP_RESOURCES/"*.lproj "$APP/Contents/Resources/"
@@ -104,6 +121,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUsageDescription</key>
+  <string>ScreenSwoop sends video from your camera to the remote Mac when you turn on Share Camera in a session.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>ScreenSwoop sends your microphone audio to the remote Mac when you turn on Share Microphone in a session.</string>
   <key>NSScreenCaptureUsageDescription</key>
   <string>ScreenSwoop shares this Mac's screen with a remote viewer you authorize.</string>
   <key>NSLocalNetworkUsageDescription</key>
@@ -126,7 +147,14 @@ if [[ "$IDENTITY" != - ]]; then
   source "$ROOT/scripts/sign-distribution.sh"
   sign_distribution_app "$ROOT/app/Configs/Direct.entitlements"
 else
-  codesign --force --sign "$IDENTITY" "$APP"
+  # Keep microphone access in local ad-hoc builds without claiming a Team ID.
+  (
+    entitlements="$(mktemp "$BUILD_DIR/.direct-entitlements.XXXXXXXX")"
+    trap 'rm "$entitlements"' EXIT
+    plutil -convert xml1 -o "$entitlements" "$ROOT/app/Configs/Direct.entitlements"
+    /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$entitlements"
+    codesign --force --sign "$IDENTITY" --entitlements "$entitlements" "$APP"
+  )
 fi
 codesign --verify --deep --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$APP"
 
@@ -145,29 +173,11 @@ if [[ -n "$MODE" ]]; then
   codesign --verify --strict ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} "$IMAGE"
   hdiutil verify "$IMAGE"
   if [[ "$MODE" == --notarize ]]; then
-    NOTARY_AUTH=(--keychain-profile "${NOTARY_PROFILE:-SwiftDesk}")
-    if [[ -n "${NOTARY_KEYCHAIN:-}" ]]; then
-      NOTARY_AUTH+=(--keychain "$NOTARY_KEYCHAIN")
-    fi
-    NOTARY_RESULT="$STAGING_DIR/notary-result.json"
-    echo "==> submitting $NAME to Apple for notarization"
-    if xcrun notarytool submit "$IMAGE" "${NOTARY_AUTH[@]}" \
-      --wait --output-format json > "$NOTARY_RESULT"; then
-      STATUS="$(plutil -extract status raw -o - "$NOTARY_RESULT" 2>/dev/null)" || STATUS=""
-    else
-      STATUS=""
-    fi
-    cat "$NOTARY_RESULT"
-    if [[ "$STATUS" != Accepted ]]; then
-      echo "Apple notarization did not complete successfully." >&2
-      SUBMISSION_ID="$(plutil -extract id raw -o - "$NOTARY_RESULT" 2>/dev/null)" || SUBMISSION_ID=""
-      if [[ -n "$SUBMISSION_ID" ]]; then
-        xcrun notarytool log "$SUBMISSION_ID" "${NOTARY_AUTH[@]}" >&2 || true
-      fi
-      exit 1
-    fi
-    xcrun stapler staple "$IMAGE"
-    xcrun stapler validate "$IMAGE"
+    INSTALLER="$STAGING_DIR/${NAME%.dmg}.pkg"
+    "$ROOT/scripts/build-installer.sh" "$APP" "$INSTALLER"
+    "$ROOT/scripts/notarize-artifact.sh" "$IMAGE"
+    "$ROOT/scripts/notarize-artifact.sh" "$INSTALLER"
+    mv -f "$INSTALLER" "$BUILD_DIR/"
   fi
   mv -f "$IMAGE" "$BUILD_DIR/$NAME"
   echo "==> done: $BUILD_DIR/$NAME"

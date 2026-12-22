@@ -21,17 +21,23 @@ public enum IncomingPermission: String, CaseIterable, Sendable {
     case keyboard = "enable-keyboard"
     case clipboard = "enable-clipboard"
     case audio = "enable-audio"
+    case microphone = "enable-microphone"
     case fileTransfer = "enable-file-transfer"
-    case camera = "enable-camera"
+    // The former "enable-camera" placeholder was on by default and never granted video access.
+    case camera = "enable-client-camera"
     case portForwarding = "enable-tunnel"
+
+    public var isInputDevice: Bool { self == .microphone || self == .camera }
+    public var defaultEnabled: Bool { !isInputDevice }
 
     public var title: String {
         switch self {
         case .keyboard: "Keyboard and mouse"
         case .clipboard: "Clipboard sync"
         case .audio: "Remote audio"
+        case .microphone: "Client microphone"
         case .fileTransfer: "File transfer"
-        case .camera: "Camera access"
+        case .camera: "Client camera"
         case .portForwarding: "Port forwarding"
         }
     }
@@ -56,11 +62,38 @@ public enum HostRelayStatus: Sendable {
     case offline, connecting, online
 }
 
+public enum HostInputStatus: Equatable, Sendable {
+    case unavailable, needsInstallation, microphoneNeedsReload(installerAvailable: Bool), needsActivation, ready
+
+    public var canOpenInstaller: Bool {
+        switch self {
+        case .needsInstallation, .microphoneNeedsReload(installerAvailable: true):
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+public enum CameraSetupState: Equatable, Sendable {
+    case notInstalled, requiresUpgrade, checking, inactive, needsApproval, starting, deviceMissing
+    case ready, updateAvailable, deactivating, needsRestart, failed(String)
+}
+
+public enum CameraSetupAction: Sendable {
+    case check, poll, activate, update, deactivate, openSettings, install
+}
+
 /// Only the Direct executable links the implementation. Client code owns identity and networking.
 @MainActor
 public protocol LocalHosting: AnyObject {
     var objectWillChange: ObservableObjectPublisher { get }
     var isRunning: Bool { get }
+    func inputStatus(_ permission: IncomingPermission) -> HostInputStatus
+    func openInputSetup(_ permission: IncomingPermission) -> Bool
+    var cameraInstallerAvailable: Bool { get }
+    var cameraSetupState: CameraSetupState { get }
+    @discardableResult func performCameraSetup(_ action: CameraSetupAction) -> Bool
     var relayStatus: HostRelayStatus { get }
     var isTransitioning: Bool { get }
     var serviceError: LocalizedMessage? { get }

@@ -15,6 +15,29 @@ extension SwiftDeskHost: DemoServer {}
 public final class HostServiceController: ObservableObject, LocalHosting {
     @Published public private(set) var isRunning = false
     @Published public private(set) var relayStatus: HostRelayStatus = .offline
+    public func inputStatus(_ permission: IncomingPermission) -> HostInputStatus {
+        let devices = hostRuntime.inputAvailability(checkMicrophone: permission == .microphone,
+                                                    checkCamera: permission == .camera)
+        return HostInputSetup.status(permission, microphone: devices.microphone, camera: devices.camera)
+    }
+
+    public func openInputSetup(_ permission: IncomingPermission) -> Bool {
+        guard inputStatus(permission).canOpenInstaller else { return false }
+        return HostInputSetup.openInstaller(permission)
+    }
+
+    private lazy var cameraSetup = CameraSetupController { [weak self] in
+        self?.objectWillChange.send()
+    }
+
+    public var cameraInstallerAvailable: Bool { HostInputSetup.installer(.camera) != nil }
+    public var cameraSetupState: CameraSetupState { cameraSetup.state }
+
+    @discardableResult
+    public func performCameraSetup(_ action: CameraSetupAction) -> Bool {
+        cameraSetup.perform(action)
+    }
+
     public var hasConnectedViewer: Bool { (hostServer?.activeSessionCount ?? 0) > 0 }
     @Published public private(set) var isTransitioning = false
     @Published public private(set) var boundPort: UInt16?
@@ -99,6 +122,7 @@ public final class HostServiceController: ObservableObject, LocalHosting {
     }
 
     public func stopLifecycle() async {
+        cameraSetup.cancel()
         lifecycleActive = false
         reconcile()
         await waitForTransition()
@@ -145,6 +169,8 @@ public final class HostServiceController: ObservableObject, LocalHosting {
 
         let policy = HostPolicy(
             allowAudio: allowAudio,
+            allowMicrophone: perms[IncomingPermission.microphone.rawValue] == true,
+            allowCamera: perms[IncomingPermission.camera.rawValue] == true,
             allowInput: allowKeyboard,
             allowAdaptiveDisplay: true,
             allowDisplaySwitching: true,
@@ -244,7 +270,8 @@ public final class HostServiceController: ObservableObject, LocalHosting {
         let mode = HostPasswordMode(rawValue: defaults.string(forKey: Keys.passwordMode) ?? "") ?? .both
         var perms: [String: Bool] = [:]
         for perm in IncomingPermission.allCases {
-            perms[perm.rawValue] = defaults.object(forKey: Keys.permissionPrefix + perm.rawValue) as? Bool ?? true
+            perms[perm.rawValue] = defaults.object(forKey: Keys.permissionPrefix + perm.rawValue) as? Bool
+                ?? perm.defaultEnabled
         }
         return HostPreferences(incomingEnabled: incoming, passwordMode: mode, permissions: perms)
     }

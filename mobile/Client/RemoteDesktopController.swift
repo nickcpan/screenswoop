@@ -27,6 +27,8 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     private let keyboardButton = UIButton(configuration: .plain())
     private let screensButton = UIButton(configuration: .plain())
     private let audioButton = UIButton(configuration: .plain())
+    private let microphoneButton = UIButton(configuration: .plain())
+    private let cameraButton = UIButton(configuration: .plain())
     private let inputModeButton = UIButton(configuration: .plain())
     private let controlsButton = UIButton(configuration: .plain())
     private let collapseButton = UIButton(configuration: .plain())
@@ -173,9 +175,12 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         super.viewWillLayoutSubviews()
         let safe = view.safeAreaInsets
         let width = view.bounds.width - safe.left - safe.right
-        // Keep all seven actions reachable before allocating room to the host name.
-        let compact = width < 420
+        let sharingButtons = [microphoneButton, cameraButton].filter { !$0.isHidden }.count
+        let sharingWidth = CGFloat(sharingButtons) * 36
+        let compact = width < 420 + sharingWidth
         if toolbarDetails.isHidden != compact { toolbarDetails.isHidden = compact }
+        collapseButton.isHidden = sharingButtons > 0 && width < 312 + sharingWidth
+        audioButton.isHidden = sharingButtons == 2 && width < 348
         if #available(iOS 26, *), traitCollection.userInterfaceIdiom == .pad {
             // In a narrow window the disconnect button can sit under the window controls.
             let top = width < 560 ? max(8, 52 - safe.top) : 8
@@ -292,7 +297,21 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         compactStack.addArrangedSubview(compactIcon)
         compactStack.addArrangedSubview(compactLabel)
 
-        let container = UIStackView(arrangedSubviews: [expandedStack, compactStack])
+        pillButton(microphoneButton, icon: "mic.fill", title: String(localized: "Mute Microphone"),
+                   id: "session.microphone.mute", tint: .systemOrange)
+        microphoneButton.isHidden = true
+        microphoneButton.addAction(UIAction { [weak self] _ in
+            self?.session.setMicrophoneEnabled(false)
+        }, for: .touchUpInside)
+
+        pillButton(cameraButton, icon: "video.fill", title: String(localized: "camera.stop"),
+                   id: "session.camera.stop", tint: .systemRed)
+        cameraButton.isHidden = true
+        cameraButton.addAction(UIAction { [weak self] _ in
+            self?.session.setCameraEnabled(false)
+        }, for: .touchUpInside)
+
+        let container = UIStackView(arrangedSubviews: [expandedStack, compactStack, microphoneButton, cameraButton])
         container.axis = .horizontal
         container.alignment = .center
         container.translatesAutoresizingMaskIntoConstraints = false
@@ -910,6 +929,58 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         session.$audioEnabled.combineLatest(session.$audioAllowed)
             .sink { [weak self] _, _ in
                 self?.updateAudioButtonUI()
+            }.store(in: &subscriptions)
+        session.$microphoneStarting.combineLatest(session.$microphoneActive)
+            .sink { [weak self] starting, active in
+                guard let self else { return }
+                microphoneButton.isHidden = !starting && !active
+                microphoneButton.accessibilityLabel = starting
+                    ? String(localized: "Cancel Microphone Start")
+                    : String(localized: "Mute Microphone")
+                var config = microphoneButton.configuration
+                config?.image = UIImage(
+                    systemName: starting ? "mic" : "mic.fill",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                )
+                microphoneButton.configuration = config
+                view.setNeedsLayout()
+            }.store(in: &subscriptions)
+        session.$microphoneError
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] error in
+                guard let self, let error, session.microphoneError == error, session.phase == .viewing,
+                      viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+                let alert = UIAlertController(title: String(localized: "Microphone"), message: error, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                present(alert, animated: true)
+            }.store(in: &subscriptions)
+        session.$cameraStarting.combineLatest(session.$cameraActive)
+            .sink { [weak self] starting, active in
+                guard let self else { return }
+                cameraButton.isHidden = !starting && !active
+                cameraButton.accessibilityLabel = active
+                    ? String(localized: "camera.stop")
+                    : String(localized: "camera.cancel")
+                cameraButton.accessibilityValue = active
+                    ? String(localized: "camera.live")
+                    : String(localized: "camera.starting")
+                var config = cameraButton.configuration
+                config?.baseForegroundColor = active ? .systemRed : .systemOrange
+                config?.image = UIImage(
+                    systemName: active ? "video.fill" : "video",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                )
+                cameraButton.configuration = config
+                view.setNeedsLayout()
+            }.store(in: &subscriptions)
+        session.$cameraError
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] error in
+                guard let self, let error, session.cameraError == error, session.phase == .viewing,
+                      viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+                let alert = UIAlertController(title: String(localized: "camera.title"), message: error, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+                present(alert, animated: true)
             }.store(in: &subscriptions)
         // @Published emits in willSet. Read both committed settings on the next main queue turn.
         prefs.$adaptiveResolution.combineLatest(prefs.$hiDPIMode)

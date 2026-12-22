@@ -230,3 +230,32 @@
 "The relay server timed out waiting for the Mac." = "リレーサーバが Mac の応答を待っている間にタイムアウトしました。";
 "The relay server lost its connection to the Mac." = "リレーサーバと Mac の接続が切れました。";
 "Could not resume capture on a physical display. Reconnect to the Mac." = "物理ディスプレイの画面収録を再開できませんでした。Mac に再接続してください。";
+
+"Share Microphone" = "マイクを共有";
+"Microphone" = "マイク";
+"Mute Microphone" = "マイクをミュート";
+"Cancel Microphone Start" = "マイクの起動をキャンセル";
+"Starting microphone…" = "マイクを起動中…";
+"Sends this device’s microphone to the remote Mac for this session." = "このセッション中、このデバイスのマイク音声をリモート Mac に送信します。";
+"Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect." = "リモート Mac に ScreenSwoop Microphone をインストールし、「クライアントのマイク」を許可してから再接続してください。";
+"Another session is using the microphone on the remote Mac. Try again when it’s free." = "別のセッションがリモート Mac のマイクを使用しています。使用が終わってからやり直してください。";
+"Couldn’t share your microphone. Check that a microphone is connected and try again." = "マイクを共有できませんでした。マイクの接続を確認してやり直してください。";
+"Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready." = "音声入力が変更または中断されたため、マイクの共有を停止しました。準備ができたらもう一度オンにしてください。";
+"Allow microphone access for ScreenSwoop in Settings." = "「設定」で ScreenSwoop にマイクの使用を許可してください。";
+"Unlock the remote Mac before sharing your microphone." = "マイクを共有する前にリモートMacのロックを解除してください。";
+
+/* Client camera sharing */
+"camera.title" = "カメラ";
+"camera.share" = "カメラを共有";
+"camera.stop" = "カメラの共有を停止";
+"camera.cancel" = "カメラの起動をキャンセル";
+"camera.starting" = "カメラを起動中…";
+"camera.live" = "カメラを共有中";
+"camera.disabled" = "接続先のMacにScreenSwoop Cameraをインストールして有効にし、クライアントのカメラを許可してから再接続してください。";
+"camera.description" = "このセッション中、このデバイスのカメラ映像を接続先のMacに送信します。";
+"camera.error.permission" = "「設定」でScreenSwoopにカメラへのアクセスを許可してください。";
+"camera.error.locked" = "カメラを共有する前に、接続先のMacのロックを解除してください。";
+"camera.error.busy" = "別のセッションが接続先のMacでカメラを使用しています。空いてからもう一度お試しください。";
+"camera.error.interrupted" = "カメラの共有が中断されました。準備ができたら、もう一度オンにしてください。";
+"camera.error.virtual" = "物理カメラを接続して、もう一度お試しください。";
+"camera.error.generic" = "カメラを共有できませんでした。カメラが接続されていることを確認して、もう一度お試しください。";

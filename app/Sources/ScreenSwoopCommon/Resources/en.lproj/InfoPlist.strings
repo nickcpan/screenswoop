@@ -3,3 +3,7 @@
 "NSLocalNetworkUsageDescription" = "ScreenSwoop discovers and connects to Macs on your local network over QUIC.";
 "NSScreenCaptureUsageDescription" = "ScreenSwoop shares this Mac's screen with a remote viewer you authorize.";
 "NSAppleEventsUsageDescription" = "ScreenSwoop uses Apple events to manage its helper service.";
+
+"NSMicrophoneUsageDescription" = "ScreenSwoop sends your microphone audio to the remote Mac when you turn on Share Microphone in a session.";
+
+"NSCameraUsageDescription" = "ScreenSwoop sends video from your camera to the remote Mac when you turn on Share Camera in a session.";

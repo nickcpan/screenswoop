@@ -3,3 +3,7 @@
 "NSLocalNetworkUsageDescription" = "ScreenSwoop sucht nach Macs in deinem lokalen Netzwerk und verbindet sich mit ihnen.";
 "NSScreenCaptureUsageDescription" = "ScreenSwoop gibt den Bildschirm dieses Macs für eine von dir autorisierte Remoteverbindung frei.";
 "NSAppleEventsUsageDescription" = "ScreenSwoop verwendet Apple-Events, um seinen Hilfsdienst zu verwalten.";
+
+"NSMicrophoneUsageDescription" = "ScreenSwoop sendet dein Mikrofonsignal an den entfernten Mac, wenn du in einer Sitzung die Mikrofonfreigabe aktivierst.";
+
+"NSCameraUsageDescription" = "ScreenSwoop sendet dein Kamerabild an den entfernten Mac, wenn du in einer Sitzung „Kamera teilen“ aktivierst.";

@@ -2,7 +2,7 @@ PROFILE ?= release
 
 .PHONY: build package notarize \
         build-direct build-store \
-        package-direct notarize-direct \
+        package-direct installer-direct notarize-direct \
         archive-store test audit-store
 
 # Backward-compatible defaults target Direct distribution
@@ -16,6 +16,9 @@ build-direct:
 package-direct:
 	./scripts/build-app.sh "$(PROFILE)" --dmg
 
+installer-direct: build-direct
+	./scripts/build-installer.sh build/direct/ScreenSwoop.app build/direct/ScreenSwoop.pkg
+
 notarize-direct:
 	./scripts/build-app.sh "$(PROFILE)" --notarize
 
@@ -26,6 +29,8 @@ archive-store:
 	./scripts/build-store.sh "$(PROFILE)" --archive
 
 test:
+	./driver/test.sh
+	./driver/camera/test.sh
 	swift test --package-path Packages/SwiftDeskKit
 	swift test --package-path app
 

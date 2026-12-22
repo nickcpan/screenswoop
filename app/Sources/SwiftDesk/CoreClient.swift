@@ -182,6 +182,18 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var sessionQuality = SessionQuality()
     @Published private(set) var lastError: LocalizedMessage?
     var connectingToCore: Bool { host?.isTransitioning ?? false }
+    func hostInputStatus(_ permission: IncomingPermission) -> HostInputStatus {
+        host?.inputStatus(permission) ?? .unavailable
+    }
+    func openHostInputSetup(_ permission: IncomingPermission) -> Bool {
+        host?.openInputSetup(permission) == true
+    }
+    var cameraInstallerAvailable: Bool { host?.cameraInstallerAvailable == true }
+    var cameraSetupState: CameraSetupState { host?.cameraSetupState ?? .notInstalled }
+    @discardableResult
+    func performCameraSetup(_ action: CameraSetupAction) -> Bool {
+        host?.performCameraSetup(action) == true
+    }
     var hostServiceError: LocalizedMessage? { host?.serviceError }
     @Published private(set) var savingHostPreference = false
     @Published private(set) var hostPreferenceError: LocalizedMessage?
@@ -194,6 +206,14 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var directAccessError: LocalizedMessage?
     @Published private(set) var remoteInputAllowed = true
     @Published private(set) var remoteAudioAllowed = true
+    @Published private(set) var remoteCameraAllowed = false
+    @Published private(set) var cameraStarting = false
+    @Published private(set) var cameraActive = false
+    @Published var cameraError: LocalizedMessage?
+    @Published private(set) var remoteMicrophoneAllowed = false
+    @Published private(set) var microphoneStarting = false
+    @Published private(set) var microphoneActive = false
+    @Published var microphoneError: LocalizedMessage?
     @Published private(set) var remoteClipboardAllowed = true
     @Published private(set) var remoteFileTransferAllowed = true
     @Published private(set) var sessionAudioEnabled = RemoteAudioPreference.defaultValue
@@ -247,6 +267,10 @@ public final class CoreClient: ObservableObject {
     private var bonjourBrowser: BonjourHostBrowser?
 
     private var activeClient: SwiftDeskClient?
+    private var microphoneStartTask: Task<Void, Never>?
+    private var microphoneRequest: UUID?
+    private var cameraStartTask: Task<Void, Never>?
+    private var cameraRequest: UUID?
     private var demoServer: (any DemoServer)?
     private let audioPlayer = MacAudioPlayer()
     private var statsTask: Task<Void, Never>?
@@ -571,7 +595,7 @@ public final class CoreClient: ObservableObject {
             hostPreferences: HostPreferences(
                 incomingEnabled: incomingEnabled,
                 passwordMode: .both,
-                permissions: Dictionary(uniqueKeysWithValues: IncomingPermission.allCases.map { ($0.rawValue, true) })
+                permissions: Dictionary(uniqueKeysWithValues: IncomingPermission.allCases.map { ($0.rawValue, $0.defaultEnabled) })
             )
         )
     }
@@ -795,6 +819,13 @@ public final class CoreClient: ObservableObject {
                             self?.handleRemoteCursorShape(shape)
                         }
                     },
+                    onHostInputAvailability: { [weak self, weak client] _ in
+                        Task { @MainActor in
+                            guard let self, let client, self.sessionID == newSessionID,
+                                  self.activeClient === client else { return }
+                            self.applyHostInputAvailability(client.hostInputAvailability)
+                        }
+                    },
                     onDisconnect: { [weak self] err in
                         Task { @MainActor in
                             guard let self, self.sessionID == newSessionID else { return }
@@ -829,6 +860,8 @@ public final class CoreClient: ObservableObject {
                 self.peerHostEdition = remoteCaps.edition
                 self.remoteInputAllowed = remoteCaps.remoteInput
                 self.remoteAudioAllowed = remoteCaps.systemAudio
+                // An update can arrive while the connection handshake is returning.
+                self.applyHostInputAvailability(client.hostInputAvailability)
                 if !remoteCaps.systemAudio {
                     self.sessionAudioEnabled = false
                     self.audioPlayer.muted = true
@@ -898,6 +931,8 @@ public final class CoreClient: ObservableObject {
     }
 
     func closeSession() {
+        stopSessionCamera()
+        stopSessionMicrophone()
         connectTask?.cancel()
         connectTask = nil
         statsTask?.cancel()
@@ -921,6 +956,12 @@ public final class CoreClient: ObservableObject {
     }
 
     private func clearSession() {
+        stopSessionCamera()
+        remoteCameraAllowed = false
+        cameraError = nil
+        stopSessionMicrophone()
+        remoteMicrophoneAllowed = false
+        microphoneError = nil
         firstFrameTask?.cancel()
         firstFrameTask = nil
         upload?.cancel()
@@ -1032,6 +1073,136 @@ public final class CoreClient: ObservableObject {
         guard sessionID != nil, remoteAudioAllowed else { return }
         sessionAudioEnabled = enabled
         audioPlayer.muted = !enabled
+    }
+
+    private func applyHostInputAvailability(_ availability: HostInputAvailability) {
+        if remoteCameraAllowed != availability.camera {
+            if !availability.camera { stopSessionCamera() }
+            remoteCameraAllowed = availability.camera
+        }
+        if remoteMicrophoneAllowed != availability.microphone {
+            if !availability.microphone { stopSessionMicrophone() }
+            remoteMicrophoneAllowed = availability.microphone
+        }
+    }
+
+    func setSessionCameraEnabled(_ enabled: Bool) {
+        cameraError = nil
+        if !enabled {
+            stopSessionCamera()
+            return
+        }
+        guard sessionReady, remoteCameraAllowed, cameraRequest == nil,
+              let client = activeClient else { return }
+
+        let request = UUID()
+        cameraRequest = request
+        cameraStarting = true
+        cameraStartTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            do {
+                try await client.startCamera { [weak self] error in
+                    Task { @MainActor in self?.handleCameraFailure(error, request: request) }
+                }
+                guard let self, self.cameraRequest == request else { return }
+                self.cameraStartTask = nil
+                self.cameraActive = true
+                self.cameraStarting = false
+            } catch {
+                self?.handleCameraFailure(error, request: request)
+            }
+        }
+    }
+
+    private func stopSessionCamera() {
+        guard cameraRequest != nil else { return }
+        cameraRequest = nil
+        cameraStartTask?.cancel()
+        cameraStartTask = nil
+        activeClient?.stopCamera()
+        cameraStarting = false
+        cameraActive = false
+    }
+
+    private func handleCameraFailure(_ error: Error, request: UUID) {
+        guard cameraRequest == request else { return }
+        stopSessionCamera()
+        switch error as? CameraCaptureError {
+        case .permissionDenied:
+            cameraError = "camera.error.permission"
+        case .locked:
+            cameraError = "camera.error.locked"
+        case .busy:
+            cameraError = "camera.error.busy"
+        case .interrupted:
+            cameraError = "camera.error.interrupted"
+        case .virtualCamera:
+            cameraError = "camera.error.virtual"
+        default:
+            cameraError = "camera.error.generic"
+        }
+    }
+
+    func setSessionMicrophoneEnabled(_ enabled: Bool) {
+        microphoneError = nil
+        if !enabled {
+            stopSessionMicrophone()
+            return
+        }
+        guard sessionReady, remoteMicrophoneAllowed, microphoneRequest == nil,
+              let client = activeClient else { return }
+
+        let request = UUID()
+        microphoneRequest = request
+        microphoneStarting = true
+        microphoneStartTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            do {
+                try await client.startMicrophone { [weak self] error in
+                    Task { @MainActor in self?.handleMicrophoneFailure(error, request: request) }
+                }
+                guard let self, self.microphoneRequest == request else { return }
+                self.microphoneStartTask = nil
+                self.microphoneStarting = false
+                self.microphoneActive = true
+            } catch {
+                self?.handleMicrophoneFailure(error, request: request)
+            }
+        }
+    }
+
+    private func stopSessionMicrophone() {
+        guard microphoneRequest != nil else { return }
+        microphoneRequest = nil
+        microphoneStartTask?.cancel()
+        microphoneStartTask = nil
+        activeClient?.stopMicrophone()
+        microphoneStarting = false
+        microphoneActive = false
+    }
+
+    private func handleMicrophoneFailure(_ error: Error, request: UUID) {
+        guard microphoneRequest == request else { return }
+        stopSessionMicrophone()
+        switch error as? MicrophoneCaptureError {
+        case .permissionDenied:
+            microphoneError = "Allow microphone access for ScreenSwoop in System Settings → Privacy & Security → Microphone."
+        case .virtualMicrophone:
+            microphoneError = "Select a physical microphone in System Settings → Sound → Input, then try again."
+        case .interrupted, .routeChanged:
+            microphoneError = "Microphone sharing stopped because the audio input changed or was interrupted. Turn it on again when ready."
+        default:
+            switch error as? MicrophoneRedirectionError {
+            case .locked:
+                microphoneError = "Unlock the remote Mac before sharing your microphone."
+            case .unavailable:
+                microphoneError = "Install ScreenSwoop Microphone and allow Client microphone on the remote Mac, then reconnect."
+            case .busy:
+                microphoneError = "Another session is using the microphone on the remote Mac. Try again when it’s free."
+            default:
+                microphoneError = "Couldn’t share your microphone. Check that a microphone is connected and try again."
+            }
+        }
     }
 
     func setSessionClipboard(mode: ClipboardSyncMode, fileSync: Bool) {

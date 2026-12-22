@@ -216,6 +216,23 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         )
     }
 
+    func testOptionalInputsRequireSeparateOptInEvenWithLegacyCameraPreference() throws {
+        let defaults = try makeDefaults("host-inputs")
+        defaults.set(true, forKey: "native.host.perm.enable-camera")
+        let directory = try makeTempDirectory()
+        let host = directHost(defaults, directory: directory)
+        for permission in [IncomingPermission.microphone, .camera] {
+            XCTAssertFalse(permission.defaultEnabled)
+            XCTAssertEqual(host.preferences.permissions[permission.rawValue], false)
+        }
+        host.setPermission(.camera, enabled: true)
+        let restored = directHost(defaults, directory: directory)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.camera.rawValue], true)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.microphone.rawValue], false)
+        restored.setPermission(.camera, enabled: false)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.camera.rawValue], false)
+    }
+
     func testDirectCanPausePersistAndDrainPendingRestarts() async throws {
         let defaults = try makeDefaults("sharing")
         let directory = try makeTempDirectory()
@@ -236,6 +253,8 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         host.updateNetworkSettings(NetworkSettings(directAccessPort: "0"))
         await host.waitForTransition()
         XCTAssertTrue(host.isRunning)
+        XCTAssertEqual(host.preferences.permissions[IncomingPermission.microphone.rawValue], false)
+        host.setPermission(.microphone, enabled: true)
         host.setPermission(.audio, enabled: false)
         host.setIncomingEnabled(false)
         await host.stopLifecycle()
@@ -244,6 +263,7 @@ final class SharedIdentityAndSettingsTests: XCTestCase {
         let restored = directHost(defaults, directory: directory)
         XCTAssertFalse(restored.preferences.incomingEnabled)
         XCTAssertEqual(restored.preferences.permissions[IncomingPermission.audio.rawValue], false)
+        XCTAssertEqual(restored.preferences.permissions[IncomingPermission.microphone.rawValue], true)
     }
 
     func testDirectRotatesPermanentPasswordAndRejectsOldCredentials() async throws {

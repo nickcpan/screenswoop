@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCameraUsageDescription</key>
+    <string>ScreenSwoop sends video from your camera to the remote Mac when you turn on Share Camera in a session.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>ScreenSwoop sends your microphone audio to the remote Mac when you turn on Share Microphone in a session.</string>
     <key>NSBonjourServices</key>
     <array><string>_swiftdesk._udp</string></array>
 </dict>
