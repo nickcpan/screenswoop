@@ -41,12 +41,14 @@ When discovery finds the same device ID nearby, ScreenSwoop can connect locally.
 
 ## Share your microphone
 
-Use builds with microphone sharing on both devices. The shared Mac needs Direct. A Mac running Direct or Store, an iPhone, or an iPad can send audio.
+Update the controller and shared Mac together. The new camera format uses protocol version 2 for the entire connection. The shared Mac needs Direct. A Mac running Direct or Store, an iPhone, or an iPad can send audio.
 
 1. On the shared Mac, open **ScreenSwoop → Settings → Permissions** or **Share This Mac → Optional microphone and camera**. Turn on **Client microphone**.
 2. If prompted, finish calls and recordings first. Choose **Open Installer…**, complete the installation as an administrator and close Installer. Installing the [Core Audio driver](https://developer.apple.com/documentation/coreaudio/creating-an-audio-server-driver-plug-in) briefly interrupts sound for all users. ScreenSwoop enables the permission when the microphone is ready. **Cancel** in ScreenSwoop cancels the pending permission request, even if you later finish installation.
 3. In a session with the shared Mac unlocked, click or tap the slashed microphone button in the toolbar, or turn on **Session Controls → Share Microphone**. Allow microphone access on the controller if prompted. **Remote Audio** controls playback independently.
 4. On the shared Mac, choose **ScreenSwoop Microphone** in the receiving app and allow the app to use a microphone. For apps that follow the system input, select it in **System Settings → Sound → Input**. ScreenSwoop leaves the existing default untouched. To check the signal, use QuickTime Player’s **New Audio Recording** window, select the virtual microphone and watch the level while speaking.
+
+In **Session Controls → Microphone Input** on a Mac, select a device or leave **Default** selected to follow changes to the system input. A specific selection stays pinned. On iPhone and iPad, the input menu appears during capture when iOS reports available inputs. Switching devices does not require a new connection.
 
 If the device is still missing, open the **…** menu beside **Client microphone** and choose **Set Up…** or **Reload Microphone…** when available. This runs the optional installer again and briefly interrupts audio. Reopen any app that still lists the old inputs. If the driver still fails to load, try restarting the shared Mac.
 
@@ -56,16 +58,16 @@ Other apps with access to this system input can also receive the sound. Share on
 
 ## Share your camera
 
-Use a Direct host build with the [signed camera component](build-and-release.md#2-screenswoop-direct-developer-id--notarization). The controlling Mac, iPhone or iPad needs a client build with **Share Camera**.
+Use a matching controller and Direct host with the [signed camera extension](build-and-release.md#2-screenswoop-direct-developer-id--notarization). The controlling Mac, iPhone or iPad needs a client build with **Share Camera**.
 
-1. On the shared Mac, open **ScreenSwoop → Settings → Permissions** or **Share This Mac → Optional microphone and camera**. Turn on **Client camera**. ScreenSwoop requests activation of its embedded extension or an extension update as needed. Launch Direct from **Applications**.
+1. On the shared Mac, open **ScreenSwoop → Settings → Permissions** or **Share This Mac → Optional microphone and camera**. Turn on **Client camera**. ScreenSwoop requests activation of its embedded extension or an extension update as needed. Launch Direct from **Applications**. This version needs camera extension build 115 or later.
 2. If macOS requests approval, allow **ScreenSwoop Camera** in **Camera Extensions** on macOS 15 or later, or **Privacy & Security** on macOS 14. Return to ScreenSwoop. The permission turns on when the camera is ready. You can cancel pending setup in ScreenSwoop.
-3. With the shared Mac unlocked, click or tap the slashed camera button in the session toolbar, or turn on **Session Controls → Share Camera**. Allow camera access on the controller. Video is sent at up to 640 × 480 and 15 fps. Microphone sharing is independent.
+3. With the shared Mac unlocked, click or tap the slashed camera button in the session toolbar, or turn on **Session Controls → Share Camera**. Allow camera access on the controller. Video is sent at up to 1280 × 720 and 30 fps using H.264. Microphone sharing is independent.
 4. Select **ScreenSwoop Camera** in the remote app. To check video without recording, open QuickTime Player’s **New Movie Recording** window and choose this camera. Other apps with camera access on that Mac may also receive the picture. Only share with a trusted Mac.
 
 If **Share Camera** stays disabled after approval, check the **…** menu beside **Client camera** in **Settings → Permissions**. Choose **Set Up…** if offered. If the device is missing after an update, choose **Manage in System Settings…** and turn ScreenSwoop Camera off, wait five seconds, then turn it back on. If the link opens only the parent page, go to **System Settings → General → Login Items & Extensions → Camera Extensions**. If the host still cannot see the camera, choose **Quit & Reopen…** in ScreenSwoop on the shared Mac. This disconnects viewers. Reconnect when the host is ready.
 
-The camera extension offers 30 fps output to Mac apps such as Photo Booth. The incoming video remains 640 × 480 at up to 15 fps. For a 720p output the extension preserves the image proportions and adds black bars at the sides. If the receiving app was open during an extension update, reopen it and select **ScreenSwoop Camera** again.
+On a Mac, choose **Session Controls → Camera Input** to select a camera that supports 720p at 30 fps. On an iPhone or iPad with both cameras available, use **Flip Camera** in Session Controls or tap the rotate-camera button while sharing. Portrait video keeps its proportions with black bars at the sides. If the receiving app was open during an extension update, reopen it and select **ScreenSwoop Camera** again.
 
 The camera waits with an orange outline until an app opens **ScreenSwoop Camera**. A preview counts, even before recording starts. During capture the icon turns solid red. Closing the last reader stops physical capture and video transmission. Opening the virtual camera again resumes both while sharing remains enabled.
 

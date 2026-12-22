@@ -11,6 +11,8 @@ extension MicrophoneCapture: InputSource {
     }
 }
 
+extension MicrophoneCapture: SelectableInputSource {}
+
 typealias MicrophoneUplink = InputUplink<MicrophoneInputEncoder>
 
 struct MicrophoneInputEncoder: InputEncoder {

@@ -32,6 +32,20 @@ final class MicrophoneCaptureTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testMacExplicitSelectionRejectsVirtualMicrophoneWithoutStartingCapture() async throws {
+        let capture = MicrophoneCapture {
+            XCTFail("Selecting a device must not request permission")
+            return false
+        }
+
+        do {
+            try await capture.selectDevice(id: "xyz.pan1c.remote.microphone")
+            XCTFail("Selection accepted ScreenSwoop’s virtual microphone")
+        } catch {
+            XCTAssertEqual(error as? MicrophoneCaptureError, .virtualMicrophone)
+        }
+    }
+
     func testMacReopenDiscardsLateSamplesAndPreservesStereo() throws {
         let format = MacMicrophoneSamples.format
         let input = try makeSample(format, frames: 512)

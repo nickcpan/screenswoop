@@ -585,3 +585,8 @@
 "Restart this Mac to finish applying changes to the camera extension." = "重新啟動此 Mac，以完成相機延伸功能的變更。";
 "Couldn’t set up the camera extension." = "無法設定相機延伸功能。";
 "Update Camera Extension" = "更新相機延伸功能";
+
+"microphone.device" = "麥克風輸入";
+"camera.device" = "相機輸入";
+"microphone.error.selection" = "無法切換麥克風。請檢查連線後再試。";
+"camera.error.selection" = "無法切換相機。請檢查連線後再試。";

@@ -74,7 +74,8 @@ final class RemoteAudioTests: XCTestCase {
             let statusKeys = devices.flatMap { device in states.map { $0.statusKey(for: device) } }
             let actionKeys = [
                 "camera.share", "camera.stop", "camera.cancel", "camera.error.permission", "camera.off",
-                "microphone.stop", "microphone.cancel", "microphone.off", "microphone.disabled"
+                "microphone.stop", "microphone.cancel", "microphone.off", "microphone.disabled",
+                "camera.device", "microphone.device", "camera.error.selection", "microphone.error.selection"
             ]
             for key in statusKeys + actionKeys {
                 XCTAssertNotEqual(l10n(key), key, "\(language.rawValue) missing \(key)")

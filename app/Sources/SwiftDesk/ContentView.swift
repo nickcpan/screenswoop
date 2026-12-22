@@ -1,4 +1,7 @@
 import AppKit
+import AVFoundation
+import Combine
+import SwiftDeskClient
 import SwiftUI
 
 /// Holds the newest decoded frame and delivers it directly to the Metal renderer.
@@ -81,6 +84,9 @@ struct ContentView: View {
     @State private var connectionRelay = false
     @State private var recordHost = false
     @State private var showsSessionControls = false
+    @State private var sessionControlsHeight: CGFloat?
+    @State private var localMicrophones: [MicrophoneDevice] = []
+    @State private var localCameras: [CameraDevice] = []
     @State private var remoteViewSize: CGSize = .zero
     @State private var viewportTask: Task<Void, Never>?
     @State private var requestedViewport: ViewportRequest?
@@ -435,6 +441,26 @@ struct ContentView: View {
     }
 
     private var sessionControls: some View {
+        // Device menus and translated status messages can make this popover
+        // taller than a laptop's usable screen. Scroll only when needed.
+        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
+        let limit = max(280, (screen?.visibleFrame.height ?? 800) - 110)
+        return ScrollView {
+            sessionControlsForm
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                    sessionControlsHeight = $0
+                }
+        }
+        .frame(width: 332, height: min(sessionControlsHeight ?? limit, limit))
+        .onAppear(perform: refreshLocalMediaDevices)
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
+            .merge(with: NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification))
+            .receive(on: DispatchQueue.main)) { _ in
+                refreshLocalMediaDevices()
+            }
+    }
+
+    private var sessionControlsForm: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(l10n("Session Controls")).font(DeskStyle.sectionTitle)
 
@@ -527,6 +553,23 @@ struct ContentView: View {
                 .toggleStyle(.switch)
                 .disabled(!core.sessionReady || !core.remoteMicrophoneAllowed)
                 .accessibilityHint(l10n(core.microphoneSharing.statusKey(for: "microphone")))
+
+                if core.remoteMicrophoneAllowed {
+                    Picker(l10n("microphone.device"), selection: Binding(
+                        get: { core.sessionMicrophoneID },
+                        set: { core.selectSessionMicrophone(id: $0) }
+                    )) {
+                        Text(l10n("Default")).tag(nil as String?)
+                        ForEach(localMicrophones) { device in
+                            Text(verbatim: device.name).tag(Optional(device.id))
+                        }
+                        if let id = core.sessionMicrophoneID, !localMicrophones.contains(where: { $0.id == id }) {
+                            Text(l10n("Unavailable")).tag(Optional(id))
+                        }
+                    }
+                    .disabled(!core.sessionReady || core.microphoneSharing == .authorizing || core.isSelectingMicrophone)
+                    .accessibilityIdentifier("session.microphone.device")
+                }
                 if let error = core.microphoneError {
                     Text(l10n.message(error))
                         .font(DeskStyle.detail)
@@ -552,6 +595,22 @@ struct ContentView: View {
                 .accessibilityHint(l10n(core.cameraSharing.statusKey(for: "camera")))
                 .accessibilityIdentifier("session.camera.share")
 
+                if core.remoteCameraAllowed {
+                    Picker(l10n("camera.device"), selection: Binding(
+                        get: { core.sessionCameraID },
+                        set: { core.selectSessionCamera(id: $0) }
+                    )) {
+                        Text(l10n("Default")).tag(nil as String?)
+                        ForEach(localCameras) { device in
+                            Text(verbatim: device.name).tag(Optional(device.id))
+                        }
+                        if let id = core.sessionCameraID, !localCameras.contains(where: { $0.id == id }) {
+                            Text(l10n("Unavailable")).tag(Optional(id))
+                        }
+                    }
+                    .disabled(!core.sessionReady || core.cameraSharing == .authorizing || core.isSelectingCamera)
+                    .accessibilityIdentifier("session.camera.device")
+                }
                 Group {
                     if let error = core.cameraError {
                         Text(l10n.message(error)).foregroundStyle(.orange)
@@ -694,6 +753,11 @@ struct ContentView: View {
         .padding(16)
         .frame(width: 332)
         .font(DeskStyle.body)
+    }
+
+    private func refreshLocalMediaDevices() {
+        localMicrophones = SwiftDeskClient.availableMicrophones()
+        localCameras = SwiftDeskClient.availableCameras()
     }
 
     @ViewBuilder

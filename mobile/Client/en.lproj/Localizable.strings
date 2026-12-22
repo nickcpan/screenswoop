@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "Camera sharing was interrupted. Turn it on again when ready.";
 "camera.error.virtual" = "Connect a physical camera and try again.";
 "camera.error.generic" = "Couldn’t share your camera. Check that a camera is connected and try again.";
+
+"camera.flip" = "Flip Camera";
+"camera.front" = "Front";
+"camera.back" = "Back";
+"camera.error.selection" = "Couldn’t switch cameras. Check that the camera is connected and try again.";
+"microphone.device" = "Microphone Input";
+"microphone.defaultInput" = "System Default";
+"microphone.unavailableInput" = "Unavailable";
+"microphone.error.selection" = "Couldn’t switch microphones. Check that the input is connected and try again.";

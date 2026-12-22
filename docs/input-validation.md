@@ -4,7 +4,7 @@ Use a test Mac, a second Mac and an iPhone or iPad. Finish any calls and recordi
 
 ## Prepare the signed builds
 
-- Follow [Direct signing and notarization](build-and-release.md#2-screenswoop-direct-developer-id--notarization). The Direct App ID needs **System Extension** and its own Developer ID profile in `DIRECT_PROFILE`. Use matching clients from the same revision.
+- Follow [Direct signing and notarization](build-and-release.md#2-screenswoop-direct-developer-id--notarization). The Direct App ID needs **System Extension** and its own Developer ID profile in `DIRECT_PROFILE`. Use matching clients from the same revision. Protocol version 2 requires both endpoints to be updated, and the 720p writer requires extension build 115 or later.
 - On the build Mac run `./scripts/test-direct-dmg.sh /path/to/ScreenSwoop.dmg` on the universal, notarized image. Keep a second signed build with a higher app version for the update test. To exercise replacement, increment the extension’s own build in `driver/camera/Info.plist` for the second build. Use a separate test build for a same-extension update.
 - Start with a clean installation. If an earlier development build left **ScreenSwoop Camera.app** on the mini, deactivate that extension using the earlier build before removing the old helper. Drag **ScreenSwoop.app** into **Applications** from the DMG. Open it there. Check that no second application is installed and both input permissions start off.
 
@@ -15,6 +15,12 @@ Use a test Mac, a second Mac and an iPhone or iPad. Finish any calls and recordi
 3. Enable both on the viewer. With no readers open, expect orange standby. Open QuickTime Player’s **New Movie Recording** and select both ScreenSwoop inputs. Check the preview, level meter and red indicators. Close the window and check that the physical devices stop. Check a second reader such as Photo Booth too.
 4. With both inputs active, revoke just one on the mini. Verify the other continues, the session stays connected and the revoked input goes silent or black. Re-enable it and check that the controller must explicitly start sharing again.
 5. Try a second viewer, lock and unlock the mini, reconnect, and background the mobile app. A second viewer must not take the first viewer’s grant. Sharing must stay off after loss of the grant. Repeat a capture over the relay as well as direct QUIC.
+
+## Check device switching and video
+
+- On a controlling Mac, select a microphone and camera in **Session Controls**. Confirm the preview and meter change without a reconnect. Switch the system input while **Default** is selected, then repeat with a pinned microphone. Disconnect a pinned USB device and check it never silently switches to another input.
+- On iPhone and iPad, switch between front and back cameras during standby and capture. Rotate the device. Check that vertical video keeps its proportions. Try switching to and from a headset in **Microphone Input** while the level meter is active. Check the audio path after the last reader closes and reopens.
+- On the mini, check that the virtual device publishes 1280 × 720 at 30 fps. A compatible client should show fresh motion after a switch, with no persistent freeze or stale picture. Repeat at reduced bandwidth, then stop sharing and confirm black output. See the [loopback checks](build-and-release.md#2-screenswoop-direct-developer-id--notarization) for a synthetic source.
 
 ## Update and remove
 

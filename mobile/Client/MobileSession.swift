@@ -199,9 +199,34 @@ final class MobileSession: ObservableObject {
     @Published private(set) var cameraAllowed = false
     @Published private(set) var cameraSharing = SessionMediaSharingState.off
     @Published private(set) var cameraError: String?
+    @Published private(set) var cameraID: String?
+    @Published private(set) var cameraDevices: [CameraDevice] = []
+    @Published private(set) var isFlippingCamera = false
+
+    var canFlipCamera: Bool {
+        cameraAllowed && phase == .viewing && cameraSharing != .authorizing && !isFlippingCamera
+            && Self.otherCameraID(current: cameraID, devices: cameraDevices) != nil
+    }
+
+    var cameraPosition: CameraDevice.Position {
+        cameraDevices.first { $0.id == cameraID }?.position
+            ?? cameraDevices.first { $0.position == .front }?.position
+            ?? cameraDevices.first?.position
+            ?? .unspecified
+    }
+
+    static func otherCameraID(current: String?, devices: [CameraDevice]) -> String? {
+        guard let front = devices.first(where: { $0.position == .front }),
+              let back = devices.first(where: { $0.position == .back }) else { return nil }
+        let currentPosition = devices.first { $0.id == current }?.position ?? .front
+        return currentPosition == .back ? front.id : back.id
+    }
     @Published private(set) var microphoneAllowed = false
     @Published private(set) var microphoneSharing = SessionMediaSharingState.off
     @Published private(set) var microphoneError: String?
+    @Published private(set) var microphoneID: String?
+    @Published private(set) var microphoneDevices: [MicrophoneDevice] = []
+    @Published private(set) var isSelectingMicrophone = false
     @Published private(set) var audioEnabled = true
     @Published private(set) var supportsFocus = false
     @Published private(set) var displayLayout = RemoteDisplayLayout()
@@ -658,6 +683,11 @@ final class MobileSession: ObservableObject {
         phase = .viewing
     }
 
+    func simulateCameraSharingForTesting(_ state: SessionMediaSharingState, devices: [CameraDevice]) {
+        cameraDevices = devices
+        cameraSharing = state
+    }
+
     func simulateFrameForTesting(_ image: CGImage) {
         let frame = MobileFrame(image: image, desktopSize: CGSize(width: image.width, height: image.height),
                                 display: displayLayout.current, displayRevision: displayLayout.revision)
@@ -684,6 +714,8 @@ final class MobileSession: ObservableObject {
     private func teardownActiveClient() {
         stopCamera()
         cameraAllowed = false
+        cameraID = nil
+        cameraDevices = []
         cameraError = nil
         stopMicrophone()
         microphoneAllowed = false
@@ -777,6 +809,7 @@ final class MobileSession: ObservableObject {
     private func applyHostInputAvailability(_ availability: HostInputAvailability) {
         if cameraAllowed != availability.camera {
             if !availability.camera { stopCamera() }
+            cameraDevices = availability.camera ? SwiftDeskClient.availableCameras() : []
             cameraError = nil
             cameraAllowed = availability.camera
         }
@@ -784,6 +817,30 @@ final class MobileSession: ObservableObject {
             if !availability.microphone { stopMicrophone() }
             microphoneError = nil
             microphoneAllowed = availability.microphone
+        }
+    }
+
+    func flipCamera() {
+        guard !inBackground, canFlipCamera,
+              let id = Self.otherCameraID(current: cameraID, devices: cameraDevices) else { return }
+        cameraError = nil
+        guard let request = cameraRequest, let client = activeClient else {
+            cameraID = id
+            return
+        }
+        isFlippingCamera = true
+        Task { @MainActor [weak self] in
+            guard let self, self.cameraRequest == request else { return }
+            do {
+                try await client.selectCamera(id: id)
+                guard self.cameraRequest == request else { return }
+                self.cameraID = id
+                self.isFlippingCamera = false
+            } catch {
+                guard self.cameraRequest == request else { return }
+                self.isFlippingCamera = false
+                self.cameraError = String(localized: "camera.error.selection")
+            }
         }
     }
 
@@ -799,10 +856,11 @@ final class MobileSession: ObservableObject {
         let request = UUID()
         cameraRequest = request
         cameraSharing = .authorizing
+        let selectedID = cameraID
         cameraStartTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
-                try await client.startCamera(onActivityChanged: { [weak self] _ in
+                try await client.startCamera(cameraID: selectedID, onActivityChanged: { [weak self] _ in
                     Task { @MainActor in
                         guard let self, self.cameraRequest == request,
                               self.cameraSharing != .authorizing, let client = self.activeClient else { return }
@@ -826,6 +884,7 @@ final class MobileSession: ObservableObject {
         cameraStartTask?.cancel()
         cameraStartTask = nil
         activeClient?.stopCamera()
+        isFlippingCamera = false
         cameraSharing = .off
     }
 
@@ -849,6 +908,33 @@ final class MobileSession: ObservableObject {
         }
     }
 
+    func refreshMicrophoneDevices() {
+        microphoneDevices = microphoneSharing.isCapturing ? SwiftDeskClient.availableMicrophones() : []
+    }
+
+    func selectMicrophone(id: String?) {
+        guard !inBackground, phase == .viewing, microphoneAllowed, microphoneSharing.isCapturing,
+              !isSelectingMicrophone, id != microphoneID, let request = microphoneRequest,
+              let client = activeClient else { return }
+        microphoneError = nil
+        isSelectingMicrophone = true
+        Task { @MainActor [weak self] in
+            guard let self, self.microphoneRequest == request else { return }
+            do {
+                try await client.selectMicrophone(id: id)
+                guard self.microphoneRequest == request else { return }
+                self.microphoneID = id
+                self.isSelectingMicrophone = false
+                self.refreshMicrophoneDevices()
+            } catch {
+                guard self.microphoneRequest == request else { return }
+                self.isSelectingMicrophone = false
+                self.microphoneError = String(localized: "microphone.error.selection")
+                self.refreshMicrophoneDevices()
+            }
+        }
+    }
+
     func setMicrophoneEnabled(_ enabled: Bool) {
         microphoneError = nil
         if !enabled {
@@ -869,6 +955,7 @@ final class MobileSession: ObservableObject {
                         guard let self, self.microphoneRequest == request,
                               self.microphoneSharing != .authorizing, let client = self.activeClient else { return }
                         self.microphoneSharing = client.isMicrophoneCapturing ? .capturing : .waiting
+                        self.refreshMicrophoneDevices()
                     }
                 }, onFailure: { [weak self] error in
                     Task { @MainActor in self?.handleMicrophoneFailure(error, request: request) }
@@ -876,6 +963,7 @@ final class MobileSession: ObservableObject {
                 guard let self, self.microphoneRequest == request else { return }
                 self.microphoneStartTask = nil
                 self.microphoneSharing = client.isMicrophoneCapturing ? .capturing : .waiting
+                self.refreshMicrophoneDevices()
             } catch {
                 self?.handleMicrophoneFailure(error, request: request)
             }
@@ -889,6 +977,9 @@ final class MobileSession: ObservableObject {
         microphoneStartTask = nil
         activeClient?.stopMicrophone()
         microphoneSharing = .off
+        microphoneID = nil
+        isSelectingMicrophone = false
+        microphoneDevices = []
     }
 
     private func handleMicrophoneFailure(_ error: Error, request: UUID) {

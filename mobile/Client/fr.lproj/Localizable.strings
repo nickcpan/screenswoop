@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "Le partage de la caméra a été interrompu. Réactivez-le quand vous êtes prêt.";
 "camera.error.virtual" = "Connectez une caméra physique, puis réessayez.";
 "camera.error.generic" = "Impossible de partager la caméra. Vérifiez qu’une caméra est connectée, puis réessayez.";
+
+"camera.flip" = "Changer de caméra";
+"camera.front" = "Avant";
+"camera.back" = "Arrière";
+"camera.error.selection" = "Impossible de changer de caméra. Vérifiez sa connexion et réessayez.";
+"microphone.device" = "Entrée microphone";
+"microphone.defaultInput" = "Réglage système";
+"microphone.unavailableInput" = "Indisponible";
+"microphone.error.selection" = "Impossible de changer de microphone. Vérifiez sa connexion et réessayez.";

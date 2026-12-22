@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "摄像头共享已中断。准备好后可重新开启。";
 "camera.error.virtual" = "请连接实体摄像头，然后重试。";
 "camera.error.generic" = "无法共享摄像头。请确认摄像头已连接，然后重试。";
+
+"camera.flip" = "翻转摄像头";
+"camera.front" = "前置";
+"camera.back" = "后置";
+"camera.error.selection" = "无法切换摄像头。请检查连接后重试。";
+"microphone.device" = "麦克风输入";
+"microphone.defaultInput" = "系统默认";
+"microphone.unavailableInput" = "不可用";
+"microphone.error.selection" = "无法切换麦克风。请检查连接后重试。";

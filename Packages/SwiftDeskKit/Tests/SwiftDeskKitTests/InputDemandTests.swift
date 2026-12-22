@@ -213,6 +213,123 @@ final class InputDemandTests: XCTestCase {
         defer { observer.cancel() }
         await fulfillment(of: [delivered], timeout: 2)
     }
+
+    func testSelectionFailureIsReportedAfterSharingStops() async throws {
+        let selectionStarted = expectation(description: "Device selection reached the active source")
+        let source = BlockingSelectableMicrophone(selectionStarted: selectionStarted)
+        let uplink = try await startSelectableMicrophone(source, replacement: TestMicrophone())
+        defer { uplink.stop() }
+
+        let selection = Task { try await uplink.selectDevice(id: "replacement") }
+        await fulfillment(of: [selectionStarted], timeout: 2)
+        uplink.stop()
+        source.rejectSelection()
+
+        do {
+            try await selection.value
+            XCTFail("A failed switch reported success after the grant stopped")
+        } catch BlockingSelectableMicrophone.SelectionError.rejected {
+        }
+        XCTAssertFalse(uplink.isCapturing)
+    }
+
+    func testRetiringOldCapturePreservesPendingSelectionForNextReader() async throws {
+        let selectionStarted = expectation(description: "Device selection reached the active source")
+        let source = BlockingSelectableMicrophone(selectionStarted: selectionStarted)
+        let replacement = TestMicrophone()
+        let uplink = try await startSelectableMicrophone(source, replacement: replacement)
+        defer { uplink.stop() }
+
+        let selection = Task { try await uplink.selectDevice(id: "replacement") }
+        await fulfillment(of: [selectionStarted], timeout: 2)
+        uplink.receive(.standby)
+        source.rejectSelection()
+
+        try await selection.value
+        XCTAssertFalse(uplink.isCapturing)
+        XCTAssertFalse(replacement.didStart)
+        uplink.receive(.ready(mediaGeneration: 2))
+        try await waitFor("Replacement device did not start") { replacement.isActive }
+    }
+
+    private func startSelectableMicrophone(
+        _ source: BlockingSelectableMicrophone, replacement: TestMicrophone
+    ) async throws -> MicrophoneUplink {
+        let tunnel = RecordingTunnel()
+        let uplink = MicrophoneUplink(
+            generation: 5, tunnel: tunnel, makeSource: { source },
+            makeSelectableSource: { id in
+                if id == "replacement" { return replacement }
+                return source
+            },
+            onActivityChanged: { _ in }, onFailure: { _ in XCTFail() }
+        )
+        let request = Task { try await uplink.start() }
+        try await waitFor("Missing sharing request") { tunnel.count(.control) == 1 }
+        uplink.receive(.ready(mediaGeneration: 1))
+        try await request.value
+        XCTAssertTrue(uplink.isCapturing)
+        return uplink
+    }
+
+    func testCameraSelectionPersistsAcrossDemandAndUpdatesActiveSource() async throws {
+        let tunnel = RecordingTunnel()
+        let front = TestCamera()
+        let back = TestCamera()
+        let uplink = CameraUplink(
+            generation: 3, tunnel: tunnel, makeSource: { front },
+            makeSelectableSource: { $0 == "back" ? back : front }, selectedDeviceID: "front",
+            onActivityChanged: { _ in }, onFailure: { _ in XCTFail() }
+        )
+        defer { uplink.stop() }
+        let request = Task { try await uplink.start() }
+        try await waitFor("Missing sharing request") { tunnel.count(.control) == 1 }
+        uplink.receive(.standby)
+        try await request.value
+        try await uplink.selectDevice(id: "back")
+        XCTAssertFalse(front.didStart)
+        XCTAssertFalse(back.didStart)
+
+        uplink.receive(.ready(mediaGeneration: 1))
+        try await waitFor("Selected camera did not start") { back.isActive }
+        try await uplink.selectDevice(id: "front")
+        XCTAssertEqual(back.deviceID, "front")
+        XCTAssertFalse(front.didStart)
+
+        uplink.receive(.standby)
+        XCTAssertFalse(back.isActive)
+        uplink.receive(.ready(mediaGeneration: 2))
+        try await waitFor("Camera selection was lost in standby") { front.isActive }
+    }
+}
+
+private final class BlockingSelectableMicrophone: InputSource, SelectableInputSource, @unchecked Sendable {
+    enum SelectionError: Error { case rejected }
+
+    private let selectionStarted: XCTestExpectation
+    private let selectionGate = AsyncStream.makeStream(of: Void.self)
+
+    init(selectionStarted: XCTestExpectation) {
+        self.selectionStarted = selectionStarted
+    }
+
+    func authorize() async throws {}
+
+    func start(onFrame: @escaping @Sendable ([Float]) -> Void,
+               onFailure: @escaping @Sendable (Error) -> Void) async throws {}
+
+    func selectDevice(id: String?) async throws {
+        selectionStarted.fulfill()
+        var iterator = selectionGate.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        throw SelectionError.rejected
+    }
+
+    func rejectSelection() {
+        selectionGate.continuation.finish()
+    }
+
+    func stop() {}
 }
 
 /// Counts actual media sends, independent of what a host decoder might discard.

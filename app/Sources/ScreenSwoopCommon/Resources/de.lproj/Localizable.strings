@@ -585,3 +585,8 @@
 "Restart this Mac to finish applying changes to the camera extension." = "Starte diesen Mac neu, um die Änderungen an der Kameraerweiterung abzuschließen.";
 "Couldn’t set up the camera extension." = "Die Kameraerweiterung konnte nicht eingerichtet werden.";
 "Update Camera Extension" = "Kameraerweiterung aktualisieren";
+
+"microphone.device" = "Mikrofoneingang";
+"camera.device" = "Kameraeingang";
+"microphone.error.selection" = "Das Mikrofon konnte nicht gewechselt werden. Prüfe die Verbindung und versuche es erneut.";
+"camera.error.selection" = "Die Kamera konnte nicht gewechselt werden. Prüfe die Verbindung und versuche es erneut.";

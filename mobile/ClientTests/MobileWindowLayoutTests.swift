@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftDeskCore
+import SwiftDeskClient
 import XCTest
 @testable import ScreenSwoop
 
@@ -44,6 +45,38 @@ final class MobileWindowLayoutTests: XCTestCase {
         session.simulateDisplayListForTesting([main], inputAllowed: true, mediaAvailability: .init(camera: true))
         XCTAssertTrue(mic.isHidden)
         XCTAssertFalse(camera.isHidden)
+    }
+
+    func testFlipButtonFitsAtNarrowWidthAndHidesWhenSharingStops() async throws {
+        let session = MobileSession()
+        let controller = RemoteDesktopController(session: session, prefs: MobilePreferences())
+        let view = try XCTUnwrap(controller.view)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 560)
+        let devices = [CameraDevice(id: "front", name: "Front", position: .front),
+                       CameraDevice(id: "back", name: "Back", position: .back)]
+        session.simulateDisplayListForTesting([], inputAllowed: true,
+                                              mediaAvailability: .init(microphone: true, camera: true))
+        let flip = try XCTUnwrap(descendants(of: view, type: UIButton.self).first {
+            $0.accessibilityIdentifier == "session.camera.flip.toolbar"
+        })
+        XCTAssertTrue(flip.isHidden)
+        session.simulateCameraSharingForTesting(.waiting, devices: devices)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        view.layoutIfNeeded()
+        XCTAssertFalse(flip.isHidden)
+        XCTAssertTrue(flip.isEnabled)
+        XCTAssertFalse(flip.bounds.isEmpty)
+        XCTAssertTrue(view.bounds.contains(flip.convert(flip.bounds, to: view)))
+        flip.sendActions(for: .touchUpInside)
+        XCTAssertEqual(session.cameraPosition, .back)
+        XCTAssertEqual(session.cameraSharing, .waiting)
+        session.simulateCameraSharingForTesting(.off, devices: devices)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertTrue(flip.isHidden)
     }
 
     func testLockScreenOpensSecureKeyboardOncePerLockAndClosesOnUnlock() async throws {

@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "Die Kamerafreigabe wurde unterbrochen. Schalte sie wieder ein, wenn du bereit bist.";
 "camera.error.virtual" = "Schließe eine physische Kamera an und versuche es erneut.";
 "camera.error.generic" = "Die Kamera konnte nicht geteilt werden. Prüfe, ob eine Kamera angeschlossen ist, und versuche es erneut.";
+
+"camera.flip" = "Kamera wechseln";
+"camera.front" = "Vorne";
+"camera.back" = "Hinten";
+"camera.error.selection" = "Die Kamera konnte nicht gewechselt werden. Prüfe die Verbindung und versuche es erneut.";
+"microphone.device" = "Mikrofoneingang";
+"microphone.defaultInput" = "Systemstandard";
+"microphone.unavailableInput" = "Nicht verfügbar";
+"microphone.error.selection" = "Das Mikrofon konnte nicht gewechselt werden. Prüfe die Verbindung und versuche es erneut.";

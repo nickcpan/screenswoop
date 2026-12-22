@@ -32,6 +32,11 @@ public enum MicrophoneCaptureError: LocalizedError {
     }
 }
 
+public struct MicrophoneDevice: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+}
+
 /// Captures the selected local input only after an explicit start.
 public final class MicrophoneCapture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "xyz.pan1c.remote.microphone.control", qos: .userInitiated)
@@ -39,11 +44,15 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private let requestLock = NSLock()
     private let permission: @Sendable () async -> Bool
     private var request: UUID?
+    private var route: UUID?
+    private var routeMuted = false
 
     // Owned by the control queue.
     private var active: UUID?
     private var pipeline: MicrophonePipeline?
     private var observers: [NSObjectProtocol] = []
+    private var preferredDeviceID: String?
+    private var rebuildRoute: ((String?) throws -> Void)?
     #if os(macOS)
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var session: AVCaptureSession?
@@ -51,6 +60,49 @@ public final class MicrophoneCapture: @unchecked Sendable {
     #else
     private var engine: AVAudioEngine?
     #endif
+
+    static func availableDevices() -> [MicrophoneDevice] {
+        #if os(macOS)
+        return AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
+            .devices.filter { $0.isConnected && !isLoopback($0.uniqueID) }
+            .map { MicrophoneDevice(id: $0.uniqueID, name: $0.localizedName) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        #else
+        return MobileAudioSession.shared.availableCaptureDevices()
+        #endif
+    }
+
+    convenience init(deviceID: String?) {
+        self.init()
+        preferredDeviceID = deviceID
+    }
+
+    func selectDevice(id: String?) async throws {
+        try Task.checkCancellation()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                continuation.resume(with: Result {
+                    guard self.preferredDeviceID != id else { return }
+                    #if os(macOS)
+                    if id == nil, self.active != nil {
+                        _ = try Self.inputDevice(Self.defaultInputDevice())
+                    } else {
+                        try Self.validateSelection(id)
+                    }
+                    #else
+                    if let id, let active = self.active {
+                        try MobileAudioSession.shared.validateCaptureDevice(id, capture: active)
+                    }
+                    #endif
+                    if let rebuildRoute = self.rebuildRoute {
+                        try rebuildRoute(id)
+                    } else {
+                        self.preferredDeviceID = id
+                    }
+                })
+            }
+        }
+    }
 
     public convenience init() {
         self.init(permission: { await Self.requestPermission() })
@@ -123,6 +175,20 @@ public final class MicrophoneCapture: @unchecked Sendable {
         requestLock.withLock { request == id }
     }
 
+    private func isCurrent(_ id: UUID, route: UUID) -> Bool {
+        requestLock.withLock { request == id && self.route == route }
+    }
+
+    private func canDeliver(_ id: UUID, route: UUID) -> Bool {
+        requestLock.withLock { request == id && self.route == route && !routeMuted }
+    }
+
+    private func muteRoute(_ id: UUID, route: UUID) {
+        requestLock.withLock {
+            if request == id, self.route == route { routeMuted = true }
+        }
+    }
+
     private func cancel(_ id: UUID) {
         requestLock.withLock {
             if request == id { request = nil }
@@ -151,24 +217,59 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private func startOnQueue(
         _ id: UUID,
         onPCM: @escaping @Sendable ([Float]) -> Void,
-        onFailure: @escaping @Sendable (Error) -> Void
+        onFailure: @escaping @Sendable (Error) -> Void,
+        preserveAudioSession: Bool = false,
+        allowsLateDefaultRouteChange: Bool = false
     ) throws {
         guard isCurrent(id) else { throw CancellationError() }
-        teardownOnQueue()
+        teardownOnQueue(preserveAudioSession: preserveAudioSession)
         active = id
+        let route = UUID()
+        requestLock.withLock {
+            self.route = route
+            routeMuted = false
+        }
 
         let reportFailure: @Sendable (Error) -> Void = { [weak self] error in
             guard let self else { return }
             self.queue.async {
-                guard self.active == id, self.isCurrent(id) else { return }
-                self.teardownOnQueue()
-                // If stop won the race, suppress this notification.
-                let notify = self.requestLock.withLock {
-                    guard self.request == id else { return false }
-                    self.request = nil
-                    return true
+                guard self.isCurrent(id, route: route) else { return }
+                self.failOnQueue(id, error: error, onFailure: onFailure)
+            }
+        }
+
+        rebuildRoute = { [weak self] selectedID in
+            guard let self, self.isCurrent(id) else { throw CancellationError() }
+            let previousID = self.preferredDeviceID
+            let clearsPreference = previousID != nil && selectedID == nil
+            self.preferredDeviceID = selectedID
+            do {
+                do {
+                    try self.startOnQueue(
+                        id, onPCM: onPCM, onFailure: onFailure, preserveAudioSession: true,
+                        allowsLateDefaultRouteChange: clearsPreference
+                    )
+                } catch MicrophoneCaptureError.routeChanged where clearsPreference {
+                    try self.startOnQueue(
+                        id, onPCM: onPCM, onFailure: onFailure, preserveAudioSession: true,
+                        allowsLateDefaultRouteChange: true
+                    )
                 }
-                if notify { onFailure(error) }
+            } catch let switchError {
+                self.preferredDeviceID = previousID
+                if selectedID == previousID {
+                    self.failOnQueue(id, error: switchError, onFailure: onFailure)
+                } else {
+                    do {
+                        try self.startOnQueue(
+                            id, onPCM: onPCM, onFailure: onFailure, preserveAudioSession: true,
+                            allowsLateDefaultRouteChange: selectedID != nil && previousID == nil
+                        )
+                    } catch {
+                        self.failOnQueue(id, error: error, onFailure: onFailure)
+                    }
+                }
+                throw switchError
             }
         }
 
@@ -176,9 +277,9 @@ public final class MicrophoneCapture: @unchecked Sendable {
         #if os(macOS)
         // Pin a capture session to the selected device. Installing an engine tap
         // with a stale format during a headset switch can raise an NSException.
-        let device = try Self.defaultInputDevice()
-        guard let microphone = AVCaptureDevice(uniqueID: device), microphone.isConnected,
-              microphone.hasMediaType(.audio) else { throw MicrophoneCaptureError.unavailable }
+        let preferredDeviceID = self.preferredDeviceID
+        let device = try preferredDeviceID ?? Self.defaultInputDevice()
+        let microphone = try Self.inputDevice(device)
         let input = try AVCaptureDeviceInput(device: microphone)
         let session = AVCaptureSession()
         let output = AVCaptureAudioDataOutput()
@@ -192,27 +293,60 @@ public final class MicrophoneCapture: @unchecked Sendable {
         let format = MacMicrophoneSamples.format
         output.audioSettings = format.settings
         self.session = session
+        let reportRouteLoss: @Sendable (MicrophoneCaptureError) -> Void = { [weak self] error in
+            guard preferredDeviceID == nil, let self else {
+                reportFailure(error)
+                return
+            }
+            // Core Audio may publish the replacement default just after AVFoundation
+            // reports the old route lost. Give the default-device listener that window.
+            self.muteRoute(id, route: route)
+            self.queue.asyncAfter(deadline: .now() + .milliseconds(150)) {
+                guard self.isCurrent(id, route: route) else { return }
+                if (try? Self.defaultInputDevice()) != device {
+                    try? self.rebuildRoute?(nil)
+                } else {
+                    reportFailure(error)
+                }
+            }
+        }
         observers.append(center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: microphone, queue: nil) { _ in
-            reportFailure(MicrophoneCaptureError.routeChanged)
+            reportRouteLoss(.routeChanged)
         })
         for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
             observers.append(center.addObserver(forName: name, object: session, queue: nil) { _ in
-                reportFailure(MicrophoneCaptureError.interrupted)
+                reportRouteLoss(.interrupted)
             })
         }
-        let listener: AudioObjectPropertyListenerBlock = { _, _ in
-            if (try? Self.defaultInputDevice()) != device {
-                reportFailure(MicrophoneCaptureError.routeChanged)
+        if preferredDeviceID == nil {
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                guard let self, self.isCurrent(id, route: route),
+                      (try? Self.defaultInputDevice()) != device else { return }
+                try? self.rebuildRoute?(nil)
+            }
+            var address = Self.inputDeviceAddress
+            guard AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr
+            else { throw MicrophoneCaptureError.unavailable }
+            deviceListener = listener
+        }
+        #else
+        let coordinator = MobileAudioSession.shared
+        if !preserveAudioSession { try coordinator.beginCapture(id) }
+        let session = AVAudioSession.sharedInstance()
+        let preferredDeviceID = self.preferredDeviceID
+        try coordinator.setCaptureDevice(preferredDeviceID, capture: id)
+        var currentInputs = session.currentRoute.inputs.map(\.uid)
+        if preferredDeviceID != nil || allowsLateDefaultRouteChange {
+            // Preferred input changes can take time to become the active route.
+            let deadline = ContinuousClock.now + .milliseconds(500)
+            while preferredDeviceID.map({ !currentInputs.contains($0) }) ?? currentInputs.isEmpty {
+                guard isCurrent(id, route: route) else { throw CancellationError() }
+                guard ContinuousClock.now < deadline else { throw MicrophoneCaptureError.routeChanged }
+                Thread.sleep(forTimeInterval: 0.02)
+                currentInputs = session.currentRoute.inputs.map(\.uid)
             }
         }
-        var address = Self.inputDeviceAddress
-        guard AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr
-        else { throw MicrophoneCaptureError.unavailable }
-        deviceListener = listener
-        #else
-        try MobileAudioSession.shared.beginCapture(id)
-        let session = AVAudioSession.sharedInstance()
-        let inputUIDs = session.currentRoute.inputs.map(\.uid)
+        let inputUIDs = currentInputs
         guard !inputUIDs.isEmpty else { throw MicrophoneCaptureError.unavailable }
 
         let engine = AVAudioEngine()
@@ -232,8 +366,23 @@ public final class MicrophoneCapture: @unchecked Sendable {
                 )
             }
         }
+        let lateRouteDeadline = ContinuousClock.now + .seconds(1)
+        let reportRouteChange: @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            self.muteRoute(id, route: route)
+            guard allowsLateDefaultRouteChange, ContinuousClock.now < lateRouteDeadline else {
+                reportFailure(MicrophoneCaptureError.routeChanged)
+                return
+            }
+            // Clearing the preferred input can publish the default route after
+            // the first engine has already opened.
+            self.queue.asyncAfter(deadline: .now() + .milliseconds(100)) {
+                guard self.isCurrent(id, route: route) else { return }
+                try? self.rebuildRoute?(nil)
+            }
+        }
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in
-            reportFailure(MicrophoneCaptureError.routeChanged)
+            reportRouteChange()
         })
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) { note in
             if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
@@ -242,7 +391,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { _ in
             if session.currentRoute.inputs.map(\.uid) != inputUIDs {
-                reportFailure(MicrophoneCaptureError.routeChanged)
+                reportRouteChange()
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { _ in
@@ -257,7 +406,12 @@ public final class MicrophoneCapture: @unchecked Sendable {
         let pipeline = try MicrophonePipeline(
             nativeFormat: format,
             onPCM: { [weak self] samples in
-                guard self?.isCurrent(id) == true else { return }
+                guard self?.canDeliver(id, route: route) == true else { return }
+                #if os(iOS)
+                if let preferredDeviceID, !session.currentRoute.inputs.contains(where: { $0.uid == preferredDeviceID }) {
+                    return
+                }
+                #endif
                 onPCM(samples)
             },
             onFailure: reportFailure
@@ -267,9 +421,9 @@ public final class MicrophoneCapture: @unchecked Sendable {
         let samples = try MacMicrophoneSamples(receive: pipeline.receive, onFailure: reportFailure)
         self.samples = samples
         output.setSampleBufferDelegate(samples, queue: samples.queue)
-        guard try Self.defaultInputDevice() == device else { throw MicrophoneCaptureError.routeChanged }
+        guard try preferredDeviceID != nil || Self.defaultInputDevice() == device else { throw MicrophoneCaptureError.routeChanged }
         session.startRunning()
-        guard session.isRunning, microphone.isConnected, try Self.defaultInputDevice() == device
+        guard session.isRunning, microphone.isConnected, try preferredDeviceID != nil || Self.defaultInputDevice() == device
         else { throw MicrophoneCaptureError.routeChanged }
         #else
         input.installTap(onBus: 0, bufferSize: 512, format: nil) { buffer, _ in
@@ -283,7 +437,20 @@ public final class MicrophoneCapture: @unchecked Sendable {
         pipeline.enable()
     }
 
-    private func teardownOnQueue() {
+    private func failOnQueue(_ id: UUID, error: Error, onFailure: @Sendable (Error) -> Void) {
+        teardownOnQueue()
+        // If stop won the race, suppress this notification.
+        let notify = requestLock.withLock {
+            guard request == id else { return false }
+            request = nil
+            return true
+        }
+        if notify { onFailure(error) }
+    }
+
+    private func teardownOnQueue(preserveAudioSession: Bool = false) {
+        requestLock.withLock { route = nil }
+        rebuildRoute = nil
         pipeline?.stop()
         pipeline = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -306,7 +473,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
             engine.inputNode.removeTap(onBus: 0)
             self.engine = nil
         }
-        if let active { MobileAudioSession.shared.endCapture(active) }
+        if !preserveAudioSession, let active { MobileAudioSession.shared.endCapture(active) }
         #endif
         active = nil
     }
@@ -334,10 +501,25 @@ public final class MicrophoneCapture: @unchecked Sendable {
               let uid
         else { throw MicrophoneCaptureError.unavailable }
         let identifier = uid.takeRetainedValue() as String
-        guard identifier != "xyz.pan1c.remote.microphone" else {
+        guard !isLoopback(identifier) else {
             throw MicrophoneCaptureError.virtualMicrophone
         }
         return identifier
+    }
+
+    static func validateSelection(_ id: String?) throws {
+        if let id { _ = try inputDevice(id) }
+    }
+
+    private static func inputDevice(_ id: String) throws -> AVCaptureDevice {
+        guard !isLoopback(id) else { throw MicrophoneCaptureError.virtualMicrophone }
+        guard let device = AVCaptureDevice(uniqueID: id), device.isConnected, device.hasMediaType(.audio)
+        else { throw MicrophoneCaptureError.unavailable }
+        return device
+    }
+
+    private static func isLoopback(_ id: String) -> Bool {
+        id == "xyz.pan1c.remote.microphone"
     }
     #endif
 }
@@ -384,7 +566,35 @@ public final class MobileAudioSession: @unchecked Sendable {
     fileprivate func endCapture(_ id: UUID) {
         lock.withLock {
             guard capture.remove(id) != nil, capture.isEmpty else { return }
+            if session.preferredInput != nil { try? session.setPreferredInput(nil) }
             if playback.isEmpty { deactivate() } else { try? activate(capturing: false) }
+        }
+    }
+
+    fileprivate func availableCaptureDevices() -> [MicrophoneDevice] {
+        lock.withLock {
+            guard !capture.isEmpty else { return [] }
+            return (session.availableInputs ?? []).map { MicrophoneDevice(id: $0.uid, name: $0.portName) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+
+    fileprivate func validateCaptureDevice(_ uid: String, capture id: UUID) throws {
+        try lock.withLock {
+            guard capture == [id], session.availableInputs?.contains(where: { $0.uid == uid }) == true
+            else { throw MicrophoneCaptureError.unavailable }
+        }
+    }
+
+    fileprivate func setCaptureDevice(_ uid: String?, capture id: UUID) throws {
+        try lock.withLock {
+            if let uid {
+                guard capture == [id], let port = session.availableInputs?.first(where: { $0.uid == uid })
+                else { throw MicrophoneCaptureError.unavailable }
+                if session.preferredInput?.uid != uid { try session.setPreferredInput(port) }
+            } else if capture == [id], session.preferredInput != nil {
+                try session.setPreferredInput(nil)
+            }
         }
     }
 

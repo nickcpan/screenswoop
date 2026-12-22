@@ -255,9 +255,13 @@ public final class CoreClient: ObservableObject {
     @Published private(set) var remoteAudioAllowed = true
     @Published private(set) var remoteCameraAllowed = false
     @Published private(set) var cameraSharing = SessionMediaSharingState.off
+    @Published private(set) var sessionCameraID: String?
+    @Published private(set) var isSelectingCamera = false
     @Published var cameraError: LocalizedMessage?
     @Published private(set) var remoteMicrophoneAllowed = false
     @Published private(set) var microphoneSharing = SessionMediaSharingState.off
+    @Published private(set) var sessionMicrophoneID: String?
+    @Published private(set) var isSelectingMicrophone = false
     @Published var microphoneError: LocalizedMessage?
     @Published private(set) var remoteClipboardAllowed = true
     @Published private(set) var remoteFileTransferAllowed = true
@@ -1005,9 +1009,11 @@ public final class CoreClient: ObservableObject {
     private func clearSession() {
         stopSessionCamera()
         remoteCameraAllowed = false
+        sessionCameraID = nil
         cameraError = nil
         stopSessionMicrophone()
         remoteMicrophoneAllowed = false
+        sessionMicrophoneID = nil
         microphoneError = nil
         firstFrameTask?.cancel()
         firstFrameTask = nil
@@ -1135,6 +1141,30 @@ public final class CoreClient: ObservableObject {
         }
     }
 
+    func selectSessionCamera(id: String?) {
+        guard sessionReady, remoteCameraAllowed, cameraSharing != .authorizing,
+              !isSelectingCamera, id != sessionCameraID else { return }
+        cameraError = nil
+        guard let request = cameraRequest, let client = activeClient else {
+            sessionCameraID = id
+            return
+        }
+        isSelectingCamera = true
+        Task { @MainActor [weak self] in
+            guard let self, self.cameraRequest == request else { return }
+            do {
+                try await client.selectCamera(id: id)
+                guard self.cameraRequest == request else { return }
+                self.sessionCameraID = id
+                self.isSelectingCamera = false
+            } catch {
+                guard self.cameraRequest == request else { return }
+                self.isSelectingCamera = false
+                self.cameraError = "camera.error.selection"
+            }
+        }
+    }
+
     func setSessionCameraEnabled(_ enabled: Bool) {
         cameraError = nil
         if !enabled {
@@ -1147,10 +1177,11 @@ public final class CoreClient: ObservableObject {
         let request = UUID()
         cameraRequest = request
         cameraSharing = .authorizing
+        let selectedID = sessionCameraID
         cameraStartTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
-                try await client.startCamera(onActivityChanged: { [weak self] _ in
+                try await client.startCamera(cameraID: selectedID, onActivityChanged: { [weak self] _ in
                     Task { @MainActor in
                         guard let self, self.cameraRequest == request,
                               self.cameraSharing != .authorizing, let client = self.activeClient else { return }
@@ -1174,6 +1205,7 @@ public final class CoreClient: ObservableObject {
         cameraStartTask?.cancel()
         cameraStartTask = nil
         activeClient?.stopCamera()
+        isSelectingCamera = false
         cameraSharing = .off
     }
 
@@ -1197,6 +1229,30 @@ public final class CoreClient: ObservableObject {
         }
     }
 
+    func selectSessionMicrophone(id: String?) {
+        guard sessionReady, remoteMicrophoneAllowed, microphoneSharing != .authorizing,
+              !isSelectingMicrophone, id != sessionMicrophoneID else { return }
+        microphoneError = nil
+        guard let request = microphoneRequest, let client = activeClient else {
+            sessionMicrophoneID = id
+            return
+        }
+        isSelectingMicrophone = true
+        Task { @MainActor [weak self] in
+            guard let self, self.microphoneRequest == request else { return }
+            do {
+                try await client.selectMicrophone(id: id)
+                guard self.microphoneRequest == request else { return }
+                self.sessionMicrophoneID = id
+                self.isSelectingMicrophone = false
+            } catch {
+                guard self.microphoneRequest == request else { return }
+                self.isSelectingMicrophone = false
+                self.microphoneError = "microphone.error.selection"
+            }
+        }
+    }
+
     func setSessionMicrophoneEnabled(_ enabled: Bool) {
         microphoneError = nil
         if !enabled {
@@ -1209,10 +1265,11 @@ public final class CoreClient: ObservableObject {
         let request = UUID()
         microphoneRequest = request
         microphoneSharing = .authorizing
+        let selectedID = sessionMicrophoneID
         microphoneStartTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
-                try await client.startMicrophone(onActivityChanged: { [weak self] _ in
+                try await client.startMicrophone(microphoneID: selectedID, onActivityChanged: { [weak self] _ in
                     Task { @MainActor in
                         guard let self, self.microphoneRequest == request,
                               self.microphoneSharing != .authorizing, let client = self.activeClient else { return }
@@ -1236,6 +1293,7 @@ public final class CoreClient: ObservableObject {
         microphoneStartTask?.cancel()
         microphoneStartTask = nil
         activeClient?.stopMicrophone()
+        isSelectingMicrophone = false
         microphoneSharing = .off
     }
 

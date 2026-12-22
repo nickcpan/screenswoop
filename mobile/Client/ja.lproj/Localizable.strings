@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "カメラの共有が中断されました。準備ができたら、もう一度オンにしてください。";
 "camera.error.virtual" = "物理カメラを接続して、もう一度お試しください。";
 "camera.error.generic" = "カメラを共有できませんでした。カメラが接続されていることを確認して、もう一度お試しください。";
+
+"camera.flip" = "カメラを切り替え";
+"camera.front" = "前面";
+"camera.back" = "背面";
+"camera.error.selection" = "カメラを切り替えられませんでした。接続を確認して、やり直してください。";
+"microphone.device" = "マイク入力";
+"microphone.defaultInput" = "システムのデフォルト";
+"microphone.unavailableInput" = "利用不可";
+"microphone.error.selection" = "マイクを切り替えられませんでした。接続を確認して、やり直してください。";

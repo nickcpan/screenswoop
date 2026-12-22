@@ -585,3 +585,8 @@
 "Restart this Mac to finish applying changes to the camera extension." = "重新启动此 Mac 以完成对摄像头扩展的更改。";
 "Couldn’t set up the camera extension." = "无法设置摄像头扩展。";
 "Update Camera Extension" = "更新摄像头扩展";
+
+"microphone.device" = "麦克风输入";
+"camera.device" = "摄像头输入";
+"microphone.error.selection" = "无法切换麦克风。请检查连接后重试。";
+"camera.error.selection" = "无法切换摄像头。请检查连接后重试。";

@@ -39,6 +39,8 @@ A Mac, iPad or iPhone used only to control another device needs no drivers. On t
 
 On the shared Mac, turn on [Client microphone](docs/connecting.md#share-your-microphone) or [Client camera](docs/connecting.md#share-your-camera) and follow any setup prompts. The corresponding button appears in the controller’s toolbar as soon as the device is ready, even during an existing session. Click or tap it to start sharing, then select **ScreenSwoop Microphone** or **ScreenSwoop Camera** in the remote app. Each connection starts with both off.
 
+Use matching builds on the controller and shared Mac. Camera sharing now uses 720p H.264 at up to 30 fps. Choose your devices in **Session Controls** or flip between front and back cameras on iPhone or iPad. To remove the microphone driver or deactivate the camera extension, open the device’s **…** menu in **Settings → Permissions** on the shared Mac.
+
 While sharing is on, the controller opens each physical device and sends its media only while a remote app reads the corresponding virtual input. Closing the last reader pauses capture. Opening a preview or an input level meter can start it again. Use the toolbar button to stop sharing for the session.
 
 ## Frequently asked questions

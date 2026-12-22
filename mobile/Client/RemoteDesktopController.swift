@@ -29,6 +29,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
     private let audioButton = UIButton(configuration: .plain())
     private let microphoneButton = UIButton(configuration: .plain())
     private let cameraButton = UIButton(configuration: .plain())
+    private let flipCameraButton = UIButton(configuration: .plain())
     private let inputModeButton = UIButton(configuration: .plain())
     private let controlsButton = UIButton(configuration: .plain())
     private let collapseButton = UIButton(configuration: .plain())
@@ -177,7 +178,7 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
         super.viewWillLayoutSubviews()
         let safe = view.safeAreaInsets
         let width = view.bounds.width - safe.left - safe.right
-        let mediaCount = [microphoneButton, cameraButton].filter { !$0.isHidden }.count
+        let mediaCount = [microphoneButton, cameraButton, flipCameraButton].filter { !$0.isHidden }.count
         let mediaWidth = CGFloat(mediaCount) * 36
         let wrapsMedia = !pillCollapsed && mediaCount > 0 && width < 320 + mediaWidth
         toolbarDetails.isHidden = width < 420 + mediaWidth
@@ -318,8 +319,16 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
             session.setCameraEnabled(!session.cameraSharing.isEnabled)
         }, for: .touchUpInside)
 
+        pillButton(flipCameraButton, icon: "camera.rotate", title: String(localized: "camera.flip"),
+                   id: "session.camera.flip.toolbar")
+        flipCameraButton.isHidden = true
+        flipCameraButton.addAction(UIAction { [weak self] _ in
+            self?.session.flipCamera()
+        }, for: .touchUpInside)
+
         mediaStack.addArrangedSubview(microphoneButton)
         mediaStack.addArrangedSubview(cameraButton)
+        mediaStack.addArrangedSubview(flipCameraButton)
         mediaStack.isHidden = true
 
         pillStack.addArrangedSubview(expandedStack)
@@ -991,6 +1000,15 @@ final class RemoteDesktopController: UIViewController, UIGestureRecognizerDelega
                     cameraButton, state: state, device: "camera", symbol: "video",
                     shareKey: "camera.share", visible: allowed && phase == .viewing
                 )
+            }.store(in: &subscriptions)
+        session.$cameraSharing.combineLatest(session.$cameraAllowed, session.$phase, session.$isFlippingCamera)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _, _, _ in
+                guard let self else { return }
+                flipCameraButton.isHidden = !session.cameraSharing.isEnabled
+                    || (!session.canFlipCamera && !session.isFlippingCamera)
+                flipCameraButton.isEnabled = session.canFlipCamera
+                view.setNeedsLayout()
             }.store(in: &subscriptions)
         session.$cameraError
             .receive(on: DispatchQueue.main)

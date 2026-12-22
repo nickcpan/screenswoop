@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -9,6 +11,16 @@ struct SessionControlsView: View {
     let onDisconnect: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var copiedLog = false
+
+    private var microphoneRouteChanges: AnyPublisher<Notification, Never> {
+        let center = NotificationCenter.default
+        let routeChanges = center.publisher(for: AVAudioSession.routeChangeNotification)
+        if #available(iOS 26, *) {
+            return routeChanges.merge(with: center.publisher(for: AVAudioSession.availableInputsChangeNotification))
+                .eraseToAnyPublisher()
+        }
+        return routeChanges.eraseToAnyPublisher()
+    }
 
     private var frameResolutionText: String? {
         guard let frame = session.latestFrame else { return nil }
@@ -436,6 +448,23 @@ struct SessionControlsView: View {
                     .accessibilityHint(Text(LocalizedStringKey(session.microphoneSharing.statusKey(for: "microphone"))))
                     .accessibilityIdentifier("session.microphone.share")
 
+                    if session.microphoneSharing.isCapturing, !session.microphoneDevices.isEmpty {
+                        Picker("microphone.device", selection: Binding(
+                            get: { session.microphoneID },
+                            set: { session.selectMicrophone(id: $0) }
+                        )) {
+                            Text("microphone.defaultInput").tag(nil as String?)
+                            ForEach(session.microphoneDevices) { device in
+                                Text(verbatim: device.name).tag(Optional(device.id))
+                            }
+                            if let id = session.microphoneID, !session.microphoneDevices.contains(where: { $0.id == id }) {
+                                Text("microphone.unavailableInput").tag(Optional(id))
+                            }
+                        }
+                        .disabled(session.isSelectingMicrophone)
+                        .accessibilityIdentifier("session.microphone.device")
+                    }
+
                     Group {
                         if let error = session.microphoneError {
                             Text(error).foregroundStyle(.orange)
@@ -448,6 +477,10 @@ struct SessionControlsView: View {
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                }
+                .onAppear { session.refreshMicrophoneDevices() }
+                .onReceive(microphoneRouteChanges.receive(on: DispatchQueue.main)) { _ in
+                    session.refreshMicrophoneDevices()
                 }
 
                 Divider()
@@ -464,6 +497,22 @@ struct SessionControlsView: View {
                     .disabled(!session.cameraAllowed || session.phase != .viewing)
                     .accessibilityHint(Text(LocalizedStringKey(session.cameraSharing.statusKey(for: "camera"))))
                     .accessibilityIdentifier("session.camera.share")
+
+                    if session.canFlipCamera || session.isFlippingCamera {
+                        Button {
+                            session.flipCamera()
+                        } label: {
+                            HStack {
+                                Label("camera.flip", systemImage: "camera.rotate")
+                                Spacer()
+                                Text(LocalizedStringKey(session.cameraPosition == .back ? "camera.back" : "camera.front"))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline)
+                        }
+                        .disabled(!session.canFlipCamera)
+                        .accessibilityIdentifier("session.camera.flip")
+                    }
 
                     Group {
                         if let error = session.cameraError {

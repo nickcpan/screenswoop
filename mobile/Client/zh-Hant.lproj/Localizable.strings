@@ -264,3 +264,12 @@
 "camera.error.interrupted" = "相機分享已中斷。準備好後可重新開啟。";
 "camera.error.virtual" = "請連接實體相機，然後再試一次。";
 "camera.error.generic" = "無法分享相機。請確認相機已連接，然後再試一次。";
+
+"camera.flip" = "翻轉相機";
+"camera.front" = "前置";
+"camera.back" = "後置";
+"camera.error.selection" = "無法切換相機。請檢查連線後再試。";
+"microphone.device" = "麥克風輸入";
+"microphone.defaultInput" = "系統預設";
+"microphone.unavailableInput" = "無法使用";
+"microphone.error.selection" = "無法切換麥克風。請檢查連線後再試。";

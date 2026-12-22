@@ -251,16 +251,43 @@ public final class SwiftDeskClient: @unchecked Sendable {
 
     public var isMicrophoneCapturing: Bool { lock.withLock { microphone }?.isCapturing == true }
 
+    public static func availableMicrophones() -> [MicrophoneDevice] {
+        MicrophoneCapture.availableDevices()
+    }
+
+    public func selectMicrophone(id: String?) async throws {
+        #if os(macOS)
+        try MicrophoneCapture.validateSelection(id)
+        #endif
+        guard let uplink = lock.withLock({ microphone }) else { throw CancellationError() }
+        #if os(iOS)
+        guard uplink.isCapturing else { throw MicrophoneCaptureError.unavailable }
+        #endif
+        try await uplink.selectDevice(id: id)
+    }
+
     /// Enables sharing for this session. The physical device may remain in standby.
     public func startMicrophone(
+        microphoneID: String? = nil,
         onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
         onFailure: @escaping @Sendable (Error) -> Void
     ) async throws {
-        try await startMicrophone(makeSource: { MicrophoneCapture() }, onActivityChanged: onActivityChanged, onFailure: onFailure)
+        #if os(macOS)
+        try MicrophoneCapture.validateSelection(microphoneID)
+        #endif
+        try await startMicrophone(
+            makeSource: { MicrophoneCapture() },
+            makeSelectableSource: { MicrophoneCapture(deviceID: $0) },
+            selectedDeviceID: microphoneID,
+            onActivityChanged: onActivityChanged,
+            onFailure: onFailure
+        )
     }
 
     func startMicrophone(
         makeSource: @escaping @Sendable () -> MicrophoneUplink.Source,
+        makeSelectableSource: (@Sendable (String?) -> MicrophoneUplink.Source)? = nil,
+        selectedDeviceID: String? = nil,
         onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
         onFailure: @escaping @Sendable (Error) -> Void
     ) async throws {
@@ -271,6 +298,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
             let id = nextMicrophoneGeneration
             nextMicrophoneGeneration &+= 1
             let uplink = MicrophoneUplink(generation: id, tunnel: activeTunnel, makeSource: makeSource,
+                makeSelectableSource: makeSelectableSource, selectedDeviceID: selectedDeviceID,
                 onActivityChanged: onActivityChanged) { [weak self] error in
                 if self?.stopMicrophone(generation: id) == true { onFailure(error) }
             }
