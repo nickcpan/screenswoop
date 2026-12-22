@@ -95,13 +95,17 @@ Pull requests and pushes to `main` run [CI](../.github/workflows/ci.yml) without
 
 | Environment setting | Type | Value |
 | --- | --- | --- |
-| `DEVELOPER_ID_P12_BASE64` | Secret | Base64 of one .p12 containing the Developer ID Application and Developer ID Installer identities, including both private keys |
+| `DEVELOPER_ID_P12_BASE64` | Secret | Base64 of the Developer ID Application .p12, including its private key |
 | `DEVELOPER_ID_P12_PASSWORD` | Secret | Password used for that export |
+| `DEVELOPER_ID_INSTALLER_P12_BASE64` | Secret | Base64 of the Developer ID Installer .p12, including its private key, for signing the embedded microphone package |
+| `DEVELOPER_ID_INSTALLER_P12_PASSWORD` | Secret | Password used for the Installer export |
 | `DIRECT_PROFILE_BASE64` | Secret | Base64 of Direct’s Developer ID profile with System Extension enabled |
 | `CAMERA_EXTENSION_PROFILE_BASE64` | Secret | Optional Base64 of the camera extension’s Developer ID profile |
 | `ASC_PRIVATE_KEY_BASE64` | Secret | Base64 of the App Store Connect team API key (.p8) |
 | `ASC_KEY_ID` | Variable | Key ID for that team key |
 | `ASC_ISSUER_ID` | Variable | Issuer ID for that team key |
+
+Use the same Apple team for both signing identities and the Direct profile. The release job checks both identities in its temporary keychain before building. If one .p12 contains both identities, put it in `DEVELOPER_ID_P12_BASE64` and omit both `DEVELOPER_ID_INSTALLER_*` secrets. The Direct profile must cover the main app ID with System Extension enabled. A separate camera extension profile is optional.
 
 Protect `main` and set the `release` environment to **Protected branches only**. Require the three GitHub Actions checks (`Packages/SwiftDeskKit`, `app`, `Direct`) on pull requests. Squash merge the changes you want to ship before starting a release. Regular merges and tag pushes do not publish builds.
 
