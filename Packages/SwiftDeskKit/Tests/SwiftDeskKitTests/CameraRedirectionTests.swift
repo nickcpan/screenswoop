@@ -1,22 +1,24 @@
 // Copyright 2026 ScreenSwoop Contributors
 // Licensed under the ScreenSwoop Community License 1.0
 
-import CoreImage
+import CoreMedia
 import CoreVideo
 import XCTest
 @testable import SwiftDeskClient
 @testable import SwiftDeskCore
 @testable import SwiftDeskHostCore
 
-final class TestCamera: InputSource, @unchecked Sendable {
+final class TestCamera: InputSource, SelectableInputSource, @unchecked Sendable {
     private let lock = NSLock()
-    private var callback: (@Sendable (Data) -> Void)?
+    private var callback: (@Sendable (CameraInputFrame) -> Void)?
     private var started = false
+    private var selectedID: String?
     private let authorizeOperation: @Sendable () async throws -> Void
 
     var didStart: Bool { lock.withLock { started } }
-    var frameCallback: (@Sendable (Data) -> Void)? { lock.withLock { callback } }
+    var frameCallback: (@Sendable (CameraInputFrame) -> Void)? { lock.withLock { callback } }
     var isActive: Bool { lock.withLock { callback != nil } }
+    var deviceID: String? { lock.withLock { selectedID } }
 
     init(authorize: @escaping @Sendable () async throws -> Void = {}) {
         authorizeOperation = authorize
@@ -24,7 +26,9 @@ final class TestCamera: InputSource, @unchecked Sendable {
 
     func authorize() async throws { try await authorizeOperation() }
 
-    func start(onFrame: @escaping @Sendable (Data) -> Void,
+    func selectDevice(id: String?) async throws { lock.withLock { selectedID = id } }
+
+    func start(onFrame: @escaping @Sendable (CameraInputFrame) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void) async throws {
         lock.withLock {
             started = true
@@ -32,14 +36,30 @@ final class TestCamera: InputSource, @unchecked Sendable {
         }
     }
 
-    static func jpeg() throws -> Data {
-        let image = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 480, height: 640))
-        return try XCTUnwrap(CameraFrameCodec().encode(image))
+    static func frame(index: Int64 = 0, deviceID: String = "test", fill: UInt32 = 0xffff0000) throws -> CameraInputFrame {
+        var buffer: CVPixelBuffer?
+        let width = CameraFrameCodec.width
+        let height = CameraFrameCodec.height
+        let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        XCTAssertEqual(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, attrs, &buffer), kCVReturnSuccess)
+        let pixels = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels))
+        bytes.initializeMemory(as: UInt32.self, repeating: fill.littleEndian,
+                               count: CVPixelBufferGetBytesPerRow(pixels) * height / MemoryLayout<UInt32>.stride)
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        return CameraInputFrame(pixels: pixels, time: CMTime(value: index, timescale: CameraFrameCodec.fps),
+                                deviceID: deviceID)
+    }
+
+    static func keyframe() throws -> VideoPacket {
+        let frame = try frame()
+        return try XCTUnwrap(CameraVideoEncoder().encode(frame.pixels, at: frame.time))
     }
 
     func sendFrame() throws {
-        let jpeg = try Self.jpeg()
-        lock.withLock { callback }?(jpeg)
+        let frame = try Self.frame()
+        lock.withLock { callback }?(frame)
     }
 
     func stop() { lock.withLock { callback = nil } }
@@ -80,8 +100,8 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
     func write(_ buffer: CVPixelBuffer) throws {
         lock.withLock {
             XCTAssertTrue(opened)
-            XCTAssertEqual(CVPixelBufferGetWidth(buffer), 640)
-            XCTAssertEqual(CVPixelBufferGetHeight(buffer), 480)
+            XCTAssertEqual(CVPixelBufferGetWidth(buffer), 1280)
+            XCTAssertEqual(CVPixelBufferGetHeight(buffer), 720)
             XCTAssertEqual(CVPixelBufferGetPixelFormatType(buffer), kCVPixelFormatType_32BGRA)
             XCTAssertNotNil(CVPixelBufferGetIOSurface(buffer))
             count += 1
@@ -111,46 +131,98 @@ final class CameraRedirectionTests: XCTestCase {
         XCTAssertFalse(allowed(.init(edition: .basic, camera: true)))
     }
 
-    func testDecodeRequiresBoundedJPEGWithExactDimensions() throws {
-        let codec = CameraFrameCodec()
-        let jpeg = try TestCamera.jpeg()
-        let packet = try WireCodec.encodeCamera(jpeg, generation: 12)
-        let decoded = try WireCodec.decodeCamera(packet)
+    func testHardwareH264RoundTripUsesFixedFormatAndBoundedWirePackets() throws {
+        let packet = try TestCamera.keyframe()
+        XCTAssertEqual(packet.codec, .h264)
+        XCTAssertTrue(packet.isKeyframe)
+        XCTAssertFalse(packet.parameterSets.isEmpty)
+        let wire = try WireCodec.encodeCamera(packet, generation: 12)
+        let decoded = try WireCodec.decodeCamera(wire)
         XCTAssertEqual(decoded.generation, 12)
-        XCTAssertEqual(decoded.jpeg, jpeg)
-        let buffer = try codec.decode(decoded.jpeg)
+        XCTAssertEqual(decoded.packet.payload, packet.payload)
+        let buffer = try XCTUnwrap(CameraVideoDecoder().decode(decoded.packet))
+        XCTAssertEqual(CVPixelBufferGetWidth(buffer), 1280)
+        XCTAssertEqual(CVPixelBufferGetHeight(buffer), 720)
+        XCTAssertNotNil(CVPixelBufferGetIOSurface(buffer))
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
         XCTAssertGreaterThan(bytes[2], 200)
         XCTAssertLessThan(bytes[0], 20)
-        XCTAssertThrowsError(try WireCodec.encodeCamera(jpeg, generation: 0))
+        XCTAssertThrowsError(try WireCodec.encodeCamera(packet, generation: 0))
         XCTAssertThrowsError(try WireCodec.decodeCamera(Data(count: CameraFrameCodec.maxPacketBytes + 1)))
-        XCTAssertThrowsError(try codec.decode(Data(jpeg.prefix(100))))
-        let small = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
-        let wrongSize = try XCTUnwrap(CIContext().jpegRepresentation(
-            of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [:]
-        ))
-        XCTAssertThrowsError(try codec.decode(wrongSize))
+        XCTAssertThrowsError(try WireCodec.decodeCamera(wire.prefix(12)))
+        let invalid = VideoPacket(codec: .h264, isKeyframe: true, width: 640, height: 480,
+            scaleFactorPercent: 100, frameIndex: 0, presentationTimeMicros: 0,
+            parameterSets: packet.parameterSets, payload: packet.payload)
+        XCTAssertThrowsError(try WireCodec.encodeCamera(invalid, generation: 1))
     }
 
-    func testNoisyFrameFitsWireBudget() throws {
-        let width = CameraFrameCodec.width
-        let height = CameraFrameCodec.height
-        var state: UInt32 = 1
-        var pixels = Data(count: width * height * 4)
-        for index in pixels.indices {
-            if index % 4 == 3 {
-                pixels[index] = 255
-            } else {
-                state = 1_664_525 &* state &+ 1_013_904_223
-                pixels[index] = UInt8(state >> 24)
-            }
+    func testPortraitNV12CaptureFitsInside720pWithoutStretching() throws {
+        var source: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        XCTAssertEqual(CVPixelBufferCreate(nil, 720, 1280, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                           attributes, &source), kCVReturnSuccess)
+        let input = try XCTUnwrap(source)
+        CVPixelBufferLockBaseAddress(input, [])
+        for plane in 0..<2 {
+            let address = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(input, plane))
+            memset(address, plane == 0 ? 220 : 128,
+                   CVPixelBufferGetBytesPerRowOfPlane(input, plane) * CVPixelBufferGetHeightOfPlane(input, plane))
         }
-        let image = CIImage(bitmapData: pixels, bytesPerRow: width * 4, size: CGSize(width: width, height: height),
-                            format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
-        let jpeg = try XCTUnwrap(CameraFrameCodec().encode(image))
-        XCTAssertLessThanOrEqual(jpeg.count, CameraFrameCodec.maxJPEGBytes)
+        CVPixelBufferUnlockBaseAddress(input, [])
+        let packet = try XCTUnwrap(CameraVideoEncoder().encode(input, at: .zero))
+        let frame = try XCTUnwrap(CameraVideoDecoder().decode(packet))
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(frame)).assumingMemoryBound(to: UInt8.self)
+        let row = 360 * CVPixelBufferGetBytesPerRow(frame)
+        XCTAssertLessThan(bytes[row + 100 * 4], 20)
+        XCTAssertGreaterThan(bytes[row + 640 * 4], 200)
+        XCTAssertLessThan(bytes[row + 1180 * 4], 20)
+    }
+
+    func testGapsIgnoreDependentFramesAndCameraChangeEmitsKeyframe() throws {
+        let encoder = try CameraInputEncoder()
+        let decoder = CameraVideoDecoder()
+
+        func encode(_ index: Int64, _ deviceID: String) throws -> VideoPacket {
+            let frame = try TestCamera.frame(index: index, deviceID: deviceID, fill: 0xffff0000 + UInt32(index))
+            return try WireCodec.decodeCamera(XCTUnwrap(encoder.encode(frame, generation: 1))).packet
+        }
+
+        let first = try encode(0, "front")
+        XCTAssertTrue(first.isKeyframe)
+        XCTAssertNotNil(decoder.decode(first))
+        let dropped = try encode(1, "front")
+        XCTAssertFalse(dropped.isKeyframe)
+        let dependent = try encode(2, "front")
+        XCTAssertFalse(dependent.isKeyframe)
+        XCTAssertNil(decoder.decode(dependent))
+        XCTAssertNil(decoder.decode(dropped), "Late media cannot restore a lost reference")
+        let switched = try encode(3, "back")
+        XCTAssertTrue(switched.isKeyframe)
+        XCTAssertNotNil(decoder.decode(switched))
+        XCTAssertNotNil(try decoder.decode(encode(4, "back")))
+    }
+
+    func testDecoderRecoversAtPeriodicKeyframeAfterReferenceLoss() throws {
+        let encoder = try CameraVideoEncoder()
+        let decoder = CameraVideoDecoder()
+        let input = try TestCamera.frame()
+        let first = try XCTUnwrap(encoder.encode(input.pixels, at: .zero))
+        XCTAssertNotNil(decoder.decode(first))
+        for index in 1...31 {
+            let time = CMTime(value: Int64(index), timescale: CameraFrameCodec.fps)
+            let packet = try XCTUnwrap(encoder.encode(input.pixels, at: time))
+            if index == 1 { continue }
+            if packet.isKeyframe {
+                XCTAssertNotNil(decoder.decode(packet))
+                return
+            }
+            XCTAssertNil(decoder.decode(packet))
+        }
+        XCTFail("No recovery keyframe within one second of encoding")
     }
 
     func testUnansweredPermissionLeavesHostCameraFreeAndCancellationNeverCaptures() async throws {
@@ -219,11 +291,11 @@ final class CameraRedirectionTests: XCTestCase {
         XCTAssertEqual(receiver.start(2, runtime: runtime) { _ in }, .ready(mediaGeneration: 1))
         XCTAssertFalse(receiver.stop(1))
         XCTAssertEqual(CameraReceiver().start(1, runtime: runtime) { _ in }, .busy)
-        let jpeg = try TestCamera.jpeg()
-        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 99))
+        let packet = try TestCamera.keyframe()
+        receiver.enqueue(try WireCodec.encodeCamera(packet, generation: 99))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(runtime.camera.frameCount, 0)
-        receiver.enqueue(try WireCodec.encodeCamera(jpeg, generation: 1))
+        receiver.enqueue(try WireCodec.encodeCamera(packet, generation: 1))
         await fulfillment(of: [runtime.camera.frame], timeout: 3)
         XCTAssertTrue(receiver.stop(2))
         receiver.close()

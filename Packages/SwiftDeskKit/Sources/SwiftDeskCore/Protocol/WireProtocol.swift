@@ -188,25 +188,27 @@ public enum WireCodec {
         return (generation, packet)
     }
 
-    package static func encodeCamera(_ jpeg: Data, generation: UInt64) throws -> Data {
-        guard generation != 0, !jpeg.isEmpty, jpeg.count <= CameraFrameCodec.maxJPEGBytes else {
+    package static func encodeCamera(_ packet: VideoPacket, generation: UInt64) throws -> Data {
+        let byteCount = 8 + VideoPacket.headerSize + packet.parameterSets.count + packet.payload.count
+        guard generation != 0, byteCount <= CameraFrameCodec.maxPacketBytes, CameraFrameCodec.accepts(packet) else {
             throw WireProtocolError.malformedPayload("Invalid camera frame.")
         }
-        var frame = Data(capacity: 8 + jpeg.count)
+        var frame = Data(capacity: byteCount)
         appendBigEndian(generation, to: &frame)
-        frame.append(jpeg)
+        frame.append(encodeVideo(packet))
         return frame
     }
 
-    package static func decodeCamera(_ data: Data) throws -> (generation: UInt64, jpeg: Data) {
-        guard data.count > 8, data.count <= CameraFrameCodec.maxPacketBytes else {
+    package static func decodeCamera(_ data: Data) throws -> (generation: UInt64, packet: VideoPacket) {
+        guard data.count > 8 + VideoPacket.headerSize, data.count <= CameraFrameCodec.maxPacketBytes else {
             throw WireProtocolError.malformedPayload("Invalid camera packet size.")
         }
         let generation: UInt64 = readBigEndian(from: data, offset: 0)
-        guard generation != 0 else {
-            throw WireProtocolError.malformedPayload("Invalid camera generation.")
+        let packet = try decodeVideo(data.dropFirst(8))
+        guard generation != 0, CameraFrameCodec.accepts(packet) else {
+            throw WireProtocolError.malformedPayload("Invalid camera generation or frame.")
         }
-        return (generation, data.dropFirst(8))
+        return (generation, packet)
     }
 
     // MARK: - Helpers

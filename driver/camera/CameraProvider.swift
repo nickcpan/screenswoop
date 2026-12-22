@@ -53,13 +53,13 @@ enum CameraExtensionError: Error {
 }
 
 private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecked Sendable {
-    static let width = 640
-    static let height = 480
-    static let duration = CMTime(value: 1, timescale: 15)
+    static let width = 1280
+    static let height = 720
+    static let duration = CameraOutput.duration
     private static let freshness = CMTime(value: 1, timescale: 3)
     private static let clock = CMClockGetHostTimeClock()
     private static let log = Logger(subsystem: "xyz.pan1c.remote.camera.extension", category: "Writer")
-    private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssrd_glob_0000")
+    private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssr2_glob_0000")
 
     // CoreMediaIO delivers provider and stream requests on this same queue.
     let queue = DispatchQueue(label: "xyz.pan1c.remote.camera.streams", qos: .userInitiated)

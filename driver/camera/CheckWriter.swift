@@ -20,14 +20,14 @@ guard VirtualCamera.isAvailable else {
 
 var storage: CVPixelBuffer?
 let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
-guard CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_32BGRA, attributes, &storage) == kCVReturnSuccess,
+guard CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_32BGRA, attributes, &storage) == kCVReturnSuccess,
       let buffer = storage, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess,
       let base = CVPixelBufferGetBaseAddress(buffer) else {
     print("Failed to allocate a synthetic video frame.")
     exit(3)
 }
 base.initializeMemory(as: UInt32.self, repeating: UInt32(0xff000000).littleEndian,
-                      count: CVPixelBufferGetBytesPerRow(buffer) * 480 / MemoryLayout<UInt32>.size)
+                      count: CVPixelBufferGetBytesPerRow(buffer) * 720 / MemoryLayout<UInt32>.size)
 CVPixelBufferUnlockBaseAddress(buffer, [])
 
 do {
@@ -37,7 +37,7 @@ do {
         for _ in 0..<36 {
             guard try !camera.hasReaders() else { throw UnexpectedReader() }
             try camera.write(buffer)
-            Thread.sleep(forTimeInterval: 1.0 / 15.0)
+            Thread.sleep(forTimeInterval: 1.0 / 30.0)
         }
     }
     print("ScreenSwoop Camera accepted two writer connections and 72 synthetic frames while reporting no readers.")

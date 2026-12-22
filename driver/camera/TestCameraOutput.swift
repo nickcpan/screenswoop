@@ -11,11 +11,11 @@ struct TestCameraOutput {
     private static func makeFrame(_ value: UInt32) -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
-        precondition(CVPixelBufferCreate(nil, 640, 480, kCVPixelFormatType_32BGRA, attrs, &buffer) == kCVReturnSuccess)
+        precondition(CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_32BGRA, attrs, &buffer) == kCVReturnSuccess)
         let image = buffer!
         precondition(CVPixelBufferLockBaseAddress(image, []) == kCVReturnSuccess)
         CVPixelBufferGetBaseAddress(image)!.initializeMemory(as: UInt32.self, repeating: value.littleEndian,
-            count: CVPixelBufferGetBytesPerRow(image) * 480 / MemoryLayout<UInt32>.size)
+            count: CVPixelBufferGetBytesPerRow(image) * 720 / MemoryLayout<UInt32>.size)
         CVPixelBufferUnlockBaseAddress(image, [])
         return image
     }
@@ -48,11 +48,8 @@ struct TestCameraOutput {
             precondition(CVPixelBufferGetIOSurface(sample) != nil)
             precondition(CMVideoFormatDescriptionMatchesImageBuffer(output.format.formatDescription, imageBuffer: sample))
             precondition(brightness(sample, x: width/2) > 210)
-            if width == 1280 {
-                precondition(CVPixelBufferGetHeight(sample) == 720 && brightness(sample, x: 24) < 28)
-            } else {
-                precondition(width == 640 && CVPixelBufferGetHeight(sample) == 480)
-            }
+            precondition(width == 1280 && CVPixelBufferGetHeight(sample) == 720)
+            precondition(brightness(sample, x: 24) > 210)
             precondition(output.image(for: white) === sample)
             output.invalidate()
             precondition(brightness(output.image(for: black), x: width/2) < 28)
@@ -60,6 +57,6 @@ struct TestCameraOutput {
             precondition(brightness(output.image(for: white), x: width/2) > 210)
             precondition(brightness(output.image(for: nil), x: width/2) < 28)
         }
-        print("Camera output passed 30 fps format, letterboxing, frame refresh and privacy checks.")
+        print("Camera output passed 720p30 format, full-width output, frame refresh and privacy checks.")
     }
 }

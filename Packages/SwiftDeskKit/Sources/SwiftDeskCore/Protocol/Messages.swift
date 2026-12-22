@@ -5,7 +5,7 @@ import Foundation
 
 /// Current wire protocol version for SwiftDesk.
 public enum SwiftDeskProtocol {
-    public static let version: UInt16 = 1
+    public static let version: UInt16 = 2
     public static let alpn: String = "swiftdesk-v1"
     public static let bonjourServiceType: String = "_swiftdesk._udp"
     public static let defaultPort: UInt16 = 24800

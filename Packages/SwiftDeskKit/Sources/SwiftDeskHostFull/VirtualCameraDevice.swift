@@ -9,7 +9,7 @@ import SwiftDeskHostCore
 /// Reads the installed extension's device and stream metadata.
 enum VirtualCameraDevice {
     private static let deviceUIDs = ["xyz.pan1c.remote.camera.device", "2078863D-B2A5-48B1-8B80-5016460C8A94"]
-    private static let readersSelector = 0x73737264 // ssrd
+    private static let readersSelector = 0x73737232 // ssr2
 
     // Register before the first enumeration. Polling alone can leave a long-lived
     // DAL client with the device list it saw before the extension was activated.

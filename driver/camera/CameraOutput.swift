@@ -7,8 +7,7 @@ import CoreVideo
 import Foundation
 import VideoToolbox
 
-/// The writer always supplies VGA BGRA. Camera apps can independently negotiate
-/// a 30 fps source without doubling the workload on the remote device or network.
+/// Publish the native 720p30 feed in the pixel format negotiated by each reader.
 final class CameraOutput {
     static let duration = CMTime(value: 1, timescale: 30)
     let format: CMIOExtensionStreamFormat
@@ -27,7 +26,6 @@ final class CameraOutput {
 
     private init(black: CVPixelBuffer, subtype: OSType) throws {
         if subtype == kCVPixelFormatType_32BGRA {
-            // Preserve the native 4:3 feed for apps that select VGA.
             pool = nil
             transfer = nil
             blank = black
@@ -43,7 +41,7 @@ final class CameraOutput {
                   VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) == noErr,
                   let session,
                   VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode,
-                                       value: kVTScalingMode_Letterbox) == noErr,
+                                       value: kVTScalingMode_Normal) == noErr,
                   let fallback = Self.convert(black, pool: buffers, transfer: session) else {
                 throw CameraExtensionError.invalidFormat
             }

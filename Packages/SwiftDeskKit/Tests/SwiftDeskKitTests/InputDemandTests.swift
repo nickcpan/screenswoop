@@ -102,7 +102,7 @@ final class InputDemandTests: XCTestCase {
         XCTAssertNil(receiver.refreshDemand())
         runtime.camera.setReaders(false)
         XCTAssertEqual(receiver.refreshDemand()?.1, .standby)
-        let oldFrame = try WireCodec.encodeCamera(TestCamera.jpeg(), generation: 1)
+        let oldFrame = try WireCodec.encodeCamera(TestCamera.keyframe(), generation: 1)
         receiver.enqueue(oldFrame)
         try await Task.sleep(for: .milliseconds(350))
         XCTAssertEqual(runtime.camera.frameCount, 0)
@@ -190,12 +190,12 @@ final class InputDemandTests: XCTestCase {
         try await waitFor("No frame") { tunnel.count(.camera) == 1 }
         uplink.receive(.standby)
         XCTAssertFalse(camera.isActive)
-        oldCallback(Data([1]))
+        oldCallback(try TestCamera.frame())
         uplink.receive(.ready(mediaGeneration: 1))
         XCTAssertFalse(camera.isActive)
         uplink.receive(.ready(mediaGeneration: 2))
         try await waitFor("No capture after resume") { uplink.isCapturing }
-        oldCallback(Data([2]))
+        oldCallback(try TestCamera.frame())
         try camera.sendFrame()
         try await waitFor("No fresh frame") { tunnel.count(.camera) == 2 }
         uplink.stop()

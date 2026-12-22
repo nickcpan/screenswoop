@@ -12,6 +12,10 @@ protocol InputSource<Frame>: AnyObject, Sendable {
     func stop()
 }
 
+protocol SelectableInputSource: AnyObject, Sendable {
+    func selectDevice(id: String?) async throws
+}
+
 protocol InputEncoder {
     associatedtype Frame: Sendable
     static var kind: StreamKind { get }
@@ -48,6 +52,9 @@ final class InputUplink<Encoder: InputEncoder>: @unchecked Sendable {
     let generation: UInt64
     private let tunnel: any SessionTunnel
     private let makeSource: @Sendable () -> Source
+    private let makeSelectableSource: (@Sendable (String?) -> Source)?
+    private var selectedDeviceID: String?
+    private var switchingDevice = false
     private let onActivityChanged: @Sendable (Bool) -> Void
     private let activityQueue = DispatchQueue(label: "xyz.pan1c.remote.input.activity")
     private let onFailure: @Sendable (Error) -> Void
@@ -63,11 +70,14 @@ final class InputUplink<Encoder: InputEncoder>: @unchecked Sendable {
     var isCapturing: Bool { lock.withLock { capture?.running == true } }
 
     init(generation: UInt64, tunnel: any SessionTunnel, makeSource: @escaping @Sendable () -> Source,
+         makeSelectableSource: (@Sendable (String?) -> Source)? = nil, selectedDeviceID: String? = nil,
          onActivityChanged: @escaping @Sendable (Bool) -> Void,
          onFailure: @escaping @Sendable (Error) -> Void) {
         self.generation = generation
         self.tunnel = tunnel
         self.makeSource = makeSource
+        self.makeSelectableSource = makeSelectableSource
+        self.selectedDeviceID = selectedDeviceID
         self.onActivityChanged = onActivityChanged
         self.onFailure = onFailure
     }
@@ -77,7 +87,8 @@ final class InputUplink<Encoder: InputEncoder>: @unchecked Sendable {
             // Prompt on the user's action. Waiting for OS permission must never
             // reserve a host device or start a local capture session.
             try Task.checkCancellation()
-            try await makeSource().authorize()
+            let source = lock.withLock { sourceLocked() }
+            try await source.authorize()
             try lock.withLock {
                 try Task.checkCancellation()
                 guard !stopped, !failed else { throw CancellationError() }
@@ -131,8 +142,40 @@ final class InputUplink<Encoder: InputEncoder>: @unchecked Sendable {
         }
     }
 
+    func selectDevice(id: String?) async throws {
+        let (source, previous, mediaID) = try lock.withLock {
+            guard makeSelectableSource != nil, !stopped, !failed, !switchingDevice else {
+                throw Encoder.failure(.unavailable)
+            }
+            let previous = selectedDeviceID
+            selectedDeviceID = id
+            let source = capture?.source as? any SelectableInputSource
+            switchingDevice = source != nil
+            return (source, previous, capture?.id)
+        }
+        guard let source else { return }
+        defer { lock.withLock { switchingDevice = false } }
+        do {
+            try await source.selectDevice(id: id)
+        } catch {
+            let reportError = lock.withLock {
+                if stopped || failed { return true }
+                // If demand changed, the old source cannot apply the preference.
+                // The new capture will pick up the selection from the factory.
+                guard capture?.id == mediaID else { return false }
+                selectedDeviceID = previous
+                return true
+            }
+            if reportError { throw error }
+        }
+    }
+
+    private func sourceLocked() -> Source {
+        makeSelectableSource?(selectedDeviceID) ?? makeSource()
+    }
+
     private func beginCaptureLocked(_ id: UInt64) {
-        let source = makeSource()
+        let source = sourceLocked()
         let (stream, frames) = AsyncStream.makeStream(
             of: Encoder.Frame.self, bufferingPolicy: .bufferingNewest(Encoder.capacity)
         )

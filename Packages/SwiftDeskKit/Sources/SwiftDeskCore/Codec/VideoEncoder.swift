@@ -505,23 +505,29 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: quality as CFNumber)
     }
 
-    private static func extractPacket(
+    static func extractPacket(
         from sampleBuffer: CMSampleBuffer,
         config: Configuration,
         frameIndex: UInt64
     ) -> VideoPacket? {
         guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return nil }
-        var totalLength = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            dataBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength > 0 else { return nil }
-        let payload = Data(bytes: dataPointer, count: totalLength)
+        let length = CMBlockBufferGetDataLength(dataBuffer)
+        guard length > 0 else { return nil }
+        let payload: Data
+        var contiguousLength = 0
+        var bytes: UnsafeMutablePointer<Int8>?
+        if CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: &contiguousLength,
+                                       totalLengthOut: nil, dataPointerOut: &bytes) == noErr,
+           contiguousLength == length, let bytes {
+            payload = Data(bytes: bytes, count: length)
+        } else {
+            var storage = Data(count: length)
+            let status = storage.withUnsafeMutableBytes { raw in
+                CMBlockBufferCopyDataBytes(dataBuffer, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+            }
+            guard status == noErr else { return nil }
+            payload = storage
+        }
 
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[CFString: Any]]
         let notSync = (attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false

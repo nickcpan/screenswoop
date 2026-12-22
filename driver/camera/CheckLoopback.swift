@@ -64,8 +64,8 @@ private func findSource() throws -> (CMIODeviceID, CMIOStreamID) {
 }
 
 private func syntheticFrame(magentaOnLeft: Bool) throws -> CVPixelBuffer {
-    let width = 640
-    let height = 480
+    let width = 1280
+    let height = 720
     let magenta = UInt32(0xffff00ff).littleEndian
     let cyan = UInt32(0xff00ffff).littleEndian
     var storage: CVPixelBuffer?
@@ -125,6 +125,9 @@ private func inspect(_ image: CVPixelBuffer) throws -> (Pattern, String) {
     let format = CVPixelBufferGetPixelFormatType(image)
     let fourCC = String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: format >> $0) }, as: UTF8.self)
     let description = "\(width)×\(height) \(fourCC)"
+    guard width == 1280, height == 720 else {
+        throw ProbeError("Expected a 1280×720 source frame (\(description)).")
+    }
     guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
         throw ProbeError("Could not lock the source frame (\(description)).")
     }
@@ -156,7 +159,7 @@ private func inspect(_ image: CVPixelBuffer) throws -> (Pattern, String) {
         }
     }
 
-    // Stay inside the active picture with either pillarboxing or center cropping.
+    // Sample both halves away from the color boundary.
     let left = try [height * 3 / 8, height * 5 / 8].map { try pixelAt(x: width * 3 / 8, y: $0) }
     let right = try [height * 3 / 8, height * 5 / 8].map { try pixelAt(x: width * 5 / 8, y: $0) }
     if left.allSatisfy({ $0 == .black }), right.allSatisfy({ $0 == .black }) { return (.black, description) }
@@ -173,7 +176,7 @@ private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue
                     onlyExpectedPattern: Bool = false, write: (() throws -> Void)? = nil) throws {
     let start = ProcessInfo.processInfo.systemUptime
     let deadline = start + 5
-    let writeInterval = 1.0 / 15.0
+    let writeInterval = 1.0 / 30.0
     var nextWrite = start
     var counts: [Pattern: Int] = [:]
     var missingImages = 0

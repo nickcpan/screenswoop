@@ -13,7 +13,7 @@ import SwiftDeskHostCore
 public final class VirtualCamera: HostCameraSink, @unchecked Sendable {
     private static let lease = NSLock()
     private static var occupied = false
-    private static let duration = CMTime(value: 1, timescale: 15)
+    private static let duration = CMTime(value: 1, timescale: CameraFrameCodec.fps)
 
     private let lock = NSLock()
     private let device: CMIODeviceID

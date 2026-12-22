@@ -303,16 +303,30 @@ public final class SwiftDeskClient: @unchecked Sendable {
 
     public var isCameraCapturing: Bool { lock.withLock { camera }?.isCapturing == true }
 
+    public static func availableCameras() -> [CameraDevice] { CameraCapture.availableDevices() }
+
     /// Enables sharing for this session. The physical device may remain in standby.
     public func startCamera(
+        cameraID: String? = nil,
         onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
         onFailure: @escaping @Sendable (Error) -> Void
     ) async throws {
-        try await startCamera(makeSource: { CameraCapture() }, onActivityChanged: onActivityChanged, onFailure: onFailure)
+        try CameraCapture.validateSelection(cameraID)
+        try await startCamera(makeSource: { CameraCapture() }, makeSelectableSource: { CameraCapture(deviceID: $0) },
+                              selectedDeviceID: cameraID, onActivityChanged: onActivityChanged, onFailure: onFailure)
+    }
+
+    /// Changes the physical device without interrupting the host's sharing grant.
+    public func selectCamera(id: String?) async throws {
+        try CameraCapture.validateSelection(id)
+        guard let uplink = lock.withLock({ camera }) else { throw CameraCaptureError.unavailable }
+        try await uplink.selectDevice(id: id)
     }
 
     func startCamera(
         makeSource: @escaping @Sendable () -> CameraUplink.Source,
+        makeSelectableSource: (@Sendable (String?) -> CameraUplink.Source)? = nil,
+        selectedDeviceID: String? = nil,
         onActivityChanged: @escaping @Sendable (Bool) -> Void = { _ in },
         onFailure: @escaping @Sendable (Error) -> Void
     ) async throws {
@@ -323,7 +337,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
             let id = nextCameraGeneration
             nextCameraGeneration &+= 1
             let uplink = CameraUplink(generation: id, tunnel: activeTunnel, makeSource: makeSource,
-                onActivityChanged: onActivityChanged) { [weak self] error in
+                makeSelectableSource: makeSelectableSource, selectedDeviceID: selectedDeviceID, onActivityChanged: onActivityChanged) { [weak self] error in
                 if self?.stopCamera(generation: id) == true { onFailure(error) }
             }
             camera = uplink
