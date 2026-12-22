@@ -2,6 +2,7 @@
 // Licensed under the ScreenSwoop Community License 1.0
 
 import AppKit
+import AudioToolbox
 import Combine
 import CoreGraphics
 import CoreVideo
@@ -1183,8 +1184,13 @@ public final class CoreClient: ObservableObject {
 
     private func handleMicrophoneFailure(_ error: Error, request: UUID) {
         guard microphoneRequest == request else { return }
+        let underlying = error as NSError
+        let phase = microphoneStarting ? "start" : "stream"
+        log("microphone.\(phase) failed: \(underlying.domain) (\(underlying.code)) \(error.localizedDescription)")
         stopSessionMicrophone()
-        switch error as? MicrophoneCaptureError {
+        let captureError = underlying.code == kAudioUnitErr_FormatNotSupported
+            ? MicrophoneCaptureError.routeChanged : error as? MicrophoneCaptureError
+        switch captureError {
         case .permissionDenied:
             microphoneError = "Allow microphone access for ScreenSwoop in System Settings → Privacy & Security → Microphone."
         case .virtualMicrophone:

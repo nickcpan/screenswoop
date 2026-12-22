@@ -31,6 +31,74 @@ final class MicrophoneCaptureTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    func testHeadsetNegotiates24KHzWhileStarting() throws {
+        var hardware = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let headset = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        var attempts = [Double]()
+        let input = try MacMicrophoneInput(readFormat: { hardware }) { tap in
+            attempts.append(tap.sampleRate)
+            if tap != headset {
+                hardware = headset
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported))
+            }
+        }
+        XCTAssertEqual(attempts, [48_000, 24_000])
+        XCTAssertEqual(input.format, headset)
+
+        let converter = try MicrophonePCMConverter(inputFormat: input.format, capacity: 2400)
+        let buffer = try makeBuffer(input.format, frames: 2400) { _, _ in 0.25 }
+        var packets = [[Float]]()
+        try converter.consume(buffer) { packets.append($0) }
+        XCTAssertEqual(packets.count, 9)
+        let packet = try XCTUnwrap(packets.last)
+        XCTAssertEqual(packet.count, 1024)
+        XCTAssertEqual(packet[512], 0.25, accuracy: 0.005)
+        XCTAssertEqual(packet[512], packet[513])
+    }
+
+    func testConfigurationNotificationKeepsOnlyRunningVerifiedInput() throws {
+        let initial = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        let input = try MacMicrophoneInput(readFormat: { initial }, startTap: { _ in })
+        let same = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        let changed = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        XCTAssertTrue(input.isValid(isRunning: true, verifiedFormat: same))
+        XCTAssertFalse(input.isValid(isRunning: false, verifiedFormat: same))
+        XCTAssertFalse(input.isValid(isRunning: true, verifiedFormat: changed))
+        XCTAssertFalse(input.isValid(isRunning: true, verifiedFormat: nil))
+    }
+
+    func testFormatRetryRequiresOriginalDevice() throws {
+        let original = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        var attempts = 0
+        XCTAssertThrowsError(try MacMicrophoneInput(readFormat: {
+            guard attempts == 0 else { throw MicrophoneCaptureError.routeChanged }
+            return original
+        }) { _ in
+            attempts += 1
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported))
+        }) { error in
+            XCTAssertEqual(error as? MicrophoneCaptureError, .routeChanged)
+        }
+        XCTAssertEqual(attempts, 1)
+    }
+
+    func testFormatRetryIsBoundedAndSkipsUnchangedFormats() throws {
+        let original = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let updated = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        for (second, expectedAttempts) in [(original, 1), (updated, 2)] {
+            var attempts = 0
+            XCTAssertThrowsError(try MacMicrophoneInput(readFormat: {
+                attempts == 0 ? original : second
+            }) { _ in
+                attempts += 1
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported))
+            })
+            XCTAssertEqual(attempts, expectedAttempts)
+        }
+    }
+    #endif
+
     func testPacketizesMonoAcrossInputBuffers() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let converter = try MicrophonePCMConverter(inputFormat: format, capacity: 640)
