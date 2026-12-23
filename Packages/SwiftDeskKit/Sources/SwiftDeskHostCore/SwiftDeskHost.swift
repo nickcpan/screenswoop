@@ -353,7 +353,7 @@ private enum DisplayRequest: Sendable {
     case fps(Int)
     case viewport(ViewportResizeRequest)
     case physical(UInt32)
-    case screenLockChanged
+    case checkCapture
 }
 
 /// Process changes in order after capture starts, independently of the input reader.
@@ -361,10 +361,13 @@ private func processDisplayRequests(
     _ requests: AsyncStream<DisplayRequest>,
     runtime: any HostRuntime,
     capabilities: HostCapabilities,
+    initialDisplays: [DisplayDescriptor],
     encoder: HardwareVideoEncoder,
     send: @Sendable (ControlMessage) async throws -> Void
-) async {
+) async throws {
     let source = runtime.frameSource
+    var reportedDisplays = initialDisplays
+    var waitingForLayout = false
     for await message in requests {
         guard !Task.isCancelled else { return }
         var ack: ViewportResizeAck?
@@ -391,16 +394,25 @@ private func processDisplayRequests(
                 // A hot-unplug can race the selection. Report the actual layout even on failure.
                 try? await source.selectPhysicalDisplay(id)
             }
-        case .screenLockChanged:
-            await runtime.handleScreenLockChanged()
+        case .checkCapture:
+            // Recheck on the serialized worker. A queued tick may predate a manual switch or unlock.
+            let locked = runtime.isScreenLocked()
+            let changed = try await runtime.reconcileCapture(locked: locked, reportedDisplays: reportedDisplays)
+            guard changed || waitingForLayout || locked != reportedDisplays.contains(where: { $0.showsLockScreen == true }) else {
+                continue
+            }
         }
         guard !Task.isCancelled else { return }
-        try? await send(.displayList(await source.availableDisplays()))
-        if case .screenLockChanged = message {
-            // Re-emit a frame so clients waiting on the new display revision aren't stalled on a static lock screen.
-            source.reemitLastFrame()
+        let displays = await source.availableDisplays()
+        // A second hot-unplug can race enumeration. Never turn a missing display into an
+        // unlock notification, even briefly: clients use this marker to scope keyboard input.
+        waitingForLayout = runtime.isScreenLocked() && !displays.contains { $0.showsLockScreen == true }
+        if !waitingForLayout {
+            try await send(.displayList(displays))
+            reportedDisplays = displays
         }
-        if let ack { try? await send(.viewportResizeAck(ack)) }
+        if let ack { try await send(.viewportResizeAck(ack)) }
+        guard !waitingForLayout else { continue }
         encoder.requestKeyframe()
         source.reemitLastFrame()
     }
@@ -1089,7 +1101,6 @@ private final class ActivePeerSession: @unchecked Sendable {
             }
             if capabilities.edition == .full {
                 trackTask(Task { [weak self] in
-                    var reportedLocked = displays.contains { $0.showsLockScreen == true }
                     var nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
                     while !Task.isCancelled {
                         let locked = runtime.isScreenLocked()
@@ -1104,14 +1115,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                                 self?.queueInputUpdate(.camera(id, status))
                             }
                         }
-                        if locked != reportedLocked {
-                            switch requests.continuation.yield(.screenLockChanged) {
-                            case .enqueued: reportedLocked = locked
-                            case .dropped: break
-                            case .terminated: return
-                            @unknown default: return
-                            }
-                        }
+                        // The login window can move repeatedly without a lock-state transition.
+                        if case .terminated = requests.continuation.yield(.checkCapture) { return }
                         if ContinuousClock.now >= nextInputCheck, let self {
                             self.lock.withLock { self.requestInputProbeLocked() }
                             nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
@@ -1121,13 +1126,22 @@ private final class ActivePeerSession: @unchecked Sendable {
                 })
             }
             let worker = Task { [weak self] in
-                await processDisplayRequests(
-                    requests.stream,
-                    runtime: runtime,
-                    capabilities: capabilities,
-                    encoder: encoder
-                ) { [weak self] message in
-                    try await self?.sendControl(message)
+                do {
+                    try await processDisplayRequests(
+                        requests.stream,
+                        runtime: runtime,
+                        capabilities: capabilities,
+                        initialDisplays: displays,
+                        encoder: encoder
+                    ) { [weak self] message in
+                        try await self?.sendControl(message)
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    // stop() joins the display worker, so finish it before awaiting teardown.
+                    Task { [weak self] in
+                        await self?.disconnectByHost(reason: "Host capture error: \(error.localizedDescription)")
+                    }
                 }
             }
             lock.withLock {

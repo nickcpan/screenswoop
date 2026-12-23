@@ -67,8 +67,8 @@ public protocol HostRuntime: AnyObject, Sendable {
     /// Whether the host desktop is currently presenting its lock screen.
     func isScreenLocked() -> Bool
 
-    /// Reacts to a lock/unlock transition (e.g., switching capture back to the physical login display).
-    func handleScreenLockChanged() async
+    /// Runs on the display worker. Return true if capture or the advertised layout needs refreshing.
+    func reconcileCapture(locked: Bool, reportedDisplays: [DisplayDescriptor]) async throws -> Bool
 
     /// Registers a handler invoked when a viewport resize deferred during screen lock becomes eligible.
     func setDeferredResizeHandler(_ handler: (@Sendable (ViewportResizeRequest) -> Void)?)
@@ -92,7 +92,7 @@ public extension HostRuntime {
     func applyRemoteClipboard(_ payload: ClipboardPayload) {}
     func startCursorMonitoring(onShape: @escaping @Sendable (CursorShape) -> Void) -> (@Sendable () -> Void)? { nil }
     func isScreenLocked() -> Bool { false }
-    func handleScreenLockChanged() async {}
+    func reconcileCapture(locked: Bool, reportedDisplays: [DisplayDescriptor]) async throws -> Bool { false }
     func setDeferredResizeHandler(_ handler: (@Sendable (ViewportResizeRequest) -> Void)?) {}
     func lockScreenOnDisconnect() {}
 }

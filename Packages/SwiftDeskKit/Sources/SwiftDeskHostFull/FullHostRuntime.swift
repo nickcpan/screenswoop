@@ -117,8 +117,8 @@ public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
         LockScreenController.isScreenLocked()
     }
 
-    public func handleScreenLockChanged() async {
-        await captureEngine.showLockScreenDisplayIfNeeded()
+    public func reconcileCapture(locked: Bool, reportedDisplays: [DisplayDescriptor]) async throws -> Bool {
+        try await captureEngine.reconcileCapture(locked: locked, reportedDisplays: reportedDisplays)
     }
 
     public func setDeferredResizeHandler(_ handler: (@Sendable (ViewportResizeRequest) -> Void)?) {
