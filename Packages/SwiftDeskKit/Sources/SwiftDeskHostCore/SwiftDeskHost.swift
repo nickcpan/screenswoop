@@ -1068,8 +1068,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                 displayID: initial?.id,
                 targetFPS: fps,
                 audioEnabled: audioActive,
-                onVideoFrame: { [weak self, weak encoder] pixelBuffer, pts, _ in
-                    encoder?.submit(pixelBuffer: pixelBuffer, presentationTime: pts) { [weak self] error in
+                onVideoFrame: { [weak self, weak encoder] pixelBuffer, pts, scale in
+                    encoder?.submit(pixelBuffer: pixelBuffer, presentationTime: pts, scaleFactorPercent: scale) { [weak self] error in
                         Task { [weak self] in
                             guard let self else { return }
                             await self.sendDisconnectBriefly("Host video error: \(error.localizedDescription)")

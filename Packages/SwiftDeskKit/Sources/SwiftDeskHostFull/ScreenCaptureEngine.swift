@@ -110,9 +110,12 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                 let mode = CGDisplayCopyDisplayMode(scDisplay.displayID)
                 let rawW = mode?.pixelWidth ?? scDisplay.width
                 let rawH = mode?.pixelHeight ?? scDisplay.height
-                let (pixelW, pixelH) = PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
-                let scale = scDisplay.width > 0 ? Double(pixelW) / Double(scDisplay.width) : 2.0
                 let isVirtual = (virtualID != nil && scDisplay.displayID == virtualID)
+                // Fit reports the actual desktop mode, independently of video downsampling.
+                let (pixelW, pixelH) = isVirtual ? (rawW, rawH)
+                    : PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
+                let points = isVirtual ? mode?.width ?? scDisplay.width : scDisplay.width
+                let scale = points > 0 ? Double(pixelW) / Double(points) : 2.0
                 let name: String
                 if isVirtual {
                     name = "ScreenSwoop Adaptive Display"
@@ -140,9 +143,10 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             let mode = CGDisplayCopyDisplayMode(id)
             let rawW = mode?.pixelWidth ?? Int(bounds.width)
             let rawH = mode?.pixelHeight ?? Int(bounds.height)
-            let (pixelW, pixelH) = PublicScreenCaptureSource.clampCaptureSize(width: max(64, rawW), height: max(64, rawH))
-            let scale = bounds.width > 0 ? Double(pixelW) / Double(bounds.width) : 2.0
             let isVirtual = (virtualID != nil && id == virtualID)
+            let (pixelW, pixelH) = isVirtual ? (rawW, rawH)
+                : PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
+            let scale = bounds.width > 0 ? Double(pixelW) / Double(bounds.width) : 2.0
             return DisplayDescriptor(
                 id: id,
                 name: isVirtual ? "ScreenSwoop Adaptive Display" : "Display \(idx + 1)",
@@ -236,6 +240,16 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                              interrupted: interruption != nil, modeChanged: modeChanged) {
             let reported = reportedDisplays.first { $0.isActive == true }
             if !locked {
+                if let requested = virtualDisplayManager.modeNeedingCorrection(for: active) {
+                    do {
+                        let corrected = try await virtualDisplayManager.verifyMode(requested)
+                        try await publicCapture.startCaptureStream(displayID: corrected.displayID,
+                            waitForRequestedDisplay: true, expectedMode: corrected)
+                    } catch {
+                        guard !Task.isCancelled, await rollbackVirtualDisplay() else { throw error }
+                    }
+                    return true
+                }
                 return reported?.id != active
             }
             return reported?.id != main || reported?.isPrimary != true ||
@@ -323,12 +337,14 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             previousPhysicalDisplay = publicCapture.activeDisplayID ?? CGMainDisplayID()
         }
         do {
-            let result = try virtualDisplayManager.ensureDisplay(
+            let requested = try virtualDisplayManager.ensureDisplay(
                 widthPoints: request.widthPoints,
                 heightPoints: request.heightPoints,
                 scaleFactor: request.scaleFactor
             )
-            try await publicCapture.startCaptureStream(displayID: result.displayID, waitForRequestedDisplay: true)
+            let result = try await virtualDisplayManager.verifyMode(requested)
+            try await publicCapture.startCaptureStream(displayID: result.displayID, waitForRequestedDisplay: true,
+                                                       expectedMode: result)
 
             let initialFit = !virtualDisplayManager.hasPromotedPrimary
             if initialFit {
@@ -339,15 +355,17 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                 logicalWidth: result.logicalWidth,
                 disablePhysicalDisplays: true
             ) else { throw VirtualDisplayError.settingsRejected }
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            try await Task.sleep(for: .milliseconds(180))
+            _ = try await virtualDisplayManager.verifyMode(requested)
             await windowRelocator.relocateWindows(to: result.displayID, initialFit: initialFit)
+            let actual = try await virtualDisplayManager.verifyMode(requested)
 
             return ViewportResizeAck(
                 requestID: request.requestID,
                 accepted: true,
-                actualWidth: result.pixelWidth,
-                actualHeight: result.pixelHeight,
-                actualScaleFactor: result.scaleFactor
+                actualWidth: actual.pixelWidth,
+                actualHeight: actual.pixelHeight,
+                actualScaleFactor: actual.scaleFactor
             )
         } catch {
             let resumed = await rollbackVirtualDisplay()

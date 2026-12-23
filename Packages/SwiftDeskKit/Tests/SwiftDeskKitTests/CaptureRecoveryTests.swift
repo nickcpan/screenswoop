@@ -122,10 +122,11 @@ final class CaptureRecoveryTests: XCTestCase {
         let client = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Viewer"))
         let portrait = expectation(description: "Temporary screen removed")
         let landscape = expectation(description: "Login window moved back to main")
-        let frame = expectation(description: "Static main screen replayed")
+        let frame = expectation(description: "Static main screen replayed with current scale")
         frame.assertForOverFulfill = false
         client.setCallbacks(onVideoFrame: { decoded in
             if decoded.width == 640 && decoded.height == 360 {
+                XCTAssertEqual(decoded.scaleFactorPercent, 200)
                 frame.fulfill()
             }
         }, onDisplayList: { list in
@@ -184,7 +185,7 @@ private final class WakingMac: HostRuntime, HostFrameSource, @unchecked Sendable
         }
         guard let id else { return [] }
         return [.init(id: id, name: "Login", width: id == 1 ? 360 : 640, height: id == 1 ? 640 : 360,
-                      scaleFactor: 1, isVirtual: false, isPrimary: true, isActive: true,
+                      scaleFactor: id == 2 ? 2 : 1, isVirtual: false, isPrimary: true, isActive: true,
                       showsLockScreen: true)]
     }
     func start(displayID: UInt32?, targetFPS: Int, audioEnabled: Bool,
@@ -197,7 +198,7 @@ private final class WakingMac: HostRuntime, HostFrameSource, @unchecked Sendable
         guard id != 7, let buffer = SyntheticFrameSource.makeTestPatternBuffer(
             width: id == 1 ? 360 : 640, height: id == 1 ? 640 : 360, frameIndex: UInt64(id)
         ) else { return }
-        emit?(buffer, CMTime(value: Int64(id), timescale: 1), 100)
+        emit?(buffer, CMTime(value: Int64(id), timescale: 1), id == 2 ? 200 : 100)
     }
     func resizeViewport(_ request: ViewportResizeRequest) async -> ViewportResizeAck {
         await SyntheticFrameSource().resizeViewport(request)

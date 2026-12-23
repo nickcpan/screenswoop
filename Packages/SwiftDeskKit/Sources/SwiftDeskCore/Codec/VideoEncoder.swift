@@ -70,7 +70,8 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
     private var requestedReduction = 0.0
     private var forceNextKeyframe = true
     private var invalidated = false
-    private var pendingFrame: (CVPixelBuffer, CMTime, @Sendable (Error) -> Void)?
+    private typealias PendingFrame = (CVPixelBuffer, CMTime, UInt16?, @Sendable (Error) -> Void)
+    private var pendingFrame: PendingFrame?
     private var pumpScheduled = false
     private var encodingSince: ContinuousClock.Instant?
 
@@ -200,10 +201,11 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
     /// Real-time input may outpace hardware. Coalesce before assigning frame numbers
     /// so discarded raw buffers never look like lost interdependent packets.
     public func submit(pixelBuffer: CVPixelBuffer, presentationTime: CMTime,
+                       scaleFactorPercent: UInt16? = nil,
                        onFailure: @escaping @Sendable (Error) -> Void) {
         let shouldSchedule = lock.withLock { () -> Bool in
             guard !invalidated else { return false }
-            pendingFrame = (pixelBuffer, presentationTime, onFailure)
+            pendingFrame = (pixelBuffer, presentationTime, scaleFactorPercent, onFailure)
             if encodingSince == nil { encodingSince = .now }
             guard !pumpScheduled else { return false }
             pumpScheduled = true
@@ -235,7 +237,7 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
                 }
                 return
             }
-            let next = lock.withLock { () -> (CVPixelBuffer, CMTime, @Sendable (Error) -> Void)? in
+            let next = lock.withLock { () -> PendingFrame? in
                 if invalidated {
                     pendingFrame = nil
                     pumpScheduled = false
@@ -251,10 +253,10 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
                 if encodingSince == nil { encodingSince = .now }
                 return frame
             }
-            guard let (buffer, pts, onFailure) = next else { return }
+            guard let (buffer, pts, scale, onFailure) = next else { return }
             lastFailureHandler = onFailure
             do {
-                try encodeOnQueue(buffer, pts, pipelineLimit: Self.maxInFlight)
+                try encodeOnQueue(buffer, pts, scale: scale, pipelineLimit: Self.maxInFlight)
             } catch {
                 failOnQueue(error)
                 return
@@ -303,11 +305,12 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
         handler?(error)
     }
 
-    private func encodeOnQueue(_ pixelBuffer: CVPixelBuffer, _ pts: CMTime, pipelineLimit: Int) throws {
+    private func encodeOnQueue(_ pixelBuffer: CVPixelBuffer, _ pts: CMTime, scale: UInt16? = nil, pipelineLimit: Int) throws {
         let (next, reduction, force) = try lock.withLock {
             guard !invalidated else { throw VideoCodecError.encodingFailed(kVTInvalidSessionErr) }
             requested.width = CVPixelBufferGetWidth(pixelBuffer)
             requested.height = CVPixelBufferGetHeight(pixelBuffer)
+            if let scale { requested.scaleFactorPercent = scale }
             defer { forceNextKeyframe = false }
             return (requested, requestedReduction, forceNextKeyframe)
         }

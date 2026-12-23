@@ -195,7 +195,8 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
     }
 
     /// Starts or updates the capture stream for the requested display.
-    func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false) async throws {
+    func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false,
+                            expectedMode: VirtualDisplayGeometry? = nil) async throws {
         try Task.checkCancellation()
         if let error = try await resolvedInterruption(), !Self.canRetry(error) { throw error }
         Self.wakeDisplaysIfNeeded()
@@ -214,21 +215,23 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
         }
 
         var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        if waitForRequestedDisplay, let requested = displayID,
-           !content.displays.contains(where: { $0.displayID == requested }) {
+        func matches(_ display: SCDisplay) -> Bool {
+            guard display.displayID == displayID else { return false }
+            guard let expectedMode else { return true }
+            return display.width == expectedMode.logicalWidth && display.height == expectedMode.logicalHeight
+        }
+        if waitForRequestedDisplay, displayID != nil, !content.displays.contains(where: matches) {
             for _ in 0..<15 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(for: .milliseconds(100))
                 if let refreshed = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) {
                     content = refreshed
-                    if refreshed.displays.contains(where: { $0.displayID == requested }) {
-                        break
-                    }
+                    if refreshed.displays.contains(where: matches) { break }
                 }
             }
         }
 
         let selected: SCDisplay
-        if let requested = displayID, let match = content.displays.first(where: { $0.displayID == requested }) {
+        if let match = content.displays.first(where: matches) {
             selected = match
         } else if displayID != nil && displayID != 0 {
             throw ScreenCaptureError.noDisplayAvailable
@@ -242,8 +245,8 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
 
         let mode = CGDisplayCopyDisplayMode(selected.displayID)
         let (pixelW, pixelH) = Self.clampCaptureSize(
-            width: mode?.pixelWidth ?? selected.width,
-            height: mode?.pixelHeight ?? selected.height
+            width: expectedMode?.pixelWidth ?? mode?.pixelWidth ?? selected.width,
+            height: expectedMode?.pixelHeight ?? mode?.pixelHeight ?? selected.height
         )
         let scale = selected.width > 0 ? Double(pixelW) / Double(selected.width) : 2.0
         let scalePercent = UInt16(clamping: Int((max(1.0, scale) * 100).rounded()))
