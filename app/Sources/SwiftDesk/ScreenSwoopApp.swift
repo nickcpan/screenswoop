@@ -291,7 +291,10 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     public static func terminate(afterShutdown action: @escaping @MainActor () async -> Bool) {
         afterShutdown = action
-        NSApp.terminate(nil)
+        // AppKit runs a nested event loop for .terminateLater. Enter it outside
+        // the updater's main-queue task so the shutdown task below can run.
+        // DispatchQueue.main.async would still hold the main queue.
+        RunLoop.main.perform { NSApp.terminate(nil) }
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
