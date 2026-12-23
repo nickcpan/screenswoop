@@ -1,9 +1,147 @@
 import AppKit
+import SwiftDeskCore
+import SwiftDeskHostCore
 import XCTest
 @testable import SwiftDesk
 
 @MainActor
 final class ClipboardBridgeTests: XCTestCase {
+    func testExplicitDropToInactiveViewerSendsOnlyDraggedFileAndPastesThere() async throws {
+        let delivered = expectation(description: "Drop arrived at target host")
+        let pasted = expectation(description: "Target host received paste command")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        let contents = Data("Dragged file".utf8)
+        try contents.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let host = SwiftDeskHost(configuration: .init(
+            files: FileTransferHandlers(allowed: { true }, receive: { urls in
+                guard urls.count == 1, let received = urls.first else { return false }
+                defer { try? FileManager.default.removeItem(at: received.deletingLastPathComponent()) }
+                XCTAssertEqual(try? Data(contentsOf: received), contents)
+                delivered.fulfill()
+                return true
+            }),
+            identity: DeviceIdentity(), hostName: "Drop target", port: 0,
+            frameSource: SyntheticFrameSource(width: 480, height: 320),
+            onInputEvent: { event in
+                if case .keyDown(9, .command, _) = event { pasted.fulfill() }
+            }
+        ))
+        let port = try await host.start()
+        let core = CoreClient(profile: .syntheticFallback(channel: .appStore))
+        core.connect()
+        let board = makeUniquePasteboard()
+        XCTAssertTrue(board.setString("private local text", forType: .string))
+        let bridge = ClipboardBridge(pasteboard: board)
+        defer {
+            bridge.detach()
+            core.closeRemoteSessions()
+            Task { await host.stop(); await core.shutdownCore() }
+        }
+        let session = RemoteSession(core: core)
+        let connected = expectation(description: "Connected to drop target")
+        session.onConnected = { connected.fulfill() }
+        session.startSession(peer: "127.0.0.1:\(port)", password: "", forceRelay: false, audioEnabled: false,
+                             clipboardMode: .bidirectional, fileCopyPaste: true)
+        await fulfillment(of: [connected], timeout: 5)
+        bridge.attach(to: session)
+        let other = RemoteSession(core: core)
+        other.simulatePreviewSessionConnected(session: UUID())
+        other.setClipboardFocused(true)
+        let handlers = session.fileHandlers(for: try XCTUnwrap(session.sessionID))
+        XCTAssertTrue(bridge.dropFiles([file]))
+        XCTAssertTrue(handlers.uploadAllowed())
+        XCTAssertFalse(handlers.allowed())
+        await fulfillment(of: [delivered, pasted], timeout: 5)
+        XCTAssertTrue(other.hasClipboardFocus)
+        XCTAssertFalse(session.hasClipboardFocus)
+        XCTAssertFalse(handlers.uploadAllowed())
+        XCTAssertEqual(board.string(forType: .string), "private local text")
+    }
+
+    func testInactiveDropCannotReadOrPublishSharedClipboard() {
+        let board = makeUniquePasteboard()
+        board.clearContents()
+        XCTAssertTrue(board.setString("local clipboard", forType: .string))
+        let changeCount = board.changeCount
+        let core = CoreClient(profile: .syntheticFallback(channel: .appStore))
+        let session = RemoteSession(core: core)
+        let sessionID = UUID()
+        session.simulatePreviewSessionConnected(session: sessionID)
+        session.setSessionClipboard(mode: .bidirectional, fileSync: true)
+        let bridge = ClipboardBridge(pasteboard: board)
+        bridge.attach(to: session)
+        defer {
+            bridge.detach()
+            core.closeRemoteSessions()
+        }
+
+        let handlers = session.fileHandlers(for: sessionID)
+        let file = URL(fileURLWithPath: "/tmp/dropped.txt")
+        XCTAssertFalse(handlers.allowed())
+        XCTAssertFalse(handlers.receive([file]))
+        XCTAssertFalse(session.pushClipboardFiles([file.path], paste: true))
+        // A preview session has no transport, so even a valid drop cannot upload.
+        XCTAssertFalse(bridge.dropFiles([file]))
+        XCTAssertFalse(bridge.dropFiles([URL(string: "https://example.com/file")!]))
+        XCTAssertFalse(session.hasClipboardFocus)
+        XCTAssertEqual(board.changeCount, changeCount)
+        XCTAssertEqual(board.string(forType: .string), "local clipboard")
+
+        bridge.setWindowFocused(true)
+        XCTAssertTrue(handlers.allowed())
+        XCTAssertFalse(session.fileHandlers(for: UUID()).allowed())
+        bridge.setWindowFocused(false)
+        XCTAssertFalse(handlers.receive([file]))
+        XCTAssertEqual(board.changeCount, changeCount)
+    }
+
+    func testOnlyFocusedSessionCanSendAndReceiveSharedPasteboardContents() {
+        let board = makeUniquePasteboard()
+        let core = CoreClient(profile: .syntheticFallback(channel: .appStore))
+        let first = RemoteSession(core: core)
+        let second = RemoteSession(core: core)
+        first.simulatePreviewSessionConnected(session: UUID())
+        second.simulatePreviewSessionConnected(session: UUID())
+        first.setSessionClipboard(mode: .bidirectional, fileSync: true)
+        second.setSessionClipboard(mode: .bidirectional, fileSync: true)
+        let firstBridge = ClipboardBridge(pasteboard: board)
+        let secondBridge = ClipboardBridge(pasteboard: board)
+        firstBridge.attach(to: first)
+        secondBridge.attach(to: second)
+        defer {
+            firstBridge.detach()
+            secondBridge.detach()
+            core.closeRemoteSessions()
+        }
+
+        firstBridge.setWindowFocused(true)
+        first.onRemoteClipboard?([ClipboardWireItem(format: "text", text: "first peer")])
+        second.onRemoteClipboard?([ClipboardWireItem(format: "text", text: "second peer")])
+        XCTAssertEqual(board.string(forType: .string), "first peer")
+        XCTAssertFalse(second.writeRemoteClipboardFiles?([URL(fileURLWithPath: "/tmp/other.txt")]) ?? true)
+
+        // A new key window can arrive before the old window's resign event.
+        secondBridge.setWindowFocused(true)
+        first.onRemoteClipboard?([ClipboardWireItem(format: "text", text: "stale update")])
+        XCTAssertEqual(board.string(forType: .string), "first peer")
+        XCTAssertFalse(first.writeRemoteClipboardFiles?([URL(fileURLWithPath: "/tmp/stale.txt")]) ?? true)
+        firstBridge.setWindowFocused(false)
+        let file = URL(fileURLWithPath: "/tmp/new.txt")
+        XCTAssertTrue(second.writeRemoteClipboardFiles?([file]) ?? false)
+        XCTAssertEqual(ClipboardPolicy.inspect(pasteboard: board), .remoteOwned)
+
+        let sensitive = NSPasteboardItem()
+        sensitive.setString("protected", forType: .string)
+        sensitive.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([sensitive]))
+        firstBridge.sendLocalClipboardNow(allowSensitive: false)
+        secondBridge.sendLocalClipboardNow(allowSensitive: false)
+        XCTAssertNil(firstBridge.notice)
+        XCTAssertEqual(secondBridge.notice, .sensitiveBlocked(changeCount: board.changeCount))
+    }
+
     func testReceivedFileURLsAreReadableAndNeverEchoed() {
         let board = makeUniquePasteboard()
         let files = [URL(fileURLWithPath: "/tmp/测试 1.png"), URL(fileURLWithPath: "/tmp/2.txt")]

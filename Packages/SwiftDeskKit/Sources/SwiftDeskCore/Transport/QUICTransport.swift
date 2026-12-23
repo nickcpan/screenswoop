@@ -350,6 +350,10 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
                     break
                 }
             }
+            guard !Task.isCancelled else {
+                if resumed.trySet() { continuation.resume(throwing: CancellationError()) }
+                return
+            }
             connection.start(queue: queue)
         }
     }
@@ -366,7 +370,17 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
         )
         let connection = NWConnection(to: endpoint, using: params)
 
-        try await waitUntilReady(connection, queue: queue, timeoutSeconds: timeoutSeconds)
+        try await withTaskCancellationHandler {
+            do {
+                try await waitUntilReady(connection, queue: queue, timeoutSeconds: timeoutSeconds)
+                try Task.checkCancellation()
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
+        } onCancel: {
+            connection.cancel()
+        }
 
         guard let fingerprint = fingerprintBox.fingerprint else {
             connection.cancel()

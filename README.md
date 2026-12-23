@@ -31,6 +31,8 @@ For your first connection, put both devices on the same Wi-Fi network.
 2. Turn on **Allow incoming connections** and keep **Direct IP Access** enabled. Note the IP address under **Local network** and the temporary password. If you’ve configured unattended access, use your permanent connection password.
 3. **On your iPad, iPhone or other Mac**, enter that IP address and connection password in ScreenSwoop, then choose **Connect**.
 
+On macOS, each remote Mac opens in its own window. You can [work with several Macs at once](docs/connecting.md#work-with-several-macs) and reconnect to a saved Mac at its last window size.
+
 [More connection options and troubleshooting](docs/connecting.md) · [iPad and iPhone gestures](mobile/README.md#connect-to-a-mac)
 
 ## Use your microphone or camera in a remote Mac app

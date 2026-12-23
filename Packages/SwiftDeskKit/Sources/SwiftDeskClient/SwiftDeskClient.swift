@@ -169,7 +169,19 @@ public final class SwiftDeskClient: @unchecked Sendable {
         _ tunnel: any SessionTunnel,
         expectedHostID: String?
     ) async throws -> ConnectedSessionInfo {
+        try await withTaskCancellationHandler {
+            try await establishSession(with: tunnel, expectedHostID: expectedHostID)
+        } onCancel: {
+            tunnel.close()
+        }
+    }
+
+    private func establishSession(
+        with tunnel: any SessionTunnel,
+        expectedHostID: String?
+    ) async throws -> ConnectedSessionInfo {
         do {
+            try Task.checkCancellation()
             // Step 1: Mutual Ed25519 + channel-bound authentication
             let clientNonce = AuthHandshake.randomBytes(32)
             let hello = ClientHello(
@@ -203,6 +215,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
             guard result.accepted else {
                 throw AuthHandshakeError.authenticationRejected(result.errorMessage ?? "Authentication rejected by host.")
             }
+            try Task.checkCancellation()
 
             // Step 2: Set up hardware decoders and unified multiplexed reader loop
             let vDecoder = HardwareVideoDecoder { [weak self] frame in
@@ -245,6 +258,7 @@ public final class SwiftDeskClient: @unchecked Sendable {
             )
         } catch {
             tunnel.close()
+            try Task.checkCancellation()
             throw error
         }
     }

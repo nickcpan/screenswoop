@@ -9,9 +9,10 @@ final class RemoteAudioTests: XCTestCase {
     }
 
     func testSessionAudioToggleAndResetOnClose() {
-        let client = CoreClient()
-        client.isPreview = true
-        client.usePreviewStatus()
+        let core = CoreClient()
+        core.isPreview = true
+        core.usePreviewStatus()
+        let client = RemoteSession(core: core)
         client.simulatePreviewSessionConnected(session: UUID())
 
         XCTAssertTrue(client.remoteAudioAllowed)
@@ -30,9 +31,10 @@ final class RemoteAudioTests: XCTestCase {
     }
 
     func testMicrophoneRequiresHostSupportAndDoesNotChangeRemoteAudio() {
-        let client = CoreClient()
-        client.isPreview = true
-        client.usePreviewStatus()
+        let core = CoreClient()
+        core.isPreview = true
+        core.usePreviewStatus()
+        let client = RemoteSession(core: core)
         client.simulatePreviewSessionConnected(session: UUID())
 
         XCTAssertFalse(client.remoteMicrophoneAllowed)
@@ -48,9 +50,10 @@ final class RemoteAudioTests: XCTestCase {
     }
 
     func testCameraSharingRequiresHostSupport() {
-        let client = CoreClient()
-        client.isPreview = true
-        client.usePreviewStatus()
+        let core = CoreClient()
+        core.isPreview = true
+        core.usePreviewStatus()
+        let client = RemoteSession(core: core)
         client.simulatePreviewSessionConnected(session: UUID())
 
         XCTAssertFalse(client.remoteCameraAllowed)

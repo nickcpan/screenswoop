@@ -39,6 +39,14 @@ The steps below use a private relay for personal, family or internal use under t
 
 When discovery finds the same device ID nearby, ScreenSwoop can connect locally. Choose the force-relay option to test the relay path even on the same network.
 
+## Work with several Macs
+
+On macOS, choose **Connect** for each Mac you want to control. Each opens in its own window. You can resize it or enter full screen without changing the main window. ScreenSwoop remembers the last windowed size and position for each saved Mac. A new Mac starts at the last session’s window size.
+
+A green dot marks connected Macs. Choose **Show Remote Session** to return to an open window. You can also switch sessions from the ScreenSwoop menu bar icon. Closing the main window leaves your sessions running. To end one session, choose **Disconnect** in its toolbar.
+
+Keyboard shortcuts and automatic clipboard syncing follow the focused session. You can drag files directly onto another session when file sync is enabled. Audio, microphone and camera controls apply to the Mac in that window. The display and quality settings in **Settings → General** apply until you adjust them in that window’s **Session Controls**.
+
 ## Share your microphone
 
 Update the controller and shared Mac together. The new camera format uses protocol version 2 for the entire connection. The shared Mac needs Direct. A Mac running Direct or Store, an iPhone, or an iPad can send audio.

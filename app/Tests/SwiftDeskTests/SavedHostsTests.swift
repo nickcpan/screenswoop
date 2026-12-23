@@ -15,7 +15,8 @@ final class SavedHostsTests: XCTestCase {
             let hosts = SavedHosts(defaults: defaults)
             hosts.save(id: "160 634 991", name: "Studio", forceRelay: true, favorite: true)
             let date = Date(timeIntervalSince1970: 100)
-            hosts.recordConnection(id: " 160634991\n", hostname: "Mac-mini", forceRelay: false, at: date)
+            hosts.recordConnection(id: " 160634991\n", hostname: "Mac-mini", forceRelay: false,
+                                   original: hosts.host(for: "160634991"), at: date)
             let restored = SavedHosts(defaults: defaults)
             let host = try XCTUnwrap(restored.hosts.first)
             XCTAssertEqual(restored.hosts.count, 1)

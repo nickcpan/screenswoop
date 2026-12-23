@@ -20,13 +20,18 @@ public struct FileTransferHandlers: Sendable {
     public let receive: @MainActor @Sendable ([URL]) -> Bool
     public let progress: @MainActor @Sendable (FileTransferProgress) -> Void
     public let allowed: @MainActor @Sendable () -> Bool
+    /// Explicit file drops can be sent to an inactive viewer without giving
+    /// the peer permission to offer files to the local clipboard.
+    public let uploadAllowed: @MainActor @Sendable () -> Bool
     public let copiedFiles: (@MainActor @Sendable () -> Task<[URL], Never>)?
 
     public init(allowed: @escaping @MainActor @Sendable () -> Bool,
+                uploadAllowed: (@MainActor @Sendable () -> Bool)? = nil,
                 receive: @escaping @MainActor @Sendable ([URL]) -> Bool,
                 progress: @escaping @MainActor @Sendable (FileTransferProgress) -> Void = { _ in },
                 copiedFiles: (@MainActor @Sendable () -> Task<[URL], Never>)? = nil) {
         self.allowed = allowed
+        self.uploadAllowed = uploadAllowed ?? allowed
         self.receive = receive
         self.progress = progress
         self.copiedFiles = copiedFiles
@@ -189,7 +194,7 @@ public actor FileTransfer {
         defer { if outgoing == id { outgoing = nil } }
         var status = FileTransferProgress(incoming: false, name: "", count: urls.count, completed: 0, totalBytes: 0, bytes: 0)
         do {
-            guard await handlers.allowed() else { throw FileTransferError.refused }
+            guard await handlers.uploadAllowed() else { throw FileTransferError.refused }
             let entries = try urls.map { url -> FileEntry in
                 guard url.isFileURL else { throw FileTransferError.invalid }
                 let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])

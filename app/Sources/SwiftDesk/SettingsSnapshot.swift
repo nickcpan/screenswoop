@@ -78,6 +78,7 @@ enum SettingsSnapshot {
             }
         }
         .environmentObject(core).environmentObject(access).environmentObject(hosts)
+        .environmentObject(RemoteWindows())
         .tint(DeskStyle.accent)
         .environment(\.colorScheme, arguments.contains("--snapshot-dark") ? .dark : .light)
         .appLocalized()
@@ -115,7 +116,7 @@ private struct SnapshotWorkspace: View {
     }
 
     var body: some View {
-        HomeView(page: $page, waitingForSession: false, peerID: $peerID, password: $password,
+        HomeView(page: $page, peerID: $peerID, password: $password,
                  forceRelay: $relay, rememberHost: $remember, connect: { _ in })
     }
 }

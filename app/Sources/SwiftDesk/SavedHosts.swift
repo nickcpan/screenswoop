@@ -10,6 +10,7 @@ struct SavedHost: Codable, Equatable, Identifiable {
     var favorite = false
     var forceRelay = false
     var lastConnected: Date?
+    var windowFrame: CGRect?
 
     var displayName: String {
         if !name.isEmpty { return name }
@@ -98,18 +99,41 @@ public final class SavedHosts: ObservableObject {
         }
     }
 
-    func recordConnection(id: String, hostname: String, forceRelay: Bool, at date: Date = Date()) {
+    func recordConnection(id: String, hostname: String, forceRelay: Bool,
+                          original: SavedHost? = nil, at date: Date = Date()) {
         update { hosts in
             let id = Self.normalize(id)
             guard !id.isEmpty else { return }
             if let index = hosts.firstIndex(where: { $0.id == id }) {
                 if !hostname.isEmpty { hosts[index].hostname = hostname }
                 hosts[index].lastConnected = date
-                hosts[index].forceRelay = forceRelay
-            } else {
+                // A long handshake must not undo an edit or deletion in another window.
+                if let original, hosts[index].forceRelay == original.forceRelay {
+                    hosts[index].forceRelay = forceRelay
+                }
+            } else if original == nil {
                 hosts.append(SavedHost(id: id, name: "", hostname: hostname,
                                        forceRelay: forceRelay, lastConnected: date))
             }
+        }
+    }
+
+    /// Store only dimensions for unsaved Macs. Closing a window must never
+    /// recreate a saved host that the user removed while it was connected.
+    private static let lastWindowSizeKey = "remoteWindow.lastSize"
+
+    var lastWindowSize: CGSize? {
+        guard let value = preferences?.defaults.string(forKey: Self.lastWindowSizeKey) else { return nil }
+        return NSSizeFromString(value)
+    }
+
+    func recordWindowFrame(_ frame: CGRect, for peer: String?) {
+        preferences?.defaults.set(NSStringFromSize(frame.size), forKey: Self.lastWindowSizeKey)
+        guard let peer else { return }
+        let id = Self.normalize(peer)
+        update { hosts in
+            guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
+            hosts[index].windowFrame = frame
         }
     }
 

@@ -294,15 +294,22 @@ public final class RelayEncryptedTunnel: SessionTunnel, @unchecked Sendable {
             queryItems: [URLQueryItem(name: "target", value: normalizedTarget)]
         )
         let (session, wsTask) = makeWebSocket(request: req)
-        wsTask.resume()
 
-        do {
-            try await waitForRelayReady(wsTask)
-            return try await performX25519Handshake(role: .client, task: wsTask, session: session)
-        } catch {
+        return try await withTaskCancellationHandler {
+            do {
+                try Task.checkCancellation()
+                wsTask.resume()
+                try await waitForRelayReady(wsTask)
+                return try await performX25519Handshake(role: .client, task: wsTask, session: session)
+            } catch {
+                wsTask.cancel(with: .goingAway, reason: nil)
+                session.invalidateAndCancel()
+                try Task.checkCancellation()
+                throw mapConnectError(error, wsTask: wsTask)
+            }
+        } onCancel: {
             wsTask.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
-            throw mapConnectError(error, wsTask: wsTask)
         }
     }
 

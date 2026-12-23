@@ -92,19 +92,20 @@ final class MultiChannelDistributionTests: XCTestCase {
 
         let storeCore = CoreClient(profile: .syntheticFallback(channel: .appStore))
         storeCore.connect()
+        let viewer = RemoteSession(core: storeCore)
         try await Task.sleep(for: .milliseconds(150))
 
         let connected = expectation(description: "Store client connected to Full Host")
-        storeCore.onConnected = { connected.fulfill() }
-        storeCore.startSession(peer: "127.0.0.1:\(port)", password: "", forceRelay: false)
+        viewer.onConnected = { connected.fulfill() }
+        viewer.startSession(peer: "127.0.0.1:\(port)", password: "", forceRelay: false)
         await fulfillment(of: [connected], timeout: 5)
 
-        XCTAssertTrue(storeCore.peerSupportsAdaptiveDisplay)
-        XCTAssertTrue(storeCore.peerSupportsHiDPI)
-        XCTAssertTrue(storeCore.remoteInputAllowed)
-        XCTAssertEqual(storeCore.peerHostEdition, .full)
+        XCTAssertTrue(viewer.peerSupportsAdaptiveDisplay)
+        XCTAssertTrue(viewer.peerSupportsHiDPI)
+        XCTAssertTrue(viewer.remoteInputAllowed)
+        XCTAssertEqual(viewer.peerHostEdition, .full)
 
-        storeCore.closeSession()
+        viewer.closeSession()
         await storeCore.shutdownCore()
         await host.stop()
     }
@@ -126,20 +127,21 @@ final class MultiChannelDistributionTests: XCTestCase {
 
         let clientCore = CoreClient(profile: .syntheticFallback(channel: .direct))
         clientCore.connect()
+        let viewer = RemoteSession(core: clientCore)
         try await Task.sleep(for: .milliseconds(150))
 
         let connected = expectation(description: "Client connected to Basic Host")
-        clientCore.onConnected = { connected.fulfill() }
-        clientCore.startSession(peer: "127.0.0.1:\(port)", password: "", forceRelay: false)
+        viewer.onConnected = { connected.fulfill() }
+        viewer.startSession(peer: "127.0.0.1:\(port)", password: "", forceRelay: false)
         await fulfillment(of: [connected], timeout: 5)
 
-        XCTAssertFalse(clientCore.peerSupportsAdaptiveDisplay)
-        XCTAssertFalse(clientCore.peerSupportsHiDPI)
-        XCTAssertFalse(clientCore.remoteInputAllowed)
-        XCTAssertFalse(clientCore.remoteFileTransferAllowed)
-        XCTAssertEqual(clientCore.peerHostEdition, .basic)
+        XCTAssertFalse(viewer.peerSupportsAdaptiveDisplay)
+        XCTAssertFalse(viewer.peerSupportsHiDPI)
+        XCTAssertFalse(viewer.remoteInputAllowed)
+        XCTAssertFalse(viewer.remoteFileTransferAllowed)
+        XCTAssertEqual(viewer.peerHostEdition, .basic)
 
-        clientCore.closeSession()
+        viewer.closeSession()
         await clientCore.shutdownCore()
         await host.stop()
     }

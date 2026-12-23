@@ -64,7 +64,8 @@ final class ConnectionCredentialTests: XCTestCase {
                                             identityRelativePath: "ScreenSwoop/device-identity.key",
                                             logRelativePath: "ScreenSwoop/screenswoop.log",
                                             keychainService: service, appGroupIdentifier: nil)
-        let client = CoreClient(profile: profile)
+        let core = CoreClient(profile: profile)
+        let client = RemoteSession(core: core)
         let identity = DeviceIdentity()
         let host = SwiftDeskHost(configuration: SwiftDeskHostConfiguration(
             identity: identity, hostName: "Test Mac", port: 0, password: "current",
@@ -77,7 +78,7 @@ final class ConnectionCredentialTests: XCTestCase {
             try? ConnectionCredential.remove(for: peer, service: service)
             Task { await host.stop() }
         }
-        client.connect()
+        core.connect()
 
         func attempt(_ password: String, save: Bool, succeeds: Bool) async throws {
             client.startSession(peer: peer, password: password, rememberPassword: save,
@@ -103,7 +104,7 @@ final class ConnectionCredentialTests: XCTestCase {
         try await attempt("current", save: true, succeeds: true)
         XCTAssertEqual(try ConnectionCredential.load(for: peer, service: service),
                        ConnectionCredential(password: "current", hostDeviceID: identity.deviceID))
-        XCTAssertTrue(client.savedPasswordAccounts.contains(peer))
+        XCTAssertTrue(core.savedPasswordAccounts.contains(peer))
         let reopened = CoreClient(profile: profile)
         reopened.connect()
         let deadline = ContinuousClock.now + .seconds(2)
@@ -116,9 +117,9 @@ final class ConnectionCredentialTests: XCTestCase {
         try ConnectionCredential(password: "current", hostDeviceID: DeviceIdentity().deviceID)
             .save(for: peer, service: service)
         try await attempt("", save: false, succeeds: false)
-        try client.forgetPassword(for: peer)
-        XCTAssertFalse(client.savedPasswordAccounts.contains(peer))
+        try core.forgetPassword(for: peer)
+        XCTAssertFalse(core.savedPasswordAccounts.contains(peer))
         XCTAssertNil(try ConnectionCredential.load(for: peer, service: service))
-        await client.shutdownCore()
+        await core.shutdownCore()
     }
 }
