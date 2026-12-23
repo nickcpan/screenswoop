@@ -173,9 +173,10 @@ private func inspect(_ image: CVPixelBuffer) throws -> (Pattern, String) {
 }
 
 private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue,
+                    requiredMatches: Int = 3, timeout: TimeInterval = 5,
                     onlyExpectedPattern: Bool = false, write: (() throws -> Void)? = nil) throws {
     let start = ProcessInfo.processInfo.systemUptime
-    let deadline = start + 5
+    let deadline = start + timeout
     let writeInterval = 1.0 / 30.0
     var nextWrite = start
     var counts: [Pattern: Int] = [:]
@@ -208,7 +209,7 @@ private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue
             }
             counts[observed, default: 0] += 1
             consecutiveMatches = observed == pattern ? consecutiveMatches + 1 : 0
-            if consecutiveMatches == 3 {
+            if consecutiveMatches == requiredMatches {
                 print("\(phase): verified \(pattern.rawValue) on \(format).")
                 return
             }
@@ -217,7 +218,7 @@ private func expect(_ pattern: Pattern, phase: String, from queue: CMSimpleQueue
     }
     let summary = counts.sorted { $0.key.rawValue < $1.key.rawValue }
         .map { "\($0.key.rawValue)=\($0.value)" }.joined(separator: ", ")
-    throw ProbeError("\(phase): timed out waiting for three consecutive \(pattern.rawValue) frames. "
+    throw ProbeError("\(phase): timed out waiting for \(requiredMatches) consecutive \(pattern.rawValue) frames. "
         + "Source format: \(format). Observed: \(summary.isEmpty ? "no image frames" : summary). "
         + "Samples missing an image: \(missingImages).")
 }
@@ -278,6 +279,10 @@ private func checkLoopback() throws {
     let second = try syntheticFrame(magentaOnLeft: false)
     try expect(.magentaCyan, phase: "First pattern", from: queue) { try camera.write(first) }
     try expect(.cyanMagenta, phase: "Swapped pattern", from: queue) { try camera.write(second) }
+    // Keep the writer open but pause input for more than the old 333 ms expiry.
+    try expect(.cyanMagenta, phase: "Brief input stall", from: queue, requiredMatches: 18, onlyExpectedPattern: true)
+    try expect(.black, phase: "Expired input", from: queue, timeout: 2)
+    try expect(.cyanMagenta, phase: "Resumed input", from: queue) { try camera.write(second) }
 
     let stopStatus = CMIODeviceStopStream(device, stream)
     guard stopStatus == noErr else {
@@ -294,7 +299,7 @@ private func checkLoopback() throws {
     try expect(.black, phase: "After restarting the reader", from: queue, onlyExpectedPattern: true)
     try expect(.magentaCyan, phase: "New pattern after restart", from: queue) { try camera.write(first) }
     camera.close()
-    try expect(.black, phase: "After closing the writer", from: queue)
+    try expect(.black, phase: "After closing the writer", from: queue, timeout: 0.75)
 }
 
 do {

@@ -11,7 +11,7 @@ typealias MicrophoneReceiver = InputReceiver<MicrophoneInputDecoder>
 
 struct MicrophoneInputDecoder: InputDecoder {
     static let bufferCapacity = 16
-    static let minimumIntervalNanos: UInt64 = 0
+    static let catchUpInterval = Duration.zero
     private let decoder: AudioToolboxDecoder
 
     init() throws { decoder = try AudioToolboxDecoder() }

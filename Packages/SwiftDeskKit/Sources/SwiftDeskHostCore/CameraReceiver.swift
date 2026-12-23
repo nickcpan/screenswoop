@@ -16,10 +16,10 @@ public enum CameraRedirectionError: Error, Sendable {
 typealias CameraReceiver = InputReceiver<CameraInputDecoder>
 
 struct CameraInputDecoder: InputDecoder {
-    // Two pending frames absorb normal arrival bursts without building up lag.
-    static let bufferCapacity = 2
-    // A receive-time throttle would discard prediction references under jitter.
-    static let minimumIntervalNanos: UInt64 = 0
+    // A burst may include the keyframe and all its dependents. Keep a
+    // one-second recovery interval plus one packet for capture-time rounding.
+    static let bufferCapacity = Int(CameraFrameCodec.fps) + 1
+    static let catchUpInterval = Duration.nanoseconds(1_000_000_000 / Int(CameraFrameCodec.fps))
     private let codec = CameraVideoDecoder()
 
     static func open(_ runtime: any HostRuntime) throws -> any HostInputSink<CVPixelBuffer> {

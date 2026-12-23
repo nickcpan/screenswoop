@@ -85,8 +85,10 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
 
     private var count = 0
     private var closes = 0
+    private var latest: CVPixelBuffer?
 
     var frameCount: Int { lock.withLock { count } }
+    var latestFrame: CVPixelBuffer? { lock.withLock { latest } }
     var isOpen: Bool { lock.withLock { opened } }
 
     func open() throws -> any HostCameraSink {
@@ -104,6 +106,7 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
             XCTAssertEqual(CVPixelBufferGetHeight(buffer), 720)
             XCTAssertEqual(CVPixelBufferGetPixelFormatType(buffer), kCVPixelFormatType_32BGRA)
             XCTAssertNotNil(CVPixelBufferGetIOSurface(buffer))
+            latest = buffer
             count += 1
             if count == 1 { frame.fulfill() }
         }
@@ -113,6 +116,7 @@ final class TestCameraSink: HostCameraSink, @unchecked Sendable {
         lock.withLock {
             XCTAssertTrue(opened)
             opened = false
+            latest = nil
             closes += 1
             if closes == 1 { closed.fulfill() }
         }
@@ -223,6 +227,42 @@ final class CameraRedirectionTests: XCTestCase {
             XCTAssertNil(decoder.decode(packet))
         }
         XCTFail("No recovery keyframe within one second of encoding")
+    }
+
+    func testCameraBurstReachesLatestPictureWithoutAnotherKeyframe() async throws {
+        let encoder = try CameraVideoEncoder()
+        let red = try TestCamera.frame().pixels
+        let blue = try TestCamera.frame(fill: 0xff0000ff).pixels
+        // Pre-encode so delivery can outrun the serial decoder, as it does
+        // when a stalled connection releases several packets together.
+        let burst = try (0...15).map { index in
+            let time = CMTime(value: Int64(index), timescale: CameraFrameCodec.fps)
+            let packet = try XCTUnwrap(encoder.encode(index == 15 ? blue : red, at: time))
+            XCTAssertEqual(packet.isKeyframe, index == 0)
+            return try WireCodec.encodeCamera(packet, generation: 1)
+        }
+        let runtime = TestMicrophoneHost(cameraEnabled: true)
+        let receiver = CameraReceiver()
+        defer { receiver.close() }
+        XCTAssertEqual(receiver.start(1, runtime: runtime) { _ in XCTFail("Camera revoked") }, .ready(mediaGeneration: 1))
+        receiver.enqueue(burst[0])
+        await fulfillment(of: [runtime.camera.frame], timeout: 3)
+        for packet in burst.dropFirst() { receiver.enqueue(packet) }
+        // A duplicate at the end produces no image. It must not suppress
+        // the last successfully decoded picture while the queue drains.
+        receiver.enqueue(burst[15])
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while ContinuousClock.now < deadline {
+            if let latest = runtime.camera.latestFrame {
+                CVPixelBufferLockBaseAddress(latest, .readOnly)
+                defer { CVPixelBufferUnlockBaseAddress(latest, .readOnly) }
+                let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(latest)).assumingMemoryBound(to: UInt8.self)
+                if bytes[0] > 200 && bytes[2] < 20 { return }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("The final blue P-frame never reached the camera")
     }
 
     func testUnansweredPermissionLeavesHostCameraFreeAndCancellationNeverCaptures() async throws {

@@ -52,11 +52,24 @@ enum CameraExtensionError: Error {
     case writerUnavailable
 }
 
+enum CameraFrameTiming {
+    // Never admit stale queued samples, including frames from a previous reader.
+    static func accepts(_ timestamp: CMTime, since readerStart: CMTime, at now: CMTime) -> Bool {
+        timestamp.isNumeric && timestamp >= readerStart && timestamp <= now &&
+            now - timestamp <= CMTime(value: 1, timescale: 3)
+    }
+
+    // A picture already on screen can bridge one H.264 recovery interval
+    // plus transport jitter. Reader and writer stops still clear it immediately.
+    static func canRepeat(_ timestamp: CMTime, at now: CMTime) -> Bool {
+        timestamp.isNumeric && timestamp <= now && now - timestamp <= CMTime(value: 5, timescale: 4)
+    }
+}
+
 private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecked Sendable {
     static let width = 1280
     static let height = 720
     static let duration = CameraOutput.duration
-    private static let freshness = CMTime(value: 1, timescale: 3)
     private static let clock = CMClockGetHostTimeClock()
     private static let log = Logger(subsystem: "xyz.pan1c.remote.camera.extension", category: "Writer")
     private static let readersProperty = CMIOExtensionProperty(rawValue: "4cc_ssr3_glob_0000")
@@ -235,7 +248,7 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
             consume(from: writer)
         }
         let now = Self.clock.time
-        if let frame, !Self.isFresh(frame.presentationTimeStamp, at: now) { self.frame = nil }
+        if let frame, !CameraFrameTiming.canRepeat(frame.presentationTimeStamp, at: now) { self.frame = nil }
         guard sourceClients > 0 else { return }
 
         let output = outputs[outputIndex]
@@ -285,17 +298,11 @@ private final class CameraDevice: NSObject, CMIOExtensionDeviceSource, @unchecke
         // Continue draining the writer while idle. Display only samples submitted
         // since the current group of readers started.
         guard let firstReaderStartedAt,
-              Self.isFresh(sample.presentationTimeStamp, at: now),
-              CMTimeCompare(sample.presentationTimeStamp, firstReaderStartedAt) >= 0,
+              CameraFrameTiming.accepts(sample.presentationTimeStamp, since: firstReaderStartedAt, at: now),
               let pixels = sample.imageBuffer, CVPixelBufferGetWidth(pixels) == Self.width,
               CVPixelBufferGetHeight(pixels) == Self.height,
               CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else { return }
         frame = sample
-    }
-
-    private static func isFresh(_ timestamp: CMTime, at now: CMTime) -> Bool {
-        timestamp.isNumeric && CMTimeCompare(timestamp, now) <= 0 &&
-            CMTimeCompare(now - timestamp, freshness) <= 0
     }
 
     // CoreMediaIO hands off an immutable queued sample. It is read on the camera queue.

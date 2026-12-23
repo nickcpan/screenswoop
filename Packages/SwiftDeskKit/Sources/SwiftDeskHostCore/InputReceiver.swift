@@ -24,7 +24,8 @@ protocol InputDecoder {
     associatedtype Packet: Sendable
     associatedtype Frame
     static var bufferCapacity: Int { get }
-    static var minimumIntervalNanos: UInt64 { get }
+    /// While catching up, coalesce decoded output at this interval. Zero keeps every frame.
+    static var catchUpInterval: Duration { get }
     static func open(_ runtime: any HostRuntime) throws -> any HostInputSink<Frame>
     static func unpack(_ data: Data) throws -> (UInt64, Packet)
     init() throws
@@ -41,13 +42,17 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
         var acknowledged = false
     }
 
+    private typealias QueuedPacket = (number: Int, packet: Decoder.Packet)
+
     private struct Stream {
         let id: UInt64
-        let input: AsyncStream<Decoder.Packet>.Continuation
+        let input: AsyncStream<QueuedPacket>.Continuation
         let worker: Task<Void, Never>
         var watchdog: Task<Void, Never>?
-        var lastFrame: UInt64 = 0
+        var receivedPackets = 0
+        var droppedPackets = 0
         var decodedFrames = 0
+        var coalescedFrames = 0
         var nextLockCheck = ContinuousClock.now
     }
 
@@ -131,23 +136,37 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
             mediaGeneration += 1
             let id = mediaGeneration
             let (packets, input) = AsyncStream.makeStream(
-                of: Decoder.Packet.self, bufferingPolicy: .bufferingNewest(Decoder.bufferCapacity)
+                of: QueuedPacket.self, bufferingPolicy: .bufferingNewest(Decoder.bufferCapacity)
             )
             let worker = Task { [weak self] in
-                for await packet in packets {
+                var nextWrite = ContinuousClock.now
+                var pending: Decoder.Frame?
+                for await (number, packet) in packets {
                     guard !Task.isCancelled, let self else { break }
                     do {
-                        guard let frame = try decoder.decode(packet) else { continue }
+                        let decoded = try decoder.decode(packet)
+                        guard let frame = decoded ?? pending else { continue }
                         let locked = try self.lock.withLock {
                             guard let stream = self.stream, stream.id == id, let grant = self.grant else { return false }
-                            // Check every camera frame without querying the window
-                            // server for every 10 ms microphone packet.
-                            if ContinuousClock.now >= stream.nextLockCheck {
+                            let now = ContinuousClock.now
+                            if now >= stream.nextLockCheck {
                                 if grant.runtime.isScreenLocked() { return true }
-                                self.stream?.nextLockCheck = .now.advanced(by: .milliseconds(50))
+                                self.stream?.nextLockCheck = now.advanced(by: .milliseconds(50))
                             }
+                            if decoded != nil {
+                                self.stream?.decodedFrames += 1
+                                if pending != nil { self.stream?.coalescedFrames += 1 }
+                            }
+                            // Decode every reference. Keep the newest successful
+                            // picture until the queue drains, even if its tail
+                            // doesn't decode, or write sooner during a long burst.
+                            if number < stream.receivedPackets, now < nextWrite {
+                                pending = frame
+                                return false
+                            }
+                            pending = nil
                             try grant.sink.write(frame)
-                            self.stream?.decodedFrames += 1
+                            nextWrite = now.advanced(by: Decoder.catchUpInterval)
                             if let watchdog = stream.watchdog {
                                 inputLog.notice("\(String(describing: Decoder.self), privacy: .public) delivered its first frame to the virtual device")
                                 watchdog.cancel()
@@ -181,13 +200,12 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
     func enqueue(_ data: Data) {
         guard let (id, packet) = try? Decoder.unpack(data) else { return }
         lock.withLock {
-            guard stream?.id == id else { return }
-            if Decoder.minimumIntervalNanos > 0 {
-                let now = DispatchTime.now().uptimeNanoseconds
-                guard now - (stream?.lastFrame ?? 0) >= Decoder.minimumIntervalNanos else { return }
-                stream?.lastFrame = now
+            guard let stream, stream.id == id else { return }
+            let number = stream.receivedPackets + 1
+            self.stream?.receivedPackets = number
+            if case .dropped = stream.input.yield((number, packet)) {
+                self.stream?.droppedPackets += 1
             }
-            stream?.input.yield(packet)
         }
     }
 
@@ -226,7 +244,11 @@ final class InputReceiver<Decoder: InputDecoder>: @unchecked Sendable {
 
     private func pauseLocked() {
         guard let stream else { return }
-        inputLog.notice("\(String(describing: Decoder.self), privacy: .public) stopped after \(stream.decodedFrames, privacy: .public) decoded frames")
+        inputLog.notice("""
+            \(String(describing: Decoder.self), privacy: .public) stopped after \(stream.decodedFrames, privacy: .public) decoded frames \
+            (\(stream.receivedPackets, privacy: .public) received, \(stream.droppedPackets, privacy: .public) queue drops, \
+            \(stream.coalescedFrames, privacy: .public) coalesced)
+            """)
         self.stream = nil
         stream.watchdog?.cancel()
         stream.input.finish()

@@ -34,6 +34,20 @@ struct TestCameraOutput {
     }
 
     static func main() throws {
+        let start = CMTime(value: 10, timescale: 1)
+        let sent = start + CameraOutput.duration
+        let delayed = sent + CMTime(value: 1, timescale: 2)
+        precondition(CameraFrameTiming.accepts(sent, since: start, at: sent + CameraOutput.duration))
+        precondition(!CameraFrameTiming.accepts(sent, since: start, at: delayed))
+        precondition(!CameraFrameTiming.accepts(sent, since: sent + CameraOutput.duration, at: sent + CameraOutput.duration))
+        precondition(!CameraFrameTiming.accepts(sent, since: start, at: start))
+        precondition(!CameraFrameTiming.accepts(.invalid, since: start, at: sent))
+        precondition(CameraFrameTiming.canRepeat(sent, at: delayed))
+        precondition(CameraFrameTiming.canRepeat(sent, at: sent + CMTime(value: 11, timescale: 10)))
+        precondition(!CameraFrameTiming.canRepeat(sent, at: sent + CMTime(value: 13, timescale: 10)))
+        precondition(!CameraFrameTiming.canRepeat(sent, at: start))
+        precondition(!CameraFrameTiming.canRepeat(.invalid, at: sent))
+
         let black = makeFrame(0xff000000)
         let white = makeFrame(0xffffffff)
         let decoded = makeFrame(0xffffffff)
@@ -75,6 +89,6 @@ struct TestCameraOutput {
             let idle = try output.sample(for: nil, at: now + duration)
             precondition(brightness(idle.imageBuffer!, x: width / 2) < 28)
         }
-        print("Camera output passed 720p30 format, full-width output, frame refresh and privacy checks.")
+        print("Camera output passed 720p30 format, full-width output, jitter, expiry and privacy checks.")
     }
 }
