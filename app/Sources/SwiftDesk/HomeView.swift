@@ -158,11 +158,10 @@ struct HomeView: View {
                             }
                             if !hostingPaused {
                                 DeskCard {
-                                    DisclosureGroup(isExpanded: $showsInputDevices) {
-                                        if showsInputDevices { HostInputDevicesView().padding(.top, 14) }
+                                    hostDisclosure(isExpanded: $showsInputDevices) {
+                                        if showsInputDevices { HostInputDevicesView() }
                                     } label: {
                                         Label(l10n("Optional microphone and camera"), systemImage: "video")
-                                            .fontWeight(.medium)
                                     }
                                 }
                             }
@@ -762,14 +761,30 @@ struct HomeView: View {
         }
     }
 
-    private var pausedPermissionsDisclosure: some View {
-        DisclosureGroup(isExpanded: $showsPausedPermissions) {
-            HostSetupView(mode: .full)
-                .padding(.top, 14)
+    private func hostDisclosure<Content: View, Header: View>(
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder label: () -> Header
+    ) -> some View {
+        DisclosureGroup(isExpanded: isExpanded) {
+            content().padding(.top, 14)
         } label: {
-            Text(l10n("View permissions for this Mac"))
+            // On macOS the native disclosure triangle handles only its own clicks.
+            label()
                 .fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.18)) { isExpanded.wrappedValue.toggle() }
+                }
+        }
+    }
+
+    private var pausedPermissionsDisclosure: some View {
+        hostDisclosure(isExpanded: $showsPausedPermissions) {
+            HostSetupView(mode: .full)
+        } label: {
+            Text(l10n("View permissions for this Mac")).foregroundStyle(.secondary)
         }
     }
 
@@ -778,12 +793,10 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 14) {
                 hostReadiness
                 Divider()
-                DisclosureGroup(isExpanded: $showsReadyPermissions) {
+                hostDisclosure(isExpanded: $showsReadyPermissions) {
                     HostSetupView(mode: .full)
-                        .padding(.top, 14)
                 } label: {
                     Text(l10n("Permissions"))
-                        .fontWeight(.medium)
                 }
             }
         }
