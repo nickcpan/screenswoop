@@ -125,8 +125,8 @@ final class RemoteCursorTests: XCTestCase {
         XCTAssertNil(cache.activeID)
     }
 
-    func testCoreClientCursorCallbacksParseAndDispatch() throws {
-        let client = CoreClient()
+    func testRemoteSessionCursorCallbacksParseAndDispatch() throws {
+        let client = RemoteSession(core: CoreClient())
         var receivedData: [RemoteCursorData] = []
         var receivedIDs: [String] = []
         client.onCursorData = { receivedData.append($0) }

@@ -20,7 +20,6 @@ struct HomeView: View {
     }
 
     @Binding var page: HomePage
-    let waitingForSession: Bool
     @Binding var peerID: String
     @Binding var password: String
     @Binding var forceRelay: Bool
@@ -29,6 +28,7 @@ struct HomeView: View {
 
     @EnvironmentObject private var core: CoreClient
     @EnvironmentObject private var hosts: SavedHosts
+    @EnvironmentObject private var remoteWindows: RemoteWindows
     @EnvironmentObject private var access: HostAccess
     @Environment(\.openSettings) private var openSettings
     @Environment(\.l10n) private var l10n
@@ -51,6 +51,7 @@ struct HomeView: View {
     @State private var newPermanentPassword = ""
     @State private var savingPermanentPassword = false
     @State private var permanentPasswordSaved = false
+    @State private var showsInputDevices = false
     @State private var showsReadyPermissions = false
     @State private var showsPausedPermissions = false
 
@@ -60,12 +61,12 @@ struct HomeView: View {
     private var hostingPaused: Bool { core.connected && core.status?.hostingPaused == true }
     private var hostReady: Bool { hostRunning && !hostingPaused && access.isReadyForEmbeddedHost }
     private var target: ConnectionTarget { core.connectionTarget(peerID, forceRelay: forceRelay) }
-    private var needsRelay: Bool { target == .deviceID && !core.hasRelay }
+    private var needsRelay: Bool { target == .deviceID && !core.hasRelay && !remoteWindows.contains(peerID) }
     private var matchingHosts: [SavedHost] { hosts.matching(search, favoritesOnly: favoritesOnly) }
     private var account: String { SavedHosts.normalize(peerID) }
     private var savedMac: Bool { hosts.host(for: account) != nil }
     private var hasSavedPassword: Bool { core.savedPasswordAccounts.contains(account) }
-    private var usingSavedPassword: Bool { hasSavedPassword && password.isEmpty && !core.passwordRequested }
+    private var usingSavedPassword: Bool { hasSavedPassword && password.isEmpty }
     private var rememberPassword: Bool {
         (savedMac || rememberHost) && (rememberPasswordOverride ?? hasSavedPassword)
     }
@@ -79,8 +80,9 @@ struct HomeView: View {
         peerID = value
     }
 
-    private func removePassword(for peer: String) throws {
+    private func removePassword(for peer: String, removingHost: Bool = false) throws {
         try core.forgetPassword(for: peer)
+        remoteWindows.forgetPassword(for: peer, removingHost: removingHost)
         if account == peer { rememberPasswordOverride = nil }
     }
 
@@ -114,14 +116,15 @@ struct HomeView: View {
                                             Button {
                                                 selectPeer(host.deviceID)
                                                 forceRelay = false
-                                                connect(rememberPassword)
+                                                submitConnection()
                                             } label: {
                                                 HStack {
                                                     Label(host.name, systemImage: "desktopcomputer").lineLimit(1)
+                                                    if remoteWindows.isConnected(host.deviceID) { connectedIndicator }
                                                     Spacer()
                                                     Image(systemName: "arrow.up.right").foregroundStyle(DeskStyle.accent)
                                                 }.contentShape(Rectangle())
-                                            }.buttonStyle(.plain).disabled(!core.connected || waitingForSession || core.sessionID != nil)
+                                            }.buttonStyle(.plain).disabled(!core.connected)
                                         }
                                     }
                                 }
@@ -155,6 +158,15 @@ struct HomeView: View {
                                 hostIdentity
                                 accessOptionsCard
                             }
+                            if !hostingPaused {
+                                DeskCard {
+                                    hostDisclosure(isExpanded: $showsInputDevices) {
+                                        if showsInputDevices { HostInputDevicesView() }
+                                    } label: {
+                                        Label(l10n("Optional microphone and camera"), systemImage: "video")
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(geometry.size.width < 660 ? 24 : 34)
@@ -172,7 +184,7 @@ struct HomeView: View {
         .confirmationDialog(l10n("Remove saved Mac?"), isPresented: $confirmsRemoval, presenting: removingHost) { host in
             Button(l10n("Remove %@", host.displayName), role: .destructive) {
                 do {
-                    try removePassword(for: host.id)
+                    try removePassword(for: host.id, removingHost: true)
                     hosts.remove(host)
                 } catch {
                     credentialRemovalError = error.localizedDescription
@@ -200,12 +212,6 @@ struct HomeView: View {
             core.refreshSavedPasswords()
         }
         .onAppear { core.refreshSavedPasswords() }
-        .onChange(of: core.sessionReady) { _, ready in
-            if ready {
-                rememberPasswordOverride = nil
-                showsConnectPassword = false
-            }
-        }
         .task(id: copied) {
             guard copied != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -222,9 +228,6 @@ struct HomeView: View {
             if page == .host, core.connected {
                 core.refreshDirectAccessState()
             }
-        }
-        .onChange(of: core.passwordRequested) { _, needsPassword in
-            if needsPassword { password = ""; showsConnectPassword = false; focusedField = .password }
         }
     }
 
@@ -305,7 +308,6 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.bottom, 4)
-        .disabled(waitingForSession || core.sessionID != nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -328,42 +330,18 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 14) { addressField; passwordField }
                 }
                 .textFieldStyle(.roundedBorder).controlSize(.large)
-                if waitingForSession {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text(core.sessionReady ? l10n("Waiting for the remote screen…") : l10n("Connecting to %@…", peerID))
-                                .lineLimit(1)
-                            Spacer()
-                            Button(l10n("Cancel")) { core.closeSession() }.keyboardShortcut(.cancelAction)
-                        }
-                        if core.sessionReady {
-                            Text(l10n("If no picture appears, check Screen Recording permission on the remote Mac under Share This Mac."))
-                                .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) {
+                        rememberOptions.fixedSize()
+                        Spacer(minLength: 0)
+                        connectButtons.fixedSize()
                     }
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 14) {
-                            rememberOptions.fixedSize()
-                            Spacer(minLength: 0)
-                            connectButtons.fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: 12) {
-                            rememberOptions
-                            HStack { Spacer(); connectButtons }
-                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        rememberOptions
+                        HStack { Spacer(); connectButtons }
                     }
                 }
-                if let message = core.lastError, !message.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.circle")
-                        Text(l10n.message(message)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        Spacer(minLength: 0)
-                        if !core.connected { Button(l10n("Reconnect")) { core.connect() } }
-                    }
-                    .font(DeskStyle.detail).foregroundStyle(core.passwordRequested ? Color.secondary : Color.orange)
-                } else if !core.connected {
+                if !core.connected {
                     HStack {
                         Text(l10n("Starting ScreenSwoop…"))
                             .font(DeskStyle.detail).foregroundStyle(.secondary)
@@ -412,14 +390,17 @@ struct HomeView: View {
         .toggleStyle(.checkbox)
     }
 
+    private func submitConnection() {
+        connect(rememberPassword)
+        rememberPasswordOverride = nil
+        showsConnectPassword = false
+    }
+
     private var connectButtons: some View {
         HStack(spacing: 14) {
-            if core.sessionID != nil {
-                Button(l10n("Cancel")) { core.closeSession() }.keyboardShortcut(.cancelAction)
-            }
-            Button { connect(rememberPassword) } label: {
+            Button { submitConnection() } label: {
                 HStack(spacing: 8) {
-                    Text(l10n(core.passwordRequested ? "Try Again" : "Connect"))
+                    Text(l10n(remoteWindows.contains(peerID) ? "Show Remote Session" : "Connect"))
                     Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
                 }.frame(minWidth: 90)
             }
@@ -458,7 +439,6 @@ struct HomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .disabled(waitingForSession)
     }
 
     private var relaySetupButton: some View {
@@ -483,7 +463,6 @@ struct HomeView: View {
             }
             TextField(label, text: Binding(get: { peerID }, set: selectPeer), prompt: Text(l10n(core.hasRelay ? "Enter an ID or address" : "e.g. 192.168.1.105")))
                 .font(DeskStyle.body.monospacedDigit()).focused($focusedField, equals: .peerID)
-                .disabled(waitingForSession || core.sessionID != nil)
             if needsRelay {
                 Text(l10n("Set up a relay to connect by device ID."))
                     .font(DeskStyle.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -493,7 +472,7 @@ struct HomeView: View {
     }
 
     private var canSubmitQuickConnect: Bool {
-        core.connected && !needsRelay && !SavedHosts.normalize(peerID).isEmpty && (!core.passwordRequested || !password.isEmpty)
+        core.connected && !needsRelay && !SavedHosts.normalize(peerID).isEmpty
     }
 
     private var passwordField: some View {
@@ -515,10 +494,9 @@ struct HomeView: View {
                         }
                     ),
                     onSubmit: {
-                        if canSubmitQuickConnect { connect(rememberPassword) }
+                        if canSubmitQuickConnect { submitConnection() }
                     }
                 )
-                .disabled(waitingForSession)
                 .onChange(of: usingSavedPassword) { _, usingSaved in
                     if usingSaved { showsConnectPassword = false }
                 }
@@ -537,7 +515,6 @@ struct HomeView: View {
                             .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
-                    .disabled(waitingForSession)
                     .help(l10n(showsConnectPassword ? "Hide password" : "Show password"))
                     .accessibilityLabel(l10n(showsConnectPassword ? "Hide password" : "Show password"))
                 }
@@ -554,7 +531,6 @@ struct HomeView: View {
                 Text("\(hosts.hosts.count)").font(DeskStyle.detail).foregroundStyle(.secondary)
                 Spacer()
                 Button { editor = EditorRequest() } label: { Label(l10n("Add Mac"), systemImage: "plus") }
-                    .disabled(waitingForSession || core.sessionID != nil)
             }
             if !hosts.hosts.isEmpty {
                 HStack(spacing: 12) {
@@ -612,6 +588,11 @@ struct HomeView: View {
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(DeskStyle.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
     }
 
+    private var connectedIndicator: some View {
+        Circle().fill(Color.green).frame(width: 7, height: 7)
+            .accessibilityLabel(l10n("connected")).help(l10n("connected"))
+    }
+
     private func savedHostRow(_ host: SavedHost) -> some View {
         let route = core.connectionTarget(host.id, forceRelay: host.forceRelay)
         return HStack(spacing: 13) {
@@ -620,6 +601,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(host.displayName).fontWeight(.medium).lineLimit(1)
+                    if remoteWindows.isConnected(host.id) { connectedIndicator }
                     if core.savedPasswordAccounts.contains(host.id) {
                         Image(systemName: "key.fill").font(.system(size: 10)).foregroundStyle(.secondary)
                             .accessibilityLabel(l10n("Password saved")).help(l10n("Password saved"))
@@ -640,11 +622,13 @@ struct HomeView: View {
                     .font(DeskStyle.detail).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if route == .deviceID && !core.hasRelay {
+            if remoteWindows.contains(host.id) {
+                Button(l10n("Show Remote Session")) { remoteWindows.show(host.id) }
+            } else if route == .deviceID && !core.hasRelay {
                 relaySetupButton
             } else {
-                Button(l10n("Connect")) { selectPeer(host.id); forceRelay = host.forceRelay; connect(rememberPassword) }
-                    .disabled(!core.connected || waitingForSession || core.sessionID != nil)
+                Button(l10n("Connect")) { selectPeer(host.id); forceRelay = host.forceRelay; submitConnection() }
+                    .disabled(!core.connected)
                     .accessibilityLabel(l10n("Connect to %@", host.displayName))
             }
             Menu {
@@ -656,7 +640,7 @@ struct HomeView: View {
                 Button(l10n("Remove…"), role: .destructive) { removingHost = host; confirmsRemoval = true }
             } label: { Image(systemName: "ellipsis").frame(width: 16, height: 24) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .disabled(waitingForSession || core.sessionID != nil).accessibilityLabel(l10n("Options for %@", host.displayName))
+            .accessibilityLabel(l10n("Options for %@", host.displayName))
         }
         .padding(.horizontal, 17).padding(.vertical, 15)
     }
@@ -709,7 +693,6 @@ struct HomeView: View {
             Button(l10n("Set Up Share This Mac")) { page = .host }
                 .buttonStyle(.link)
                 .font(DeskStyle.detail.weight(.medium))
-                .disabled(waitingForSession || core.sessionID != nil)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -751,14 +734,30 @@ struct HomeView: View {
         }
     }
 
-    private var pausedPermissionsDisclosure: some View {
-        DisclosureGroup(isExpanded: $showsPausedPermissions) {
-            HostSetupView(mode: .full)
-                .padding(.top, 14)
+    private func hostDisclosure<Content: View, Header: View>(
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder label: () -> Header
+    ) -> some View {
+        DisclosureGroup(isExpanded: isExpanded) {
+            content().padding(.top, 14)
         } label: {
-            Text(l10n("View permissions for this Mac"))
+            // On macOS the native disclosure triangle handles only its own clicks.
+            label()
                 .fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.18)) { isExpanded.wrappedValue.toggle() }
+                }
+        }
+    }
+
+    private var pausedPermissionsDisclosure: some View {
+        hostDisclosure(isExpanded: $showsPausedPermissions) {
+            HostSetupView(mode: .full)
+        } label: {
+            Text(l10n("View permissions for this Mac")).foregroundStyle(.secondary)
         }
     }
 
@@ -767,12 +766,10 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 14) {
                 hostReadiness
                 Divider()
-                DisclosureGroup(isExpanded: $showsReadyPermissions) {
+                hostDisclosure(isExpanded: $showsReadyPermissions) {
                     HostSetupView(mode: .full)
-                        .padding(.top, 14)
                 } label: {
                     Text(l10n("Permissions"))
-                        .fontWeight(.medium)
                 }
             }
         }

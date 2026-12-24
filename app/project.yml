@@ -88,6 +88,8 @@ targets:
         INFOPLIST_FILE: ../../app/Configs/Store-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_APP_SANDBOX: YES
+        ENABLE_RESOURCE_ACCESS_AUDIO_INPUT: YES
+        ENABLE_RESOURCE_ACCESS_CAMERA: YES
         ENABLE_HARDENED_RUNTIME: YES
         COMBINE_HIDPI_IMAGES: YES
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"

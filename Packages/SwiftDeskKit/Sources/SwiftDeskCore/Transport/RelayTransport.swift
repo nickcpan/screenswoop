@@ -174,7 +174,7 @@ private final class SerialEncryptedSender: @unchecked Sendable {
                     audioQueue.append(item)
                 case .bulk:
                     bulkQueue.append(item)
-                case .video:
+                case .video, .camera:
                     videoQueue.append(item)
                 }
                 if isDraining {
@@ -294,15 +294,22 @@ public final class RelayEncryptedTunnel: SessionTunnel, @unchecked Sendable {
             queryItems: [URLQueryItem(name: "target", value: normalizedTarget)]
         )
         let (session, wsTask) = makeWebSocket(request: req)
-        wsTask.resume()
 
-        do {
-            try await waitForRelayReady(wsTask)
-            return try await performX25519Handshake(role: .client, task: wsTask, session: session)
-        } catch {
+        return try await withTaskCancellationHandler {
+            do {
+                try Task.checkCancellation()
+                wsTask.resume()
+                try await waitForRelayReady(wsTask)
+                return try await performX25519Handshake(role: .client, task: wsTask, session: session)
+            } catch {
+                wsTask.cancel(with: .goingAway, reason: nil)
+                session.invalidateAndCancel()
+                try Task.checkCancellation()
+                throw mapConnectError(error, wsTask: wsTask)
+            }
+        } onCancel: {
             wsTask.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
-            throw mapConnectError(error, wsTask: wsTask)
         }
     }
 
@@ -331,6 +338,9 @@ public final class RelayEncryptedTunnel: SessionTunnel, @unchecked Sendable {
     /// Encrypts and sends a tagged `(StreamKind, payload)` message with ChaCha20-Poly1305.
     /// Serialized through `SerialEncryptedSender` so nonces strictly match wire order even under concurrent streams.
     public func send(kind: StreamKind, payload: Data) async throws {
+        if kind == .camera, payload.count > CameraFrameCodec.maxPacketBytes {
+            throw StreamIOError.frameTooLarge(payload.count, max: CameraFrameCodec.maxPacketBytes)
+        }
         try await sender.send(kind: kind, payload: payload)
     }
 
@@ -359,6 +369,9 @@ public final class RelayEncryptedTunnel: SessionTunnel, @unchecked Sendable {
                 }
                 guard let rawKind = plaintext.first, let kind = StreamKind(rawValue: rawKind) else {
                     throw RelayTransportError.protocolError("Unknown multiplexed stream kind in E2EE frame.")
+                }
+                if kind == .camera, plaintext.count - 1 > CameraFrameCodec.maxPacketBytes {
+                    throw StreamIOError.frameTooLarge(plaintext.count - 1, max: CameraFrameCodec.maxPacketBytes)
                 }
                 return (kind, Data(plaintext.dropFirst()))
 

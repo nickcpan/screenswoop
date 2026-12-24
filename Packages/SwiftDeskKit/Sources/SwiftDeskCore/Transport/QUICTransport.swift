@@ -120,8 +120,9 @@ private final class SerialQUICSender: @unchecked Sendable {
     }
 
     func send(kind: StreamKind, payload: Data) async throws {
-        guard payload.count <= SwiftDeskProtocol.maxVideoFrameBytes else {
-            throw StreamIOError.frameTooLarge(payload.count, max: SwiftDeskProtocol.maxVideoFrameBytes)
+        let limit = kind == .camera ? CameraFrameCodec.maxPacketBytes : SwiftDeskProtocol.maxVideoFrameBytes
+        guard payload.count <= limit else {
+            throw StreamIOError.frameTooLarge(payload.count, max: limit)
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let shouldStartDrain: Bool = lock.withLock {
@@ -135,7 +136,7 @@ private final class SerialQUICSender: @unchecked Sendable {
                     controlQueue.append(item)
                 case .audio:
                     audioQueue.append(item)
-                case .video:
+                case .video, .camera:
                     videoQueue.append(item)
                 case .bulk:
                     bulkQueue.append(item)
@@ -267,11 +268,15 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
         guard length <= maxBodyBytes else {
             throw StreamIOError.frameTooLarge(length, max: maxBodyBytes)
         }
-        let body = try await readExact(length)
-        guard let rawKind = body.first, let kind = StreamKind(rawValue: rawKind) else {
-            throw StreamIOError.invalidStreamKind(body.first ?? 0)
+        let tag = try await readExact(1)
+        guard let rawKind = tag.first, let kind = StreamKind(rawValue: rawKind) else {
+            throw StreamIOError.invalidStreamKind(tag.first ?? 0)
         }
-        return (kind, Data(body.dropFirst()))
+        let payloadBytes = length - 1
+        if kind == .camera, payloadBytes > CameraFrameCodec.maxPacketBytes {
+            throw StreamIOError.frameTooLarge(payloadBytes, max: CameraFrameCodec.maxPacketBytes)
+        }
+        return (kind, try await readExact(payloadBytes))
     }
 
     private func readExact(_ length: Int) async throws -> Data {
@@ -345,6 +350,10 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
                     break
                 }
             }
+            guard !Task.isCancelled else {
+                if resumed.trySet() { continuation.resume(throwing: CancellationError()) }
+                return
+            }
             connection.start(queue: queue)
         }
     }
@@ -361,7 +370,17 @@ public final class QUICPeerTunnel: SessionTunnel, @unchecked Sendable {
         )
         let connection = NWConnection(to: endpoint, using: params)
 
-        try await waitUntilReady(connection, queue: queue, timeoutSeconds: timeoutSeconds)
+        try await withTaskCancellationHandler {
+            do {
+                try await waitUntilReady(connection, queue: queue, timeoutSeconds: timeoutSeconds)
+                try Task.checkCancellation()
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
+        } onCancel: {
+            connection.cancel()
+        }
 
         guard let fingerprint = fingerprintBox.fingerprint else {
             connection.cancel()

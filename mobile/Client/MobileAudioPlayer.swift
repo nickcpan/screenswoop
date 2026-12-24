@@ -2,6 +2,7 @@ import AudioToolbox
 import AVFAudio
 import Foundation
 import OSLog
+import SwiftDeskClient
 import os
 
 private let audioLogger = Logger(subsystem: "xyz.pan1c.remote", category: "audio")
@@ -16,12 +17,14 @@ final class MobileAudioPlayer: @unchecked Sendable {
     private static let highWaterMs = 120
     private static let targetWaterMs = 40
     private static let declickMs = 5
+    private static let maxPendingAudioAge = Duration.milliseconds(120)
 
     private let decodeQueue = DispatchQueue(
         label: "xyz.pan1c.remote.audio.decode",
         qos: .userInteractive
     )
-    private let decodeQueueKey = DispatchSpecificKey<Void>()
+    private let pendingAudio = MobileAudioPendingWork(limit: 6)
+    private let audioSessionID = UUID()
     private let ring: FloatRingBuffer
     private var converter: AudioConverterRef?
     private var engine: AVAudioEngine?
@@ -32,12 +35,16 @@ final class MobileAudioPlayer: @unchecked Sendable {
     private var lastTrimCheck: ContinuousClock.Instant?
     private var minWindowOccupied = Int.max
     private var isStopped = true
+    private var recovery = MobilePlaybackRecovery()
+    private var ownsPlaybackSession = false
+    private var needsPlaybackActivation = true
+    private var engineNeedsRebuild = false
+    private var lastPlaybackFailure: ContinuousClock.Instant?
     private var observers: [NSObjectProtocol] = []
     private var engineConfigObserver: NSObjectProtocol?
 
     init() {
         self.ring = FloatRingBuffer(capacity: 48_000 * 2 * Self.bufferDurationMs / 1_000)
-        decodeQueue.setSpecific(key: decodeQueueKey, value: ())
         installSessionObservers()
     }
 
@@ -45,32 +52,36 @@ final class MobileAudioPlayer: @unchecked Sendable {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
-        observers.removeAll()
-        stopSync()
+        if let engineConfigObserver {
+            NotificationCenter.default.removeObserver(engineConfigObserver)
+        }
+        let playbackID = ownsPlaybackSession ? audioSessionID : nil
+        guard engine != nil || converter != nil || playbackID != nil else { return }
+        // Audio I/O may be stalled during a route switch. Release its resources
+        // on the audio queue even if the last owner is on the main thread.
+        let resources = PlaybackResources(engine: engine, sourceNode: sourceNode, converter: converter)
+        decodeQueue.async {
+            resources.release()
+            if let playbackID { MobileAudioSession.shared.endPlayback(playbackID) }
+        }
     }
 
     func handlePacket(_ data: Data, sampleRate: UInt32, channels: UInt16) {
-        guard sampleRate > 0, (1...2).contains(channels) else { return }
-        decodeQueue.async { [weak self] in
+        guard !data.isEmpty, sampleRate > 0, (1...2).contains(channels) else { return }
+        pendingAudio.enqueue(on: decodeQueue, expiresAt: .now + Self.maxPendingAudioAge) { [weak self] in
             self?.processPacketOnQueue(data, sampleRate: sampleRate, channels: channels)
         }
     }
 
     func enqueuePCM(_ samples: [Float], sampleRate: UInt32 = 48_000, channels: UInt16 = 2) {
         guard !samples.isEmpty, sampleRate > 0, (1...2).contains(channels) else { return }
-        decodeQueue.async { [weak self] in
+        pendingAudio.enqueue(on: decodeQueue, expiresAt: .now + Self.maxPendingAudioAge) { [weak self] in
             self?.processPCMOnQueue(samples, sampleRate: sampleRate, channels: channels)
         }
     }
 
     private func processPCMOnQueue(_ samples: [Float], sampleRate: UInt32, channels: UInt16) {
-        isStopped = false
-        if configuredRate != sampleRate || configuredChannels != channels || engine == nil {
-            guard configureOnQueue(sampleRate: sampleRate, channels: channels) else { return }
-        }
-        if let engine, !engine.isRunning {
-            try? engine.start()
-        }
+        guard ensurePlaybackOnQueue(sampleRate: sampleRate, channels: channels) else { return }
         let occupied = samples.withUnsafeBufferPointer { ptr in
             ring.push(ptr.baseAddress!, count: samples.count)
         }
@@ -79,17 +90,23 @@ final class MobileAudioPlayer: @unchecked Sendable {
 
     func stop() {
         decodeQueue.async { [weak self] in
-            self?.teardownOnQueue()
+            guard let self else { return }
+            self.isStopped = true
+            self.recovery = MobilePlaybackRecovery()
+            self.teardownEngineOnQueue()
+            if self.ownsPlaybackSession {
+                MobileAudioSession.shared.endPlayback(self.audioSessionID)
+                self.ownsPlaybackSession = false
+            }
+            self.needsPlaybackActivation = true
+            self.lastPlaybackFailure = nil
         }
     }
 
-    private func stopSync() {
-        // A queued callback can release the last reference to the player.
-        if DispatchQueue.getSpecific(key: decodeQueueKey) != nil {
-            teardownOnQueue()
-        } else {
-            decodeQueue.sync { teardownOnQueue() }
-        }
+    // A suspended app can miss the end notification. Allow the next packet
+    // to reactivate playback without touching microphone sharing.
+    func resumeAfterInterruption() {
+        decodeQueue.async { [weak self] in self?.recovery.resume() }
     }
 
     private func installSessionObservers() {
@@ -105,13 +122,15 @@ final class MobileAudioPlayer: @unchecked Sendable {
                       let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
                       let type = AVAudioSession.InterruptionType(rawValue: rawType)
                 else { return }
-                self.decodeQueue.async {
-                    guard !self.isStopped else { return }
+                self.decodeQueue.async { [weak self] in
+                    guard let self else { return }
                     if type == .began {
+                        self.recovery.interrupt()
+                        self.needsPlaybackActivation = true
+                        self.ring.clear()
                         self.engine?.pause()
                     } else if type == .ended {
-                        try? AVAudioSession.sharedInstance().setActive(true)
-                        try? self.engine?.start()
+                        self.recovery.resume()
                     }
                 }
             }
@@ -123,25 +142,17 @@ final class MobileAudioPlayer: @unchecked Sendable {
                 queue: nil
             ) { [weak self] _ in
                 guard let self else { return }
-                self.decodeQueue.async {
-                    guard !self.isStopped else { return }
-                    if let engine = self.engine, !engine.isRunning {
-                        try? engine.start()
-                    }
+                self.decodeQueue.async { [weak self] in
+                    guard let self, !self.isStopped, self.engine?.isRunning != true else { return }
+                    self.recovery.routeChanged()
                 }
             }
         )
     }
 
     private func processPacketOnQueue(_ data: Data, sampleRate: UInt32, channels: UInt16) {
-        isStopped = false
-        if configuredRate != sampleRate || configuredChannels != channels || converter == nil || engine == nil {
-            guard configureOnQueue(sampleRate: sampleRate, channels: channels) else { return }
-        }
-        if let engine, !engine.isRunning {
-            try? engine.start()
-        }
-        guard !data.isEmpty, let converter else { return }
+        guard ensurePlaybackOnQueue(sampleRate: sampleRate, channels: channels),
+              let converter else { return }
 
         let channelCount = Int(channels)
         let maxFrames = Self.maxOpusFrameSamples
@@ -152,7 +163,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
 
         let decodedFrames: Int = data.withUnsafeBytes { rawBuffer in
             guard let baseAddress = rawBuffer.baseAddress, rawBuffer.count > 0 else { return 0 }
-            var packetDesc = AudioStreamPacketDescription(
+            let packetDesc = AudioStreamPacketDescription(
                 mStartOffset: 0,
                 mVariableFramesInPacket: 0,
                 mDataByteSize: UInt32(rawBuffer.count)
@@ -221,20 +232,51 @@ final class MobileAudioPlayer: @unchecked Sendable {
         }
     }
 
-    private func configureOnQueue(sampleRate: UInt32, channels: UInt16) -> Bool {
-        teardownOnQueue(deactivateSession: false)
+    private func ensurePlaybackOnQueue(sampleRate: UInt32, channels: UInt16) -> Bool {
         isStopped = false
+        guard !recovery.interrupted else { return false }
+        let rebuild = engineNeedsRebuild || configuredRate != sampleRate || configuredChannels != channels
+        if !rebuild, !needsPlaybackActivation, engine?.isRunning == true { return true }
 
-        do {
-            let session = AVAudioSession.sharedInstance()
-            // Use a non-mixable primary playback session so iOS/iPadOS triggers
-            // AirPods Automatic Switching instead of staying on the built-in speaker.
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setPreferredIOBufferDuration(0.0053)
-            try session.setActive(true)
-        } catch {
-            audioLogger.error("AVAudioSession activation failed: \(error.localizedDescription)")
+        guard recovery.beginAttempt() else { return false }
+
+        if needsPlaybackActivation {
+            do {
+                try MobileAudioSession.shared.beginPlayback(audioSessionID)
+                ownsPlaybackSession = true
+                needsPlaybackActivation = false
+            } catch {
+                recordPlaybackFailure("session activation", code: (error as NSError).code)
+                return false
+            }
         }
+
+        if rebuild || engine == nil {
+            return configureOnQueue(sampleRate: sampleRate, channels: channels)
+        }
+        guard let engine else { return false }
+        if engine.isRunning { return true }
+        ring.clear()
+        do {
+            try engine.start()
+            return true
+        } catch {
+            engineNeedsRebuild = true
+            needsPlaybackActivation = true
+            recordPlaybackFailure("engine restart", code: (error as NSError).code)
+            return false
+        }
+    }
+
+    private func recordPlaybackFailure(_ operation: String, code: Int) {
+        let now = ContinuousClock.now
+        if let lastPlaybackFailure, now - lastPlaybackFailure < .seconds(5) { return }
+        lastPlaybackFailure = now
+        audioLogger.error("Mobile audio \(operation, privacy: .public) failed with code \(code, privacy: .public)")
+    }
+
+    private func configureOnQueue(sampleRate: UInt32, channels: UInt16) -> Bool {
+        teardownEngineOnQueue()
 
         var inDesc = AudioStreamBasicDescription(
             mSampleRate: Float64(sampleRate),
@@ -261,7 +303,7 @@ final class MobileAudioPlayer: @unchecked Sendable {
         var newConverter: AudioConverterRef?
         let status = AudioConverterNew(&inDesc, &outDesc, &newConverter)
         guard status == noErr, let newConverter else {
-            audioLogger.error("AudioConverterNew(Opus) failed: \(status)")
+            recordPlaybackFailure("decoder setup", code: Int(status))
             return false
         }
 
@@ -293,13 +335,19 @@ final class MobileAudioPlayer: @unchecked Sendable {
         }
 
         let newEngine = AVAudioEngine()
+        let outputFormat = newEngine.outputNode.outputFormat(forBus: 0)
+        guard outputFormat.sampleRate > 0, outputFormat.channelCount > 0 else {
+            AudioConverterDispose(newConverter)
+            recordPlaybackFailure("output format", code: 0)
+            return false
+        }
         newEngine.attach(node)
         newEngine.connect(node, to: newEngine.mainMixerNode, format: format)
-        newEngine.prepare()
         do {
             try newEngine.start()
         } catch {
-            audioLogger.error("AVAudioEngine start failed: \(error.localizedDescription)")
+            needsPlaybackActivation = true
+            recordPlaybackFailure("engine start", code: (error as NSError).code)
             AudioConverterDispose(newConverter)
             return false
         }
@@ -311,48 +359,103 @@ final class MobileAudioPlayer: @unchecked Sendable {
             forName: .AVAudioEngineConfigurationChange,
             object: newEngine,
             queue: nil
-        ) { [weak self] _ in
+        ) { [weak self, weak newEngine] _ in
             guard let self else { return }
-            self.decodeQueue.async {
-                guard !self.isStopped, self.configuredRate > 0, self.configuredChannels > 0 else { return }
-                // Hardware route/format changed (e.g., AirPods connected/disconnected); rebuild cleanly.
-                _ = self.configureOnQueue(sampleRate: self.configuredRate, channels: self.configuredChannels)
+            self.decodeQueue.async { [weak self, weak newEngine] in
+                guard let self, let newEngine, self.engine === newEngine,
+                      !self.isStopped, !self.engineNeedsRebuild
+                else { return }
+                self.engineNeedsRebuild = true
+                self.ring.clear()
+                self.recovery.routeChanged()
             }
         }
         configuredRate = sampleRate
         configuredChannels = channels
         lastTrimCheck = nil
         minWindowOccupied = Int.max
-        audioLogger.info("Mobile audio started: \(sampleRate) Hz, \(channels) ch")
         return true
     }
 
-    private func teardownOnQueue(deactivateSession: Bool = true) {
-        isStopped = true
+    private func teardownEngineOnQueue() {
         if let engineConfigObserver {
             NotificationCenter.default.removeObserver(engineConfigObserver)
             self.engineConfigObserver = nil
         }
-        if let engine {
-            engine.stop()
-            if let sourceNode {
-                engine.detach(sourceNode)
-            }
-        }
+        PlaybackResources(engine: engine, sourceNode: sourceNode, converter: converter).release()
         engine = nil
         sourceNode = nil
-        if let converter {
-            AudioConverterDispose(converter)
-            self.converter = nil
-        }
+        converter = nil
         ring.clear()
+        engineNeedsRebuild = false
         configuredRate = 0
         configuredChannels = 0
         lastTrimCheck = nil
         minWindowOccupied = Int.max
-        if deactivateSession {
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    private struct PlaybackResources: @unchecked Sendable {
+        let engine: AVAudioEngine?
+        let sourceNode: AVAudioSourceNode?
+        let converter: AudioConverterRef?
+
+        func release() {
+            if let engine {
+                engine.stop()
+                if let sourceNode { engine.detach(sourceNode) }
+            }
+            if let converter { AudioConverterDispose(converter) }
         }
+    }
+}
+
+/// Owned by the decode queue. Route notifications can arrive in bursts.
+struct MobilePlaybackRecovery {
+    private(set) var interrupted = false
+    private var retryAfter: ContinuousClock.Instant?
+
+    mutating func interrupt() { interrupted = true }
+
+    mutating func resume(at now: ContinuousClock.Instant = .now) {
+        guard interrupted else { return }
+        interrupted = false
+        routeChanged(at: now)
+    }
+
+    mutating func routeChanged(at now: ContinuousClock.Instant = .now) {
+        let settled = now + .milliseconds(150)
+        retryAfter = max(retryAfter ?? settled, settled)
+    }
+
+    mutating func beginAttempt(at now: ContinuousClock.Instant = .now) -> Bool {
+        guard !interrupted, retryAfter.map({ now >= $0 }) ?? true else { return false }
+        // A newly started engine can immediately invalidate during a handoff.
+        retryAfter = now + .seconds(1)
+        return true
+    }
+}
+
+/// Limits queued media without blocking the tunnel reader on the playback queue.
+final class MobileAudioPendingWork: Sendable {
+    private let slots: DispatchSemaphore
+
+    init(limit: Int) {
+        slots = DispatchSemaphore(value: limit)
+    }
+
+    @discardableResult
+    func enqueue(
+        on queue: DispatchQueue,
+        expiresAt: ContinuousClock.Instant,
+        _ operation: @escaping @Sendable () -> Void
+    ) -> Bool {
+        guard slots.wait(timeout: .now()) == .success else { return false }
+        queue.async { [slots] in
+            defer { slots.signal() }
+            guard ContinuousClock.now < expiresAt else { return }
+            operation()
+        }
+        return true
     }
 }
 

@@ -3,3 +3,7 @@
 "NSLocalNetworkUsageDescription" = "随屏需要访问本地网络，以发现并连接你的 Mac。";
 "NSScreenCaptureUsageDescription" = "随屏会与获得你授权的远程连接共享此 Mac 的屏幕。";
 "NSAppleEventsUsageDescription" = "随屏使用 Apple 事件管理其辅助服务。";
+
+"NSMicrophoneUsageDescription" = "开启「共享麦克风」且远程 Mac 上的应用使用麦克风时，随屏会共享你的麦克风音频。";
+
+"NSCameraUsageDescription" = "开启「共享摄像头」且远程 Mac 上的应用使用摄像头时，随屏会共享你的摄像头画面。";

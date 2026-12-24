@@ -82,8 +82,8 @@ final class RemotePointerMappingTests: XCTestCase {
 
     @MainActor
     func testFormatSpeedUsesCleanByteKBMBSuffixes() {
-        XCTAssertEqual(CoreClient.formatSpeed(bytesPerSecond: 512), "512 B/s")
-        XCTAssertEqual(CoreClient.formatSpeed(bytesPerSecond: 420 * 1024), "420 KB/s")
-        XCTAssertEqual(CoreClient.formatSpeed(bytesPerSecond: 1.25 * 1024 * 1024), "1.2 MB/s")
+        XCTAssertEqual(RemoteSession.formatSpeed(bytesPerSecond: 512), "512 B/s")
+        XCTAssertEqual(RemoteSession.formatSpeed(bytesPerSecond: 420 * 1024), "420 KB/s")
+        XCTAssertEqual(RemoteSession.formatSpeed(bytesPerSecond: 1.25 * 1024 * 1024), "1.2 MB/s")
     }
 }

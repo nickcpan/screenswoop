@@ -12,6 +12,40 @@ import XCTest
 @testable import SwiftDeskKit
 
 final class EndToEndSessionTests: XCTestCase {
+    func testCancellingConnectClosesTunnelWhileWaitingForHostAuthentication() async throws {
+        let listener = try QUICServerListener(tlsIdentity: EphemeralTLSIdentity.generate())
+        let receivedHello = expectation(description: "Host received the first authentication message")
+        let stopped = expectation(description: "Canceled connection returned")
+        let port = try await listener.start { tunnel in
+            // Bound the test if the client fails to close the socket on cancellation.
+            listener.queue.asyncAfter(deadline: .now() + 6) { tunnel.close() }
+            Task {
+                defer { tunnel.close() }
+                do {
+                    _ = try await tunnel.receive()
+                    receivedHello.fulfill()
+                    _ = try await tunnel.receive()
+                } catch {}
+            }
+        }
+        defer { listener.stop() }
+        let client = SwiftDeskClient(configuration: .init(identity: DeviceIdentity(), clientName: "Viewer"))
+        let pending = Task {
+            defer { stopped.fulfill() }
+            return try await client.connect(host: "127.0.0.1", port: port)
+        }
+
+        await fulfillment(of: [receivedHello], timeout: 5)
+        pending.cancel()
+        await fulfillment(of: [stopped], timeout: 2)
+        do {
+            _ = try await pending.value
+            XCTFail("Canceled connection unexpectedly completed authentication")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Unexpected error: \(error)")
+        }
+    }
+
     func testReconnectAfterRapidVideoChangesDeliversFirstFrame() async throws {
         let host = SwiftDeskHost(configuration: .init(
             identity: DeviceIdentity(), hostName: "Reconnect", port: 0,

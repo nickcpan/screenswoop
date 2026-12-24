@@ -62,11 +62,15 @@ jobs:
           CI_RUNNER_TYPE: ${{ runner.environment }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          DEVELOPER_ID_INSTALLER_P12_BASE64: ${{ secrets.DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          DEVELOPER_ID_INSTALLER_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_INSTALLER_P12_PASSWORD }}
+          DIRECT_PROFILE_BASE64: ${{ secrets.DIRECT_PROFILE_BASE64 }}
+          CAMERA_EXTENSION_PROFILE_BASE64: ${{ secrets.CAMERA_EXTENSION_PROFILE_BASE64 }}
           ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
         run: bash scripts/ci-notarize.sh
-      - name: Verify the notarized update with the Direct installer
+      - name: Verify the notarized DMG and generate the update manifest
         shell: bash
         run: |
           swiftc -target "$(uname -m)-apple-macosx14.0" \
@@ -75,6 +79,7 @@ jobs:
           cd build/direct
           dmg="ScreenSwoop-$VERSION.dmg"
           mv ScreenSwoop-Direct-"$VERSION"-*-notarized-"$BUILD_NUMBER".dmg "$dmg"
+          bash "$GITHUB_WORKSPACE/scripts/test-direct-dmg.sh" "$dmg"
           team="$(codesign -dv --verbose=2 "$dmg" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
           [[ "$team" =~ ^[A-Z0-9]{10}$ ]]
           "$RUNNER_TEMP/make-update-manifest" "$VERSION" "$team"

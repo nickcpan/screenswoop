@@ -1,6 +1,6 @@
 # ScreenSwoop · Remote desktop for Mac, iPad and iPhone
 
-[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.2)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.2/ScreenSwoop-0.0.2.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
+[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.3)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **ScreenSwoop (随屏) lets you control a Mac from an iPad, iPhone or another Mac.** This native remote desktop app works over your local network, a VPN or your own relay. You can inspect the source, build the app yourself and connect without a ScreenSwoop subscription.
 
@@ -31,7 +31,19 @@ For your first connection, put both devices on the same Wi-Fi network.
 2. Turn on **Allow incoming connections** and keep **Direct IP Access** enabled. Note the IP address under **Local network** and the temporary password. If you’ve configured unattended access, use your permanent connection password.
 3. **On your iPad, iPhone or other Mac**, enter that IP address and connection password in ScreenSwoop, then choose **Connect**.
 
+On macOS, each remote Mac opens in its own window. You can [work with several Macs at once](docs/connecting.md#work-with-several-macs) and reconnect to a saved Mac at its last window size.
+
 [More connection options and troubleshooting](docs/connecting.md) · [iPad and iPhone gestures](mobile/README.md#connect-to-a-mac)
+
+## Use your microphone or camera in a remote Mac app
+
+A Mac, iPad or iPhone used only to control another device needs no drivers. On the Mac you want to share, drag ScreenSwoop Direct from the DMG to **Applications**. Direct includes the camera extension and an optional microphone installer. Both permissions start off.
+
+On the shared Mac, turn on [Client microphone](docs/connecting.md#share-your-microphone) or [Client camera](docs/connecting.md#share-your-camera) and follow any setup prompts. The corresponding button appears in the controller’s toolbar as soon as the device is ready, even during an existing session. Click or tap it to start sharing, then select **ScreenSwoop Microphone** or **ScreenSwoop Camera** in the remote app. Each connection starts with both off.
+
+Use matching builds on the controller and shared Mac. Camera sharing now uses 720p H.264 at up to 30 fps. Choose your devices in **Session Controls** or flip between front and back cameras on iPhone or iPad. To remove the microphone driver or deactivate the camera extension, open the device’s **…** menu in **Settings → Permissions** on the shared Mac.
+
+While sharing is on, the controller opens each physical device and sends its media only while a remote app reads the corresponding virtual input. Closing the last reader pauses capture. Opening a preview or an input level meter can start it again. Use the toolbar button to stop sharing for the session.
 
 ## Frequently asked questions
 

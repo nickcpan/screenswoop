@@ -100,11 +100,6 @@ public final class WindowChromeState: ObservableObject {
         // In full screen, macOS moves the titlebar off-screen into its auto-hide strip.
         let hideWindowedTitlebar = isImmersive && !fullScreen
         setTitlebarContainerHidden(hideWindowedTitlebar, on: window)
-        if fullScreen {
-            NSApp.presentationOptions = isImmersive
-                ? [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
-                : [.fullScreen, .autoHideMenuBar]
-        }
     }
 
     private func setTitlebarContainerHidden(_ hidden: Bool, on window: NSWindow) {
@@ -187,6 +182,7 @@ public struct ScreenSwoopMainScenes: Scene {
                 .environmentObject(hosts)
                 .environmentObject(access)
                 .environmentObject(windowChrome)
+                .environmentObject(appDelegate.remoteWindows)
                 .tint(DeskStyle.accent)
                 .background(MainWindowBridge(appDelegate: appDelegate, windowChrome: windowChrome))
                 .appLocalized()
@@ -196,7 +192,7 @@ public struct ScreenSwoopMainScenes: Scene {
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
 
         MenuBarExtra {
-            MenuBarContent(core: core, access: access, appDelegate: appDelegate)
+            MenuBarContent(core: core, access: access, remoteWindows: appDelegate.remoteWindows, appDelegate: appDelegate)
                 .appLocalized()
         } label: {
             AppIcons.menuBarIcon.accessibilityLabel(name)
@@ -235,10 +231,12 @@ public final class ScreenSwoopAppState: ObservableObject {
     }
 }
 
+@MainActor
 public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     public static var onLaunchHook: (@MainActor () -> Void)?
 
-    fileprivate let mainWindowDelegate = MainWindowDelegate()
+    fileprivate let remoteWindows = RemoteWindows()
+    fileprivate weak var mainWindow: NSWindow?
     fileprivate var openMainWindow: OpenWindowAction?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -267,14 +265,14 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard !flag || mainWindowDelegate.window?.isMiniaturized == true,
+        guard !flag || mainWindow?.isVisible != true || mainWindow?.isMiniaturized == true,
               let openMainWindow else { return true }
         showMainWindow(using: openMainWindow)
         return false
     }
 
     func showMainWindow(using openWindow: OpenWindowAction) {
-        if let window = mainWindowDelegate.window, window.isMiniaturized {
+        if let window = mainWindow, window.isMiniaturized {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
         } else {
@@ -291,7 +289,10 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     public static func terminate(afterShutdown action: @escaping @MainActor () async -> Bool) {
         afterShutdown = action
-        NSApp.terminate(nil)
+        // AppKit runs a nested event loop for .terminateLater. Enter it outside
+        // the updater's main-queue task so the shutdown task below can run.
+        // DispatchQueue.main.async would still hold the main queue.
+        RunLoop.main.perform { NSApp.terminate(nil) }
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -299,6 +300,7 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
         if !terminating {
             terminating = true
             Task { @MainActor in
+                remoteWindows.closeAll()
                 await CoreClient.shared.shutdownCore()
                 let action = Self.afterShutdown
                 Self.afterShutdown = nil
@@ -317,23 +319,31 @@ public final class ScreenSwoopAppDelegate: NSObject, NSApplicationDelegate {
 private struct MenuBarContent: View {
     @ObservedObject var core: CoreClient
     @ObservedObject var access: HostAccess
+    @ObservedObject var remoteWindows: RemoteWindows
     let appDelegate: ScreenSwoopAppDelegate
     @Environment(\.openWindow) private var openWindow
     @Environment(\.l10n) private var l10n
     @AppStorage("homePage") private var homePage = HomePage.connect
 
     var body: some View {
-        if core.hasRemoteSession {
-            Button(l10n("Show Remote Session")) { showMainWindow() }
-        } else {
-            Button(l10n("Connect to a Mac…")) {
-                homePage = .connect
+        Button(l10n("Connect to a Mac…")) {
+            homePage = .connect
+            showMainWindow()
+        }
+        if core.profile.product.hasEmbeddedHost {
+            Button(l10n("Share This Mac…")) {
+                homePage = .host
                 showMainWindow()
             }
-            if core.profile.product.hasEmbeddedHost {
-                Button(l10n("Share This Mac…")) {
-                    homePage = .host
-                    showMainWindow()
+        }
+        if !remoteWindows.windows.isEmpty {
+            Divider()
+            ForEach(remoteWindows.windows.keys.sorted(), id: \.self) { key in
+                if let viewer = remoteWindows.windows[key] {
+                    Menu(viewer.window.title) {
+                        Button(l10n("Show Remote Session")) { viewer.show() }
+                        Button(l10n(viewer.session.sessionReady ? "Disconnect" : "Close")) { viewer.close() }
+                    }
                 }
             }
         }
@@ -346,9 +356,6 @@ private struct MenuBarContent: View {
             }
         } else {
             Text(l10n(core.connected ? "Core connected" : "Core offline"))
-        }
-        if core.hasRemoteSession {
-            Button(l10n("Disconnect")) { core.closeSession() }
         }
         Divider()
         Button(l10n("Quit ScreenSwoop")) {
@@ -365,7 +372,6 @@ private struct MainWindowBridge: NSViewRepresentable {
     let appDelegate: ScreenSwoopAppDelegate
     let windowChrome: WindowChromeState
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.l10n) private var l10n
 
     func makeNSView(context: Context) -> WindowObserver {
         let view = WindowObserver()
@@ -376,9 +382,6 @@ private struct MainWindowBridge: NSViewRepresentable {
 
     func updateNSView(_ view: WindowObserver, context: Context) {
         appDelegate.openMainWindow = openWindow
-        appDelegate.mainWindowDelegate.l10n = l10n
-        appDelegate.mainWindowDelegate.windowChrome = windowChrome
-        view.windowChrome = windowChrome
     }
 
     final class WindowObserver: NSView {
@@ -387,108 +390,9 @@ private struct MainWindowBridge: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // Wait for SwiftUI to finish installing its window delegate.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window else { return }
-                appDelegate?.mainWindowDelegate.windowChrome = windowChrome
-                appDelegate?.mainWindowDelegate.attach(to: window)
-                windowChrome?.window = window
-            }
+            guard let window else { return }
+            appDelegate?.mainWindow = window
+            windowChrome?.window = window
         }
-    }
-}
-
-private final class MainWindowDelegate: NSObject {
-    var l10n = Localization(.system)
-    weak var windowChrome: WindowChromeState?
-    private(set) weak var window: NSWindow?
-    private weak var swiftUIDelegate: NSWindowDelegate?
-
-    @MainActor
-    func attach(to window: NSWindow) {
-        guard window.delegate !== self else { return }
-        if self.window?.delegate === self {
-            self.window?.delegate = swiftUIDelegate
-        }
-        self.window = window
-        swiftUIDelegate = window.delegate
-        window.delegate = self
-        windowChrome?.window = window
-    }
-
-    // Preserve SwiftUI's handling of window events outside the close flow.
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || swiftUIDelegate?.responds(to: selector) == true
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        if swiftUIDelegate?.responds(to: selector) == true { return swiftUIDelegate }
-        return super.forwardingTarget(for: selector)
-    }
-}
-
-extension MainWindowDelegate: NSWindowDelegate {
-    func window(
-        _ window: NSWindow,
-        willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions
-    ) -> NSApplication.PresentationOptions {
-        if windowChrome?.isImmersive == true || CoreClient.shared.hasRemoteSession {
-            return [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
-        }
-        return swiftUIDelegate?.window?(window, willUseFullScreenPresentationOptions: proposedOptions) ?? proposedOptions
-    }
-
-    func windowWillEnterFullScreen(_ notification: Notification) {
-        MainActor.assumeIsolated { windowChrome?.willEnterFullScreen() }
-        swiftUIDelegate?.windowWillEnterFullScreen?(notification)
-    }
-
-    func windowDidEnterFullScreen(_ notification: Notification) {
-        MainActor.assumeIsolated { windowChrome?.didEnterFullScreen() }
-        swiftUIDelegate?.windowDidEnterFullScreen?(notification)
-    }
-
-    func windowWillExitFullScreen(_ notification: Notification) {
-        MainActor.assumeIsolated { windowChrome?.willExitFullScreen() }
-        swiftUIDelegate?.windowWillExitFullScreen?(notification)
-    }
-
-    func windowDidExitFullScreen(_ notification: Notification) {
-        MainActor.assumeIsolated { windowChrome?.didExitFullScreen() }
-        swiftUIDelegate?.windowDidExitFullScreen?(notification)
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        let core = CoreClient.shared
-        guard core.hasRemoteSession else {
-            return swiftUIDelegate?.windowShouldClose?(sender) ?? true
-        }
-        guard sender.attachedSheet == nil else { return false }
-
-        let alert = NSAlert()
-        alert.messageText = l10n("Close the remote session window?")
-        alert.informativeText = l10n("Minimize to keep the session open. You can restore the window from the Dock or menu bar.")
-        alert.addButton(withTitle: l10n("Minimize"))
-        alert.addButton(withTitle: l10n("Disconnect & Close")).hasDestructiveAction = true
-        alert.addButton(withTitle: l10n("Cancel")).keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: sender) { [weak sender] response in
-            guard let sender else { return }
-            switch response {
-            case .alertFirstButtonReturn:
-                sender.miniaturize(nil)
-            case .alertSecondButtonReturn:
-                // The dismissing sheet can still block performClose.
-                sender.close()
-            default:
-                break
-            }
-        }
-        return false
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        let core = CoreClient.shared
-        if core.hasRemoteSession { core.closeSession() }
-        swiftUIDelegate?.windowWillClose?(notification)
     }
 }

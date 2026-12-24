@@ -25,6 +25,7 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
     private var previousPhysicalDisplay: CGDirectDisplayID?
     private var pendingResizeWhileLocked: ViewportResizeRequest?
     private var unlockMonitorTask: Task<Void, Never>?
+    private let displayChanges = DisplayChangeGate()
 
     public var onActiveDisplayChanged: (@Sendable (CGDirectDisplayID) -> Void)? {
         get { publicCapture.onActiveDisplayChanged }
@@ -56,17 +57,21 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
 
     public func availableDisplays() async -> [DisplayDescriptor] {
         PublicScreenCaptureSource.wakeDisplaysIfNeeded()
+        let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // Waking the monitors can change the main display while ScreenCaptureKit is enumerating.
         let mainID = virtualDisplayManager.physicalMainID ?? CGMainDisplayID()
         let active = publicCapture.activeDisplayID ?? mainID
         let virtualID = virtualDisplayManager.activeDisplayID
+        let locked = Self.isScreenLocked()
 
         func showsLockScreen(_ id: CGDirectDisplayID) -> Bool? {
-            guard id == mainID, id == active, id != virtualID, Self.isScreenLocked() else { return nil }
+            // A main-display handover must never be interpreted as an unlock by the input client.
+            guard locked, id == active else { return nil }
             return true
         }
 
-        if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-           !content.displays.isEmpty {
+        if let content, !content.displays.isEmpty,
+           !locked || content.displays.contains(where: { $0.displayID == active }) {
             let disabledPhysical = virtualDisplayManager.disabledPhysicalDisplays
             var descriptors: [DisplayDescriptor] = []
 
@@ -105,9 +110,12 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                 let mode = CGDisplayCopyDisplayMode(scDisplay.displayID)
                 let rawW = mode?.pixelWidth ?? scDisplay.width
                 let rawH = mode?.pixelHeight ?? scDisplay.height
-                let (pixelW, pixelH) = PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
-                let scale = scDisplay.width > 0 ? Double(pixelW) / Double(scDisplay.width) : 2.0
                 let isVirtual = (virtualID != nil && scDisplay.displayID == virtualID)
+                // Fit reports the actual desktop mode, independently of video downsampling.
+                let (pixelW, pixelH) = isVirtual ? (rawW, rawH)
+                    : PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
+                let points = isVirtual ? mode?.width ?? scDisplay.width : scDisplay.width
+                let scale = points > 0 ? Double(pixelW) / Double(points) : 2.0
                 let name: String
                 if isVirtual {
                     name = "ScreenSwoop Adaptive Display"
@@ -130,19 +138,15 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             return descriptors
         }
 
-        var count: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &count)
-        guard count > 0 else { return [] }
-        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetActiveDisplayList(count, &ids, &count)
-        return ids.prefix(Int(count)).enumerated().map { idx, id in
+        return Self.activeDisplays().enumerated().map { idx, id in
             let bounds = CGDisplayBounds(id)
             let mode = CGDisplayCopyDisplayMode(id)
             let rawW = mode?.pixelWidth ?? Int(bounds.width)
             let rawH = mode?.pixelHeight ?? Int(bounds.height)
-            let (pixelW, pixelH) = PublicScreenCaptureSource.clampCaptureSize(width: max(64, rawW), height: max(64, rawH))
-            let scale = bounds.width > 0 ? Double(pixelW) / Double(bounds.width) : 2.0
             let isVirtual = (virtualID != nil && id == virtualID)
+            let (pixelW, pixelH) = isVirtual ? (rawW, rawH)
+                : PublicScreenCaptureSource.clampCaptureSize(width: rawW, height: rawH)
+            let scale = bounds.width > 0 ? Double(pixelW) / Double(bounds.width) : 2.0
             return DisplayDescriptor(
                 id: id,
                 name: isVirtual ? "ScreenSwoop Adaptive Display" : "Display \(idx + 1)",
@@ -157,6 +161,14 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
         }
     }
 
+    private static func activeDisplays() -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
+        return Array(ids.prefix(Int(count)))
+    }
+
     public func start(
         displayID: UInt32?,
         targetFPS: Int,
@@ -164,17 +176,28 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
         onVideoFrame: @escaping @Sendable (CVPixelBuffer, CMTime, UInt16) -> Void,
         onAudioPCM: @escaping @Sendable ([Float], UInt64) -> Void
     ) async throws {
+        await displayChanges.acquire()
+        defer { displayChanges.release() }
+        try Task.checkCancellation()
         await stop()
-        try await publicCapture.start(
-            displayID: displayID,
-            targetFPS: targetFPS,
-            audioEnabled: audioEnabled,
-            onVideoFrame: onVideoFrame,
-            onAudioPCM: onAudioPCM
-        )
+        try publicCapture.configureSession(targetFPS: targetFPS, audioEnabled: audioEnabled,
+                                           onVideoFrame: onVideoFrame, onAudioPCM: onAudioPCM)
+        try await Self.retryCapture {
+            // The handshake display may have disappeared before the first stream starts.
+            let target = Self.captureTarget(locked: Self.isScreenLocked(), active: displayID,
+                online: displayID.map { CGDisplayIsActive($0) != 0 } ?? false, main: CGMainDisplayID())
+            try await self.publicCapture.startCaptureStream(displayID: target)
+        }
     }
 
     public func selectPhysicalDisplay(_ id: UInt32) async throws {
+        await displayChanges.acquire()
+        defer { displayChanges.release() }
+        try Task.checkCancellation()
+        try await switchToPhysicalDisplay(id)
+    }
+
+    private func switchToPhysicalDisplay(_ id: UInt32) async throws {
         let target = id == 0 || Self.isScreenLocked() ? (virtualDisplayManager.physicalMainID ?? CGMainDisplayID()) : id
         let wasDisabled = virtualDisplayManager.physicalDisplaysDisabled
         let isKnownDisabled = virtualDisplayManager.disabledPhysicalDisplays.contains { $0.displayID == target }
@@ -182,12 +205,7 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
               (CGDisplayIsActive(target) != 0 || isKnownDisabled) else {
             throw ScreenCaptureError.noDisplayAvailable
         }
-        let watcher = stateLock.withLock { () -> Task<Void, Never>? in
-            pendingResizeWhileLocked = nil
-            defer { unlockMonitorTask = nil }
-            return unlockMonitorTask
-        }
-        watcher?.cancel()
+        if !Self.isScreenLocked() { cancelDeferredResize() }
 
         if wasDisabled {
             virtualDisplayManager.restorePhysicalDisplayLayout()
@@ -204,41 +222,98 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
         await restorePhysicalDesktop()
     }
 
-    public var isShowingLockScreenDisplay: Bool {
-        let mainID = virtualDisplayManager.physicalMainID ?? CGMainDisplayID()
+    /// Only the serialized display worker performs recovery. A quiet, static desktop is healthy.
+    func reconcileCapture(locked: Bool, reportedDisplays: [DisplayDescriptor]) async throws -> Bool {
+        guard displayChanges.tryAcquire() else { return false }
+        defer { displayChanges.release() }
         let active = publicCapture.activeDisplayID
-        let virtualID = virtualDisplayManager.activeDisplayID
-        return active == mainID && active != virtualID && !virtualDisplayManager.physicalDisplaysDisabled
+        let interruption = try await publicCapture.resolvedInterruption()
+        if let interruption, !PublicScreenCaptureSource.canRetry(interruption) { throw interruption }
+        let main = locked ? virtualDisplayManager.physicalMainID ?? CGMainDisplayID() : nil
+        let metrics = publicCapture.currentCaptureMetrics
+        let modeChanged = locked && active.flatMap { CGDisplayCopyDisplayMode($0) }.map { mode in
+            let size = PublicScreenCaptureSource.clampCaptureSize(width: mode.pixelWidth, height: mode.pixelHeight)
+            return size != (metrics.width, metrics.height)
+        } == true
+        let online = active.map { CGDisplayIsActive($0) != 0 } ?? false
+        if !Self.needsRebind(active: active, loginDisplay: main, online: online,
+                             interrupted: interruption != nil, modeChanged: modeChanged) {
+            let reported = reportedDisplays.first { $0.isActive == true }
+            if !locked {
+                if let requested = virtualDisplayManager.modeNeedingCorrection(for: active) {
+                    do {
+                        let corrected = try await virtualDisplayManager.verifyMode(requested)
+                        try await publicCapture.startCaptureStream(displayID: corrected.displayID,
+                            waitForRequestedDisplay: true, expectedMode: corrected)
+                    } catch {
+                        guard !Task.isCancelled, await rollbackVirtualDisplay() else { throw error }
+                    }
+                    return true
+                }
+                return reported?.id != active
+            }
+            return reported?.id != main || reported?.isPrimary != true ||
+                reported?.width != metrics.width || reported?.height != metrics.height ||
+                Set(Self.activeDisplays()) != Set(reportedDisplays.map(\.id))
+        }
+
+        // A removed display can leave an SCStream that accepts updates but never sends another
+        // frame. Retire it before rebinding, even if the replacement has the same display ID.
+        await publicCapture.stop()
+        try await Self.retryCapture {
+            if Self.isScreenLocked() {
+                try await self.switchToPhysicalDisplay(0)
+            } else {
+                let id = Self.captureTarget(locked: false, active: active,
+                    online: active.map { CGDisplayIsActive($0) != 0 } ?? false, main: CGMainDisplayID())
+                try await self.publicCapture.startCaptureStream(displayID: id)
+            }
+        }
+        return true
     }
 
-    public func showLockScreenDisplayIfNeeded() async {
-        for attempt in 0..<4 {
-            guard Self.isScreenLocked() else { return }
-            if isShowingLockScreenDisplay { return }
+    static func needsRebind(active: UInt32?, loginDisplay: UInt32?, online: Bool,
+                            interrupted: Bool, modeChanged: Bool) -> Bool {
+        guard let active, online, !interrupted, !modeChanged else { return true }
+        return loginDisplay.map { active != $0 } ?? false
+    }
+
+    static func captureTarget(locked: Bool, active: UInt32?, online: Bool, main: UInt32) -> UInt32 {
+        if !locked, online, let active { return active }
+        return main
+    }
+
+    static func retryCapture(attempts: Int = 24,
+                             pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) },
+                             bind: () async throws -> Void) async throws {
+        for attempt in 0..<attempts {
+            try Task.checkCancellation()
             do {
-                try await selectPhysicalDisplay(0)
+                try await bind()
                 return
             } catch {
-                guard attempt < 3 else { return }
-                try? await Task.sleep(for: .milliseconds(250))
+                guard attempt + 1 < attempts, PublicScreenCaptureSource.canRetry(error) else { throw error }
+                try await pause()
             }
         }
     }
 
     public func resizeViewport(_ request: ViewportResizeRequest) async -> ViewportResizeAck {
-        guard VirtualDisplayManager.isVirtualDisplayAPIAvailable else {
+        await displayChanges.acquire()
+        defer { displayChanges.release() }
+        guard !Task.isCancelled, VirtualDisplayManager.isVirtualDisplayAPIAvailable else {
             return ViewportResizeAck(
                 requestID: request.requestID,
                 accepted: false,
                 actualWidth: 0,
                 actualHeight: 0,
                 actualScaleFactor: request.scaleFactor,
-                errorMessage: VirtualDisplayError.apiUnavailable.localizedDescription
+                errorMessage: Task.isCancelled ? nil : VirtualDisplayError.apiUnavailable.localizedDescription
             )
         }
 
         if Self.isScreenLocked() {
-            try? await selectPhysicalDisplay(0)
+            try? await switchToPhysicalDisplay(0)
             let metrics = publicCapture.currentCaptureMetrics
             stateLock.withLock {
                 self.pendingResizeWhileLocked = request
@@ -262,12 +337,14 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             previousPhysicalDisplay = publicCapture.activeDisplayID ?? CGMainDisplayID()
         }
         do {
-            let result = try virtualDisplayManager.ensureDisplay(
+            let requested = try virtualDisplayManager.ensureDisplay(
                 widthPoints: request.widthPoints,
                 heightPoints: request.heightPoints,
                 scaleFactor: request.scaleFactor
             )
-            try await publicCapture.startCaptureStream(displayID: result.displayID, waitForRequestedDisplay: true)
+            let result = try await virtualDisplayManager.verifyMode(requested)
+            try await publicCapture.startCaptureStream(displayID: result.displayID, waitForRequestedDisplay: true,
+                                                       expectedMode: result)
 
             let initialFit = !virtualDisplayManager.hasPromotedPrimary
             if initialFit {
@@ -278,15 +355,17 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
                 logicalWidth: result.logicalWidth,
                 disablePhysicalDisplays: true
             ) else { throw VirtualDisplayError.settingsRejected }
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            try await Task.sleep(for: .milliseconds(180))
+            _ = try await virtualDisplayManager.verifyMode(requested)
             await windowRelocator.relocateWindows(to: result.displayID, initialFit: initialFit)
+            let actual = try await virtualDisplayManager.verifyMode(requested)
 
             return ViewportResizeAck(
                 requestID: request.requestID,
                 accepted: true,
-                actualWidth: result.pixelWidth,
-                actualHeight: result.pixelHeight,
-                actualScaleFactor: result.scaleFactor
+                actualWidth: actual.pixelWidth,
+                actualHeight: actual.pixelHeight,
+                actualScaleFactor: actual.scaleFactor
             )
         } catch {
             let resumed = await rollbackVirtualDisplay()
@@ -329,6 +408,9 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
     }
 
     public func updateTargetFPS(_ fps: Int) async {
+        await displayChanges.acquire()
+        defer { displayChanges.release() }
+        guard !Task.isCancelled else { return }
         await publicCapture.updateTargetFPS(fps)
     }
 
@@ -336,7 +418,7 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
         publicCapture.reemitLastFrame()
     }
 
-    public func stop() async {
+    private func cancelDeferredResize() {
         let watcher = stateLock.withLock { () -> Task<Void, Never>? in
             let w = unlockMonitorTask
             unlockMonitorTask = nil
@@ -344,6 +426,10 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
             return w
         }
         watcher?.cancel()
+    }
+
+    public func stop() async {
+        cancelDeferredResize()
         await publicCapture.stop()
         await restorePhysicalDesktop()
     }
@@ -390,6 +476,45 @@ public final class ScreenCaptureEngine: HostFrameSource, @unchecked Sendable {
         }
         // Creation can fail after allocating the object but before assigning its ID.
         virtualDisplayManager.teardown()
+    }
+}
+
+/// Sessions have individual display workers but share a single SCStream. A change owns it
+/// across suspension points. Periodic checks can skip a busy tick instead of queueing.
+final class DisplayChangeGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func tryAcquire() -> Bool {
+        lock.withLock {
+            guard !busy else { return false }
+            busy = true
+            return true
+        }
+    }
+
+    func acquire() async {
+        await withCheckedContinuation { continuation in
+            let granted = lock.withLock {
+                if busy {
+                    waiters.append(continuation)
+                    return false
+                }
+                busy = true
+                return true
+            }
+            if granted { continuation.resume() }
+        }
+    }
+
+    func release() {
+        let next = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            if !waiters.isEmpty { return waiters.removeFirst() }
+            busy = false
+            return nil
+        }
+        next?.resume()
     }
 }
 #endif

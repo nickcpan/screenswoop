@@ -1,6 +1,6 @@
 # 随屏 ScreenSwoop · 用 iPad、iPhone 或另一台 Mac 远程控制 Mac
 
-[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.2）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.2/ScreenSwoop-0.0.2.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
+[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.3）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
 
 **随屏（ScreenSwoop）是一款苹果原生远程桌面应用，可以用 iPad、iPhone 或另一台 Mac 远程控制 Mac。** 在家可以通过局域网直连，出门后可以用 VPN 或自建中继服务器。源码公开，支持自行审阅、编译和部署。
 
@@ -31,7 +31,26 @@
 2. 打开「允许传入连接」，保持「IP 直连」开启。记下「局域网连接」下的 IP 地址和页面上的临时密码。如果已设置无人值守访问，请使用固定连接密码。
 3. **在 iPad、iPhone 或另一台 Mac 上**打开随屏，输入刚才的 IP 地址和连接密码，选择「连接」。
 
+在 Mac 上，每台被控 Mac 都有独立的会话窗口，可以同时连接多台 Mac。再次连接已保存的 Mac 时，随屏会恢复上次的窗口大小和位置。
+
 [更多连接方式和常见故障](docs/connecting.md) · [iPad 和 iPhone 手势说明](mobile/README.md#connect-to-a-mac)
+
+## 在被控 Mac 的应用中使用本机麦克风或摄像头
+
+只用于控制其他设备的 Mac、iPad 和 iPhone 无需安装驱动。在被控 Mac 上打开 DMG，将随屏直装版拖入「应用程序」。应用内含摄像头扩展和可选的麦克风安装器。两项权限默认关闭。
+
+1. **麦克风**。在被控 Mac 的「设置 → 权限」中开启「客户端麦克风」。如需安装，请先结束通话和录音，再打开安装器。安装会短暂中断所有用户的音频。完成并关闭安装器后，随屏会在设备就绪时自动开启此权限。
+2. **摄像头**。开启「客户端摄像头」，随屏会按需请求激活或更新内置摄像头扩展。如需批准，请在系统设置的「相机扩展」（macOS 14 为「隐私与安全性」）中允许 ScreenSwoop Camera。本地开发构建需配置[签名和描述文件](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization)才能包含该扩展。
+3. **控制端**。被控 Mac 的这两项权限会即时生效，无需重新连接。在 Mac、iPhone 或 iPad 的会话工具栏中，点击麦克风或摄像头按钮即可开启共享，首次使用时按系统提示授权。带斜线表示关闭，橙色轮廓表示等待，红色实心图标表示正在采集。
+4. **被控 Mac 的应用**。将音频或视频输入选为 **ScreenSwoop Microphone** 或 **ScreenSwoop Camera**。随屏不会更改默认输入设备。
+
+请同时更新控制端和被控端。摄像头共享使用 H.264，最高支持 720p、每秒 30 帧。在 Mac 的会话控制面板中可选择麦克风和摄像头。iPhone 和 iPad 支持前后摄像头切换，采集音频时还可选择系统提供的麦克风输入。
+
+要移除麦克风或停用摄像头扩展，请打开被控 Mac「设置 → 权限」中对应设备旁的「…」菜单。移除麦克风会短暂中断系统音频。
+
+每次连接默认关闭共享。开启后，只有被控 Mac 上的应用读取对应的虚拟设备时，控制端才会打开本机麦克风或摄像头并发送音视频。最后一个应用停止读取后，控制端会关闭相应设备并进入等待状态。打开预览或麦克风电平表也可能触发采集。
+
+点击工具栏中的相应图标即可停止共享，之后应用再打开设备也不会自动恢复。断开连接、被控 Mac 锁屏或移动端进入后台时也会停止共享。
 
 ## 常见问题
 

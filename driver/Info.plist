@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) ScreenSwoop Contributors. ScreenSwoop Community License 1.0. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>xyz.pan1c.remote.microphone.driver</string>
+  <key>CFBundleExecutable</key>
+  <string>ScreenSwoopMicrophone</string>
+  <key>CFBundleName</key>
+  <string>ScreenSwoop Microphone</string>
+  <key>CFBundlePackageType</key>
+  <string>BNDL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>CFPlugInFactories</key>
+  <dict>
+    <key>F1C064B9-8D8F-4998-9226-6C6C92044F6E</key>
+    <string>ScreenSwoopMicrophoneFactory</string>
+  </dict>
+  <key>CFPlugInTypes</key>
+  <dict>
+    <key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key>
+    <array><string>F1C064B9-8D8F-4998-9226-6C6C92044F6E</string></array>
+  </dict>
+</dict>
+</plist>

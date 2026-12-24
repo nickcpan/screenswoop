@@ -34,6 +34,8 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
     private let audioQueue = DispatchQueue(label: "com.swiftdesk.capture.audio", qos: .userInteractive)
 
     private var stream: SCStream?
+    private weak var retiringStream: SCStream?
+    private var interruption = StopReason()
     private var currentDisplayID: CGDirectDisplayID?
     private var currentCaptureWidth: Int = 1920
     private var currentCaptureHeight: Int = 1080
@@ -63,25 +65,73 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
         stateLock.withLock { currentDisplayID }
     }
 
+    // A stopped sample may precede the delegate's reason. Give an explicit user stop
+    // priority, while still recovering when ScreenCaptureKit never calls the delegate.
+    struct StopReason {
+        private(set) var error: Error?
+        private(set) var deadline: ContinuousClock.Instant?
+
+        mutating func stoppedFrame(at now: ContinuousClock.Instant = .now) {
+            guard error == nil else { return }
+            error = ScreenCaptureError.streamFailed("Display capture stopped.")
+            deadline = now.advanced(by: .milliseconds(500))
+        }
+
+        mutating func didStop(_ reason: Error) {
+            if let error, !PublicScreenCaptureSource.canRetry(error) { return }
+            error = reason
+            deadline = nil
+        }
+
+        mutating func prepareForRestart() throws {
+            if let error, !PublicScreenCaptureSource.canRetry(error) { throw error }
+            self = StopReason()
+        }
+    }
+
+    func resolvedInterruption() async throws -> Error? {
+        if let deadline = stateLock.withLock({ interruption.deadline }) {
+            try await Task.sleep(until: deadline, clock: .continuous)
+        }
+        return stateLock.withLock { interruption.error }
+    }
+
+    static func isStopStatus(_ rawValue: Int) -> Bool {
+        // ScreenCaptureKit also logs "Stopping stream due to stream frameStatus=7" on
+        // display removal. Some systems consume that frame internally, so the worker
+        // independently checks whether the bound display still exists.
+        rawValue == SCFrameStatus.stopped.rawValue || rawValue == 7
+    }
+
+    static func canRetry(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        if let error = error as? ScreenCaptureError, case .permissionDenied = error { return false }
+        guard let error = error as? SCStreamError else { return true }
+        switch error.code {
+        case .userStopped, .userDeclined, .missingEntitlements: return false
+        default: return true
+        }
+    }
+
     var currentCaptureMetrics: (width: Int, height: Int, scaleFactor: Double) {
         stateLock.withLock {
             (currentCaptureWidth, currentCaptureHeight, Double(currentScalePercent) / 100.0)
         }
     }
 
-    func start(
-        displayID: UInt32?,
+    /// Called once per new viewer, never on a retry within the same session.
+    func configureSession(
         targetFPS: Int,
         audioEnabled: Bool,
         onVideoFrame: @escaping @Sendable (CVPixelBuffer, CMTime, UInt16) -> Void,
         onAudioPCM: @escaping @Sendable ([Float], UInt64) -> Void
-    ) async throws {
+    ) throws {
         guard Self.hasScreenRecordingPermission() else {
             throw ScreenCaptureError.permissionDenied
         }
-        await stop()
-
         stateLock.withLock {
+            self.retiringStream = nil
+            self.interruption = StopReason()
             self.targetFPS = max(15, min(targetFPS, 120))
             self.lastVideoEmitNanos = 0
             self.audioEnabled = audioEnabled
@@ -89,8 +139,6 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
             self.onAudioPCM = onAudioPCM
             self.audioAccumulator.removeAll(keepingCapacity: true)
         }
-
-        try await startCaptureStream(displayID: displayID)
     }
 
     func updateTargetFPS(_ fps: Int) async {
@@ -115,11 +163,12 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
     }
 
     func reemitLastFrame() {
-        let snapshot = stateLock.withLock { () -> (CVPixelBuffer?, CMTime, UInt16, (@Sendable (CVPixelBuffer, CMTime, UInt16) -> Void)?) in
-            (lastPixelBuffer, lastFramePTS, currentScalePercent, onVideoFrame)
-        }
-        guard let pb = snapshot.0, let cb = snapshot.3 else { return }
-        videoQueue.async {
+        videoQueue.async { [weak self] in
+            guard let self else { return }
+            let snapshot = stateLock.withLock {
+                (self.lastPixelBuffer, self.lastFramePTS, self.currentScalePercent, self.onVideoFrame)
+            }
+            guard let pb = snapshot.0, let cb = snapshot.3 else { return }
             let bumpedPTS = CMTimeAdd(snapshot.1, CMTime(value: 1, timescale: 1000))
             cb(pb, bumpedPTS, snapshot.2)
         }
@@ -129,9 +178,11 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
         let (active, assertion) = stateLock.withLock { () -> (SCStream?, IOPMAssertionID) in
             let s = stream
             let a = sleepAssertionID
+            if let s { retiringStream = s }
             stream = nil
             currentDisplayID = nil
             lastPixelBuffer = nil
+            audioAccumulator.removeAll(keepingCapacity: true)
             sleepAssertionID = 0
             return (s, a)
         }
@@ -144,7 +195,10 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
     }
 
     /// Starts or updates the capture stream for the requested display.
-    func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false) async throws {
+    func startCaptureStream(displayID: UInt32?, waitForRequestedDisplay: Bool = false,
+                            expectedMode: VirtualDisplayGeometry? = nil) async throws {
+        try Task.checkCancellation()
+        if let error = try await resolvedInterruption(), !Self.canRetry(error) { throw error }
         Self.wakeDisplaysIfNeeded()
         stateLock.withLock {
             if self.sleepAssertionID == 0 {
@@ -161,21 +215,23 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
         }
 
         var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        if waitForRequestedDisplay, let requested = displayID,
-           !content.displays.contains(where: { $0.displayID == requested }) {
+        func matches(_ display: SCDisplay) -> Bool {
+            guard display.displayID == displayID else { return false }
+            guard let expectedMode else { return true }
+            return display.width == expectedMode.logicalWidth && display.height == expectedMode.logicalHeight
+        }
+        if waitForRequestedDisplay, displayID != nil, !content.displays.contains(where: matches) {
             for _ in 0..<15 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(for: .milliseconds(100))
                 if let refreshed = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) {
                     content = refreshed
-                    if refreshed.displays.contains(where: { $0.displayID == requested }) {
-                        break
-                    }
+                    if refreshed.displays.contains(where: matches) { break }
                 }
             }
         }
 
         let selected: SCDisplay
-        if let requested = displayID, let match = content.displays.first(where: { $0.displayID == requested }) {
+        if let match = content.displays.first(where: matches) {
             selected = match
         } else if displayID != nil && displayID != 0 {
             throw ScreenCaptureError.noDisplayAvailable
@@ -189,20 +245,24 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
 
         let mode = CGDisplayCopyDisplayMode(selected.displayID)
         let (pixelW, pixelH) = Self.clampCaptureSize(
-            width: mode?.pixelWidth ?? selected.width,
-            height: mode?.pixelHeight ?? selected.height
+            width: expectedMode?.pixelWidth ?? mode?.pixelWidth ?? selected.width,
+            height: expectedMode?.pixelHeight ?? mode?.pixelHeight ?? selected.height
         )
         let scale = selected.width > 0 ? Double(pixelW) / Double(selected.width) : 2.0
+        let scalePercent = UInt16(clamping: Int((max(1.0, scale) * 100).rounded()))
 
         let (fps, wantAudio, existing) = stateLock.withLock { (targetFPS, audioEnabled, stream) }
-        func commitSelection() {
-            stateLock.withLock {
-                self.lastPixelBuffer = nil
-                self.lastVideoEmitNanos = 0
+        func commitSelection(_ selectedStream: SCStream) async throws {
+            if let error = try await resolvedInterruption() { throw error }
+            try stateLock.withLock {
+                guard self.stream === selectedStream else { throw CancellationError() }
+                // A stream can stop before its start completion handler returns success.
+                // Count that against the current retry budget, even for transient stops.
+                if let error = interruption.error { throw error }
                 self.currentDisplayID = selected.displayID
                 self.currentCaptureWidth = pixelW
                 self.currentCaptureHeight = pixelH
-                self.currentScalePercent = UInt16((max(1.0, scale) * 100.0).rounded())
+                self.currentScalePercent = scalePercent
             }
             onActiveDisplayChanged?(selected.displayID)
         }
@@ -220,9 +280,13 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
         config.channelCount = Int(AudioToolboxEncoder.channels)
 
         if let existing {
+            stateLock.withLock {
+                lastPixelBuffer = nil
+                lastVideoEmitNanos = 0
+            }
             try await existing.updateContentFilter(filter)
             try await existing.updateConfiguration(config)
-            commitSelection()
+            try await commitSelection(existing)
             return
         }
 
@@ -235,9 +299,34 @@ final class PublicScreenCaptureSource: NSObject, @unchecked Sendable {
                 try? await newStream.updateConfiguration(config)
             }
         }
-        try await newStream.startCapture()
-        stateLock.withLock { self.stream = newStream }
-        commitSelection()
+        // The delegate (and the only frame of a static login screen) can arrive before start returns.
+        try Task.checkCancellation()
+        try stateLock.withLock {
+            try interruption.prepareForRestart()
+            stream = newStream
+            currentScalePercent = scalePercent
+            lastVideoEmitNanos = 0
+            lastPixelBuffer = nil
+        }
+        var started = false
+        do {
+            try await newStream.startCapture()
+            started = true
+            try await commitSelection(newStream)
+        } catch {
+            let reason = stateLock.withLock { () -> Error in
+                if stream === newStream {
+                    retiringStream = newStream
+                    stream = nil
+                    lastPixelBuffer = nil
+                }
+                if let reason = interruption.error, !Self.canRetry(reason) { return reason }
+                return error
+            }
+            // A concurrent shutdown can retire the stream while startCapture is suspended.
+            if started { try? await newStream.stopCapture() }
+            throw reason
+        }
     }
 
     static func wakeDisplaysIfNeeded() {
@@ -271,10 +360,21 @@ extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
 
         switch type {
         case .screen:
+            if let info = (CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                            as? [[SCStreamFrameInfo: Any]])?.first,
+               let status = info[.status] as? Int, Self.isStopStatus(status) {
+                stateLock.withLock {
+                    guard self.stream === stream else { return }
+                    interruption.stoppedFrame()
+                    lastPixelBuffer = nil
+                }
+                return
+            }
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
             let nowNanos = DispatchTime.now().uptimeNanoseconds
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
             let (cb, scale, shouldEmit): ((@Sendable (CVPixelBuffer, CMTime, UInt16) -> Void)?, UInt16, Bool) = stateLock.withLock {
+                guard self.stream === stream, interruption.error == nil else { return (nil, 0, false) }
                 self.lastPixelBuffer = pixelBuffer
                 self.lastFramePTS = pts
                 let minIntervalNanos = UInt64(900_000_000 / max(15, self.targetFPS))
@@ -289,7 +389,7 @@ extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
             cb(pixelBuffer, pts, scale)
 
         case .audio:
-            handleAudioSampleBuffer(sampleBuffer)
+            handleAudioSampleBuffer(sampleBuffer, stream: stream)
 
         default:
             break
@@ -297,10 +397,15 @@ extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        // Session layer observes stream lifecycle through frame watchdog or explicit stop.
+        stateLock.withLock {
+            // An explicit revocation still applies if it crossed a rebind within this session.
+            guard self.stream === stream || (retiringStream === stream && !Self.canRetry(error)) else { return }
+            interruption.didStop(error)
+            lastPixelBuffer = nil
+        }
     }
 
-    private func handleAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
+    private func handleAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, stream: SCStream) {
         guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
               let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) else { return }
         let asbd = asbdPtr.pointee
@@ -376,6 +481,7 @@ extension PublicScreenCaptureSource: SCStreamOutput, SCStreamDelegate {
         var chunksToEmit: [[Float]] = []
 
         stateLock.lock()
+        guard self.stream === stream, interruption.error == nil else { stateLock.unlock(); return }
         let cb = onAudioPCM
         audioAccumulator.append(contentsOf: interleaved)
         while audioAccumulator.count >= chunkSize {

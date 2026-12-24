@@ -165,6 +165,52 @@ public enum WireCodec {
         )
     }
 
+    // Upstream audio and camera packets carry the active media generation. Control messages can
+    // overtake queued audio, so delayed packets must never play after re-enabling.
+    public static func encodeMicrophone(_ packet: AudioPacket, generation: UInt64) -> Data {
+        var data = Data()
+        appendBigEndian(generation, to: &data)
+        data.append(encodeAudio(packet))
+        return data
+    }
+
+    public static func decodeMicrophone(_ data: Data) throws -> (generation: UInt64, packet: AudioPacket) {
+        let header = MemoryLayout<UInt64>.size + AudioPacket.headerSize
+        guard data.count > header, data.count <= header + 2048 else {
+            throw WireProtocolError.malformedPayload("Invalid microphone packet size.")
+        }
+        let generation: UInt64 = readBigEndian(from: data, offset: 0)
+        let packet = try decodeAudio(data.dropFirst(MemoryLayout<UInt64>.size))
+        guard packet.codec == .aacELD, packet.sampleRate == 48_000,
+              packet.channels == 2, packet.frameCount == 512 else {
+            throw WireProtocolError.malformedPayload("Unsupported microphone format.")
+        }
+        return (generation, packet)
+    }
+
+    package static func encodeCamera(_ packet: VideoPacket, generation: UInt64) throws -> Data {
+        let byteCount = 8 + VideoPacket.headerSize + packet.parameterSets.count + packet.payload.count
+        guard generation != 0, byteCount <= CameraFrameCodec.maxPacketBytes, CameraFrameCodec.accepts(packet) else {
+            throw WireProtocolError.malformedPayload("Invalid camera frame.")
+        }
+        var frame = Data(capacity: byteCount)
+        appendBigEndian(generation, to: &frame)
+        frame.append(encodeVideo(packet))
+        return frame
+    }
+
+    package static func decodeCamera(_ data: Data) throws -> (generation: UInt64, packet: VideoPacket) {
+        guard data.count > 8 + VideoPacket.headerSize, data.count <= CameraFrameCodec.maxPacketBytes else {
+            throw WireProtocolError.malformedPayload("Invalid camera packet size.")
+        }
+        let generation: UInt64 = readBigEndian(from: data, offset: 0)
+        let packet = try decodeVideo(data.dropFirst(8))
+        guard generation != 0, CameraFrameCodec.accepts(packet) else {
+            throw WireProtocolError.malformedPayload("Invalid camera generation or frame.")
+        }
+        return (generation, packet)
+    }
+
     // MARK: - Helpers
 
     private static func appendBigEndian<T: FixedWidthInteger>(_ value: T, to data: inout Data) {

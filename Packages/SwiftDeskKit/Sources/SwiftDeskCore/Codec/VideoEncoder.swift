@@ -70,7 +70,8 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
     private var requestedReduction = 0.0
     private var forceNextKeyframe = true
     private var invalidated = false
-    private var pendingFrame: (CVPixelBuffer, CMTime, @Sendable (Error) -> Void)?
+    private typealias PendingFrame = (CVPixelBuffer, CMTime, UInt16?, @Sendable (Error) -> Void)
+    private var pendingFrame: PendingFrame?
     private var pumpScheduled = false
     private var encodingSince: ContinuousClock.Instant?
 
@@ -200,10 +201,11 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
     /// Real-time input may outpace hardware. Coalesce before assigning frame numbers
     /// so discarded raw buffers never look like lost interdependent packets.
     public func submit(pixelBuffer: CVPixelBuffer, presentationTime: CMTime,
+                       scaleFactorPercent: UInt16? = nil,
                        onFailure: @escaping @Sendable (Error) -> Void) {
         let shouldSchedule = lock.withLock { () -> Bool in
             guard !invalidated else { return false }
-            pendingFrame = (pixelBuffer, presentationTime, onFailure)
+            pendingFrame = (pixelBuffer, presentationTime, scaleFactorPercent, onFailure)
             if encodingSince == nil { encodingSince = .now }
             guard !pumpScheduled else { return false }
             pumpScheduled = true
@@ -235,7 +237,7 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
                 }
                 return
             }
-            let next = lock.withLock { () -> (CVPixelBuffer, CMTime, @Sendable (Error) -> Void)? in
+            let next = lock.withLock { () -> PendingFrame? in
                 if invalidated {
                     pendingFrame = nil
                     pumpScheduled = false
@@ -251,10 +253,10 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
                 if encodingSince == nil { encodingSince = .now }
                 return frame
             }
-            guard let (buffer, pts, onFailure) = next else { return }
+            guard let (buffer, pts, scale, onFailure) = next else { return }
             lastFailureHandler = onFailure
             do {
-                try encodeOnQueue(buffer, pts, pipelineLimit: Self.maxInFlight)
+                try encodeOnQueue(buffer, pts, scale: scale, pipelineLimit: Self.maxInFlight)
             } catch {
                 failOnQueue(error)
                 return
@@ -303,11 +305,12 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
         handler?(error)
     }
 
-    private func encodeOnQueue(_ pixelBuffer: CVPixelBuffer, _ pts: CMTime, pipelineLimit: Int) throws {
+    private func encodeOnQueue(_ pixelBuffer: CVPixelBuffer, _ pts: CMTime, scale: UInt16? = nil, pipelineLimit: Int) throws {
         let (next, reduction, force) = try lock.withLock {
             guard !invalidated else { throw VideoCodecError.encodingFailed(kVTInvalidSessionErr) }
             requested.width = CVPixelBufferGetWidth(pixelBuffer)
             requested.height = CVPixelBufferGetHeight(pixelBuffer)
+            if let scale { requested.scaleFactorPercent = scale }
             defer { forceNextKeyframe = false }
             return (requested, requestedReduction, forceNextKeyframe)
         }
@@ -505,23 +508,29 @@ public final class HardwareVideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: quality as CFNumber)
     }
 
-    private static func extractPacket(
+    static func extractPacket(
         from sampleBuffer: CMSampleBuffer,
         config: Configuration,
         frameIndex: UInt64
     ) -> VideoPacket? {
         guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return nil }
-        var totalLength = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            dataBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength > 0 else { return nil }
-        let payload = Data(bytes: dataPointer, count: totalLength)
+        let length = CMBlockBufferGetDataLength(dataBuffer)
+        guard length > 0 else { return nil }
+        let payload: Data
+        var contiguousLength = 0
+        var bytes: UnsafeMutablePointer<Int8>?
+        if CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: &contiguousLength,
+                                       totalLengthOut: nil, dataPointerOut: &bytes) == noErr,
+           contiguousLength == length, let bytes {
+            payload = Data(bytes: bytes, count: length)
+        } else {
+            var storage = Data(count: length)
+            let status = storage.withUnsafeMutableBytes { raw in
+                CMBlockBufferCopyDataBytes(dataBuffer, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+            }
+            guard status == noErr else { return nil }
+            payload = storage
+        }
 
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[CFString: Any]]
         let notSync = (attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false

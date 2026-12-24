@@ -3,3 +3,7 @@
 "NSLocalNetworkUsageDescription" = "ScreenSwoop détecte les Mac sur votre réseau local et s’y connecte.";
 "NSScreenCaptureUsageDescription" = "ScreenSwoop partage l’écran de ce Mac avec une connexion distante que vous autorisez.";
 "NSAppleEventsUsageDescription" = "ScreenSwoop utilise des événements Apple pour gérer son service d’assistance.";
+
+"NSMicrophoneUsageDescription" = "ScreenSwoop partage le son de votre microphone lorsque le partage est activé et qu’une app sur le Mac distant utilise le microphone.";
+
+"NSCameraUsageDescription" = "ScreenSwoop partage la vidéo de votre caméra lorsque le partage est activé et qu’une app sur le Mac distant utilise la caméra.";

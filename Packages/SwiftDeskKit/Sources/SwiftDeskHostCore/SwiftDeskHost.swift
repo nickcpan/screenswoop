@@ -145,7 +145,9 @@ public struct SwiftDeskHostConfiguration: @unchecked Sendable {
 /// VideoToolbox hardware encoding, AudioToolbox AAC-ELD audio, and capability-negotiated
 /// runtime behavior.
 public final class SwiftDeskHost: @unchecked Sendable {
-    public let config: SwiftDeskHostConfiguration
+    public var config: SwiftDeskHostConfiguration { lock.withLock { configuration } }
+    private var configuration: SwiftDeskHostConfiguration
+    private let inputPolicyLock = NSLock()
     private let lock = NSLock()
     private var listener: QUICServerListener?
     private var relayRegistrar: RelayHostRegistrar?
@@ -174,7 +176,23 @@ public final class SwiftDeskHost: @unchecked Sendable {
     }
 
     public init(configuration: SwiftDeskHostConfiguration) {
-        self.config = configuration
+        self.configuration = configuration
+    }
+
+    /// Change only the host's permission to accept redirected inputs. An enabled
+    /// device still requires availability and a fresh request from the viewer.
+    public func updateInputPolicy(allowMicrophone: Bool, allowCamera: Bool) {
+        // Serialize edits without holding the listener lock while closing sinks.
+        inputPolicyLock.withLock {
+            let sessions = lock.withLock { () -> [ActivePeerSession] in
+                configuration.policy.allowMicrophone = allowMicrophone
+                configuration.policy.allowCamera = allowCamera
+                return Array(activeSessions.values)
+            }
+            for session in sessions {
+                session.updateInputPolicy(allowMicrophone: allowMicrophone, allowCamera: allowCamera)
+            }
+        }
     }
 
     @discardableResult
@@ -292,15 +310,15 @@ public final class SwiftDeskHost: @unchecked Sendable {
                 guard let self else { return }
                 self.lock.withLock { self.drainingSessions[id] = nil }
             },
-            onAuthenticated: { [weak self] summary in
+            onSessionChanged: { [weak self] summary in
                 guard let self else { return }
-                let snapshot = self.lock.withLock { () -> [HostSessionSummary] in
-                    guard self.acceptingSessions, self.activeSessions[summary.id] != nil else { return [] }
+                let snapshot = self.lock.withLock { () -> [HostSessionSummary]? in
+                    guard self.acceptingSessions, self.activeSessions[summary.id] != nil else { return nil }
                     self.lastViewerDisconnect = nil
                     self.sessionSummaries[summary.id] = summary
                     return Array(self.sessionSummaries.values).sorted { $0.connectedAt < $1.connectedAt }
                 }
-                self.config.onActiveSessionsChanged?(snapshot)
+                if let snapshot { self.config.onActiveSessionsChanged?(snapshot) }
             }
         ) { [weak self] finishedID -> Bool in
             guard let self else { return false }
@@ -321,6 +339,9 @@ public final class SwiftDeskHost: @unchecked Sendable {
         }
         let accepted = lock.withLock {
             guard acceptingSessions else { return false }
+            // An edit may have raced construction, before this session was visible.
+            session.updateInputPolicy(allowMicrophone: configuration.policy.allowMicrophone,
+                                      allowCamera: configuration.policy.allowCamera)
             activeSessions[sessionID] = session
             return true
         }
@@ -332,7 +353,7 @@ private enum DisplayRequest: Sendable {
     case fps(Int)
     case viewport(ViewportResizeRequest)
     case physical(UInt32)
-    case screenLockChanged
+    case checkCapture
 }
 
 /// Process changes in order after capture starts, independently of the input reader.
@@ -340,10 +361,13 @@ private func processDisplayRequests(
     _ requests: AsyncStream<DisplayRequest>,
     runtime: any HostRuntime,
     capabilities: HostCapabilities,
+    initialDisplays: [DisplayDescriptor],
     encoder: HardwareVideoEncoder,
     send: @Sendable (ControlMessage) async throws -> Void
-) async {
+) async throws {
     let source = runtime.frameSource
+    var reportedDisplays = initialDisplays
+    var waitingForLayout = false
     for await message in requests {
         guard !Task.isCancelled else { return }
         var ack: ViewportResizeAck?
@@ -370,16 +394,25 @@ private func processDisplayRequests(
                 // A hot-unplug can race the selection. Report the actual layout even on failure.
                 try? await source.selectPhysicalDisplay(id)
             }
-        case .screenLockChanged:
-            await runtime.handleScreenLockChanged()
+        case .checkCapture:
+            // Recheck on the serialized worker. A queued tick may predate a manual switch or unlock.
+            let locked = runtime.isScreenLocked()
+            let changed = try await runtime.reconcileCapture(locked: locked, reportedDisplays: reportedDisplays)
+            guard changed || waitingForLayout || locked != reportedDisplays.contains(where: { $0.showsLockScreen == true }) else {
+                continue
+            }
         }
         guard !Task.isCancelled else { return }
-        try? await send(.displayList(await source.availableDisplays()))
-        if case .screenLockChanged = message {
-            // Re-emit a frame so clients waiting on the new display revision aren't stalled on a static lock screen.
-            source.reemitLastFrame()
+        let displays = await source.availableDisplays()
+        // A second hot-unplug can race enumeration. Never turn a missing display into an
+        // unlock notification, even briefly: clients use this marker to scope keyboard input.
+        waitingForLayout = runtime.isScreenLocked() && !displays.contains { $0.showsLockScreen == true }
+        if !waitingForLayout {
+            try await send(.displayList(displays))
+            reportedDisplays = displays
         }
-        if let ack { try? await send(.viewportResizeAck(ack)) }
+        if let ack { try await send(.viewportResizeAck(ack)) }
+        guard !waitingForLayout else { continue }
         encoder.requestKeyframe()
         source.reemitLastFrame()
     }
@@ -425,7 +458,7 @@ private final class ActivePeerSession: @unchecked Sendable {
     private let tunnel: any SessionTunnel
     private let config: SwiftDeskHostConfiguration
     private let onCleanupComplete: @Sendable (UUID) -> Void
-    private let onAuthenticated: @Sendable (HostSessionSummary) -> Void
+    private let onSessionChanged: @Sendable (HostSessionSummary) -> Void
     private let isLastViewerDisconnect: @Sendable (UUID) -> Bool
     /// Called once to remove the session. Only the final authenticated viewer owns teardown.
     private let onFinished: @Sendable (UUID) -> Bool
@@ -438,8 +471,18 @@ private final class ActivePeerSession: @unchecked Sendable {
     private let rate = AdaptiveVideoRate()
     private var displayWorker: Task<Void, Never>?
     private let displayRequests = AsyncStream.makeStream(of: DisplayRequest.self, bufferingPolicy: .bufferingOldest(64))
-    private var negotiated = SessionPreferences()
+    private var policy: HostPolicy
+    private var inputRevision: UInt64 = 0
+    private enum InputUpdate: Sendable {
+        case availability(HostInputAvailability, revokedMicrophone: UInt64?, revokedCamera: UInt64?)
+        case microphone(UInt64, InputSharingStatus)
+        case camera(UInt64, InputSharingStatus)
+    }
+    private let inputProbes = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private let inputUpdates = AsyncStream.makeStream(of: InputUpdate.self, bufferingPolicy: .bufferingOldest(64))
     private var effectiveCapabilities = HostCapabilities.basicDefault
+    private let microphone = MicrophoneReceiver()
+    private let camera = CameraReceiver()
     private var videoQueue = AsyncPacketSender<VideoPacket>(capacity: 3)
     private var audioQueue = AsyncPacketSender<AudioPacket>(capacity: 32)
     private var tasks: [Task<Void, Never>] = []
@@ -453,15 +496,16 @@ private final class ActivePeerSession: @unchecked Sendable {
         config: SwiftDeskHostConfiguration,
         isLastViewerDisconnect: @escaping @Sendable (UUID) -> Bool,
         onCleanupComplete: @escaping @Sendable (UUID) -> Void,
-        onAuthenticated: @escaping @Sendable (HostSessionSummary) -> Void,
+        onSessionChanged: @escaping @Sendable (HostSessionSummary) -> Void,
         onFinished: @escaping @Sendable (UUID) -> Bool
     ) {
         self.id = id
         self.tunnel = tunnel
         self.config = config
+        self.policy = config.policy
         self.isLastViewerDisconnect = isLastViewerDisconnect
         self.onCleanupComplete = onCleanupComplete
-        self.onAuthenticated = onAuthenticated
+        self.onSessionChanged = onSessionChanged
         self.onFinished = onFinished
     }
 
@@ -493,6 +537,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                     onCleanupComplete(id)
                     lock.withLock { self.stopTask = nil }
                 }
+                microphone.close()
+                camera.close()
                 videoQueue.finish()
                 audioQueue.finish()
                 let stopCursor = lock.withLock { () -> (@Sendable () -> Void)? in
@@ -502,6 +548,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                 }
                 stopCursor?()
                 lock.withLock { filePipe }?.close()
+                inputProbes.continuation.finish()
+                inputUpdates.continuation.finish()
                 displayRequests.continuation.finish()
                 enc?.invalidate()
                 tunnel.close()
@@ -635,12 +683,21 @@ private final class ActivePeerSession: @unchecked Sendable {
             let displays = await config.runtime.frameSource.availableDisplays()
             let runtimeCaps = config.runtime.currentCapabilities()
             let hasClipboardHandler = config.onClipboard != nil || runtimeCaps.clipboard
-            let effective = runtimeCaps.negotiated(
-                policy: config.policy,
-                clientRequested: hello.preferences,
-                hasFileHandlers: config.files != nil,
-                hasClipboardHandler: hasClipboardHandler
-            )
+            // Publish the handshake snapshot under the same lock as policy
+            // changes. Any later edit queues a delta behind the auth reply.
+            let effective = lock.withLock {
+                let caps = runtimeCaps.negotiated(
+                    policy: policy,
+                    clientRequested: hello.preferences,
+                    hasFileHandlers: config.files != nil,
+                    hasClipboardHandler: hasClipboardHandler
+                )
+                effectiveCapabilities = caps
+                if let files = config.files, caps.fileTransfer {
+                    filePipe = FilePipe(files) { [tunnel] in try await tunnel.send(kind: .bulk, payload: $0) }
+                }
+                return caps
+            }
 
             var prefs = hello.preferences
             prefs.audioEnabled = effective.systemAudio
@@ -652,20 +709,13 @@ private final class ActivePeerSession: @unchecked Sendable {
             prefs.displaySwitchingAllowed = effective.displaySwitching
             prefs.hostCapabilities = effective
 
-            lock.withLock {
-                self.negotiated = prefs
-                self.effectiveCapabilities = effective
-                if let files = config.files, effective.fileTransfer {
-                    filePipe = FilePipe(files) { [tunnel] in try await tunnel.send(kind: .bulk, payload: $0) }
-                }
-            }
-
-            onAuthenticated(HostSessionSummary(
+            let summary = HostSessionSummary(
                 id: id,
                 clientDeviceID: hello.clientDeviceID,
                 clientName: hello.clientName,
                 capabilities: effective
-            ))
+            )
+            onSessionChanged(summary)
 
             try await sendControl(.serverAuthResult(
                 ServerAuthResult(
@@ -676,6 +726,10 @@ private final class ActivePeerSession: @unchecked Sendable {
                     hostCapabilities: effective
                 )
             ))
+
+            if effective.edition == .full {
+                startInputUpdates(summary, notifyPeer: prefs.supportsHostInputAvailability == true)
+            }
 
             // Step 3: Start media capture + sender pumps
             await startMediaPipeline(preferences: prefs, capabilities: effective, displays: displays)
@@ -735,6 +789,14 @@ private final class ActivePeerSession: @unchecked Sendable {
             // Step 4: Control message reader loop
             while !Task.isCancelled {
                 let (kind, payload) = try await tunnel.receive()
+                if kind == .camera {
+                    if lock.withLock({ effectiveCapabilities.camera }) { camera.enqueue(payload) }
+                    continue
+                }
+                if kind == .audio {
+                    if lock.withLock({ effectiveCapabilities.microphone }) { microphone.enqueue(payload) }
+                    continue
+                }
                 if kind == .bulk {
                     if lock.withLock({ effectiveCapabilities.fileTransfer }) {
                         lock.withLock { filePipe }?.enqueue(payload)
@@ -761,6 +823,98 @@ private final class ActivePeerSession: @unchecked Sendable {
         lock.unlock()
     }
 
+    func updateInputPolicy(allowMicrophone: Bool, allowCamera: Bool) {
+        lock.withLock {
+            guard !stopped, policy.allowMicrophone != allowMicrophone || policy.allowCamera != allowCamera else { return }
+            policy.allowMicrophone = allowMicrophone
+            policy.allowCamera = allowCamera
+            inputRevision &+= 1
+            guard effectiveCapabilities.edition == .full else { return }
+
+            // Deny new starts and release existing grants synchronously. An
+            // off/on pair must still reach the client as two distinct changes.
+            applyInputsLocked(microphone: effectiveCapabilities.microphone && allowMicrophone,
+                              camera: effectiveCapabilities.camera && allowCamera)
+            requestInputProbeLocked()
+        }
+    }
+
+    private func requestInputProbeLocked() {
+        guard !stopped, policy.allowMicrophone || policy.allowCamera else { return }
+        inputProbes.continuation.yield(())
+    }
+
+    private func probeInputs() {
+        let (revision, mic, cam) = lock.withLock {
+            (inputRevision, policy.allowMicrophone, policy.allowCamera)
+        }
+        guard mic || cam else { return }
+        let devices = config.runtime.inputAvailability(checkMicrophone: mic, checkCamera: cam)
+        lock.withLock {
+            guard !stopped, revision == inputRevision else { return }
+            applyInputsLocked(microphone: mic && devices.microphone, camera: cam && devices.camera)
+        }
+    }
+
+    private func applyInputsLocked(microphone mic: Bool, camera cam: Bool) {
+        guard effectiveCapabilities.microphone != mic || effectiveCapabilities.camera != cam else { return }
+        effectiveCapabilities.microphone = mic
+        effectiveCapabilities.camera = cam
+        queueInputUpdate(.availability(
+            HostInputAvailability(microphone: mic, camera: cam),
+            revokedMicrophone: mic ? nil : microphone.suspend(),
+            revokedCamera: cam ? nil : camera.suspend()
+        ))
+    }
+
+    private func queueInputUpdate(_ update: InputUpdate) {
+        // A flooded control channel must never silently lose a pause or revoke.
+        if case .dropped = inputUpdates.continuation.yield(update) { tunnel.close() }
+    }
+
+    /// Device lookups may block. Coalesce probes separately so a slow probe
+    /// cannot delay revocation. Never coalesce the ordered grant changes.
+    private func startInputUpdates(_ initial: HostSessionSummary, notifyPeer: Bool) {
+        trackTask(Task { [weak self, probes = inputProbes.stream] in
+            for await _ in probes {
+                guard !Task.isCancelled else { return }
+                self?.probeInputs()
+            }
+        })
+        trackTask(Task { [weak self, updates = inputUpdates.stream] in
+            var summary = initial
+            for await update in updates {
+                guard let self, !Task.isCancelled else { return }
+                do {
+                    switch update {
+                    case .availability(let inputs, let mic, let cam):
+                        summary.capabilities.microphone = inputs.microphone
+                        summary.capabilities.camera = inputs.camera
+                        self.onSessionChanged(summary)
+                        if notifyPeer {
+                            try await self.sendControl(.hostInputAvailability(inputs))
+                        } else {
+                            if let mic { try await self.sendControl(.microphoneStatus(generation: mic, status: .unavailable)) }
+                            if let cam { try await self.sendControl(.cameraStatus(generation: cam, status: .unavailable)) }
+                        }
+                    case .microphone(let id, let status):
+                        guard self.microphone.shouldSend(status, generation: id) else { continue }
+                        try await self.sendControl(.microphoneStatus(generation: id, status: status))
+                        self.microphone.didSendInitialStatus(id)
+                    case .camera(let id, let status):
+                        guard self.camera.shouldSend(status, generation: id) else { continue }
+                        try await self.sendControl(.cameraStatus(generation: id, status: status))
+                        self.camera.didSendInitialStatus(id)
+                    }
+                } catch {
+                    // Never leave a viewer capturing after a failed revocation.
+                    self.tunnel.close()
+                    return
+                }
+            }
+        })
+    }
+
     private func handleControlMessage(_ message: ControlMessage) async throws {
         let caps = lock.withLock { effectiveCapabilities }
         switch message {
@@ -771,6 +925,40 @@ private final class ActivePeerSession: @unchecked Sendable {
                 try? await self?.sendControl(.pong(timestampMicros: ts))
             }
             trackTask(task)
+        case .microphoneStart(let id):
+            guard caps.edition == .full else {
+                try await sendControl(.microphoneStatus(generation: id, status: .unavailable))
+                return
+            }
+            lock.withLock {
+                guard !stopped, effectiveCapabilities.microphone else {
+                    queueInputUpdate(.microphone(id, .unavailable))
+                    return
+                }
+                let status = microphone.start(id, runtime: config.runtime) { [weak self] status in
+                    self?.queueInputUpdate(.microphone(id, status))
+                }
+                queueInputUpdate(.microphone(id, status))
+            }
+        case .microphoneStop(let id):
+            microphone.stop(id)
+        case .cameraStart(let id):
+            guard caps.edition == .full else {
+                try await sendControl(.cameraStatus(generation: id, status: .unavailable))
+                return
+            }
+            lock.withLock {
+                guard !stopped, effectiveCapabilities.camera else {
+                    queueInputUpdate(.camera(id, .unavailable))
+                    return
+                }
+                let status = camera.start(id, runtime: config.runtime) { [weak self] status in
+                    self?.queueInputUpdate(.camera(id, status))
+                }
+                queueInputUpdate(.camera(id, status))
+            }
+        case .cameraStop(let id):
+            camera.stop(id)
         case .input(let event):
             // Server-side authoritative enforcement: read-only / Basic hosts strictly drop all input.
             guard caps.remoteInput else { return }
@@ -880,8 +1068,8 @@ private final class ActivePeerSession: @unchecked Sendable {
                 displayID: initial?.id,
                 targetFPS: fps,
                 audioEnabled: audioActive,
-                onVideoFrame: { [weak self, weak encoder] pixelBuffer, pts, _ in
-                    encoder?.submit(pixelBuffer: pixelBuffer, presentationTime: pts) { [weak self] error in
+                onVideoFrame: { [weak self, weak encoder] pixelBuffer, pts, scale in
+                    encoder?.submit(pixelBuffer: pixelBuffer, presentationTime: pts, scaleFactorPercent: scale) { [weak self] error in
                         Task { [weak self] in
                             guard let self else { return }
                             await self.sendDisconnectBriefly("Host video error: \(error.localizedDescription)")
@@ -912,30 +1100,48 @@ private final class ActivePeerSession: @unchecked Sendable {
                 requests.continuation.yield(.viewport(request))
             }
             if capabilities.edition == .full {
-                trackTask(Task {
-                    var reportedLocked = displays.contains { $0.showsLockScreen == true }
+                trackTask(Task { [weak self] in
+                    var nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
                     while !Task.isCancelled {
                         let locked = runtime.isScreenLocked()
-                        if locked != reportedLocked {
-                            switch requests.continuation.yield(.screenLockChanged) {
-                            case .enqueued: reportedLocked = locked
-                            case .dropped: break
-                            case .terminated: return
-                            @unknown default: return
+                        if locked {
+                            if let id = self?.microphone.suspend() { self?.queueInputUpdate(.microphone(id, .locked)) }
+                            if let id = self?.camera.suspend() { self?.queueInputUpdate(.camera(id, .locked)) }
+                        } else {
+                            if let (id, status) = self?.microphone.refreshDemand() {
+                                self?.queueInputUpdate(.microphone(id, status))
                             }
+                            if let (id, status) = self?.camera.refreshDemand() {
+                                self?.queueInputUpdate(.camera(id, status))
+                            }
+                        }
+                        // The login window can move repeatedly without a lock-state transition.
+                        if case .terminated = requests.continuation.yield(.checkCapture) { return }
+                        if ContinuousClock.now >= nextInputCheck, let self {
+                            self.lock.withLock { self.requestInputProbeLocked() }
+                            nextInputCheck = ContinuousClock.now.advanced(by: .seconds(1))
                         }
                         try? await Task.sleep(for: .milliseconds(250))
                     }
                 })
             }
             let worker = Task { [weak self] in
-                await processDisplayRequests(
-                    requests.stream,
-                    runtime: runtime,
-                    capabilities: capabilities,
-                    encoder: encoder
-                ) { [weak self] message in
-                    try await self?.sendControl(message)
+                do {
+                    try await processDisplayRequests(
+                        requests.stream,
+                        runtime: runtime,
+                        capabilities: capabilities,
+                        initialDisplays: displays,
+                        encoder: encoder
+                    ) { [weak self] message in
+                        try await self?.sendControl(message)
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    // stop() joins the display worker, so finish it before awaiting teardown.
+                    Task { [weak self] in
+                        await self?.disconnectByHost(reason: "Host capture error: \(error.localizedDescription)")
+                    }
                 }
             }
             lock.withLock {

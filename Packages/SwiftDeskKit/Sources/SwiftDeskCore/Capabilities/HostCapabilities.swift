@@ -47,6 +47,8 @@ public struct HostPermissionState: Codable, Sendable, Equatable {
 /// User-configured host policy (independent of build edition, OS support, and TCC permissions).
 public struct HostPolicy: Codable, Sendable, Equatable {
     public var allowAudio: Bool
+    public var allowMicrophone: Bool
+    public var allowCamera: Bool
     public var allowInput: Bool
     public var allowAdaptiveDisplay: Bool
     public var allowDisplaySwitching: Bool
@@ -56,6 +58,8 @@ public struct HostPolicy: Codable, Sendable, Equatable {
 
     public init(
         allowAudio: Bool = true,
+        allowMicrophone: Bool = false,
+        allowCamera: Bool = false,
         allowInput: Bool = true,
         allowAdaptiveDisplay: Bool = true,
         allowDisplaySwitching: Bool = true,
@@ -64,12 +68,25 @@ public struct HostPolicy: Codable, Sendable, Equatable {
         lockScreenOnDisconnect: Bool = false
     ) {
         self.allowAudio = allowAudio
+        self.allowMicrophone = allowMicrophone
+        self.allowCamera = allowCamera
         self.allowInput = allowInput
         self.allowAdaptiveDisplay = allowAdaptiveDisplay
         self.allowDisplaySwitching = allowDisplaySwitching
         self.allowClipboard = allowClipboard
         self.allowFileTransfer = allowFileTransfer
         self.lockScreenOnDisconnect = lockScreenOnDisconnect
+    }
+}
+
+/// The host's currently available and permitted input redirection devices.
+public struct HostInputAvailability: Codable, Sendable, Equatable {
+    public let microphone: Bool
+    public let camera: Bool
+
+    public init(microphone: Bool = false, camera: Bool = false) {
+        self.microphone = microphone
+        self.camera = camera
     }
 }
 
@@ -85,6 +102,10 @@ public struct HostCapabilities: Codable, Sendable, Equatable {
     public var edition: HostEdition
     public var screenCapture: Bool
     public var systemAudio: Bool
+    /// Permission to request microphone redirection. Capture always requires an explicit client action.
+    public var microphone: Bool
+    /// Permission to request camera redirection. Local capture requires explicit consent.
+    public var camera: Bool
     public var remoteInput: Bool
     public var adaptiveDisplay: Bool
     public var hiDPI: Bool
@@ -99,6 +120,8 @@ public struct HostCapabilities: Codable, Sendable, Equatable {
         edition: HostEdition = .full,
         screenCapture: Bool = true,
         systemAudio: Bool = true,
+        microphone: Bool = false,
+        camera: Bool = false,
         remoteInput: Bool = true,
         adaptiveDisplay: Bool = true,
         hiDPI: Bool = true,
@@ -112,6 +135,8 @@ public struct HostCapabilities: Codable, Sendable, Equatable {
         self.edition = edition
         self.screenCapture = screenCapture
         self.systemAudio = systemAudio
+        self.microphone = microphone
+        self.camera = camera
         self.remoteInput = remoteInput
         self.adaptiveDisplay = adaptiveDisplay
         self.hiDPI = hiDPI
@@ -176,6 +201,8 @@ public struct HostCapabilities: Codable, Sendable, Equatable {
             edition: edition,
             screenCapture: screenCapture,
             systemAudio: effectiveAudio,
+            microphone: microphone && policy.allowMicrophone && edition == .full,
+            camera: camera && policy.allowCamera && edition == .full,
             remoteInput: effectiveInput,
             adaptiveDisplay: effectiveAdaptive,
             hiDPI: effectiveHiDPI,

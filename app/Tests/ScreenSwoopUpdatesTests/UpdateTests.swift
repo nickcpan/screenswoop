@@ -130,6 +130,41 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(try Installer.metadata(app)["CFBundleShortVersionString"], "2.0.0")
     }
 
+    @MainActor
+    func testEmbeddedExtensionTravelsWithSwapRollbackAndCleanup() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appending(path: Installer.bundleName)
+        let identifier = Installer.cameraIdentifier
+        func write(_ url: URL, version: String, build: String) throws {
+            let contents = url.appending(path: "Contents")
+            let nested = contents.appending(path: "Library/SystemExtensions/\(identifier).systemextension/Contents")
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            let encoder = PropertyListEncoder()
+            try encoder.encode(["CFBundleIdentifier": Installer.identifier, "CFBundleShortVersionString": version])
+                .write(to: contents.appending(path: "Info.plist"))
+            XCTAssertThrowsError(try Installer.embeddedCamera(in: url))
+            try encoder.encode(["CFBundleIdentifier": identifier, "CFBundleExecutable": identifier,
+                                "CFBundlePackageType": "SYSX", "CFBundleVersion": build])
+                .write(to: nested.appending(path: "Info.plist"))
+        }
+        func read(_ url: URL) throws -> String? {
+            try Installer.metadata(Installer.embeddedCamera(in: url))["CFBundleVersion"]
+        }
+        try write(app, version: "1.0.0", build: "115")
+        let staged = try StagedUpdate(app: app)
+        try write(staged.candidate, version: "2.0.0", build: "116")
+        do {
+            try await staged.install(current: "1.0.0") { _ in false }
+            XCTFail("Expected rollback")
+        } catch { XCTAssertEqual(error as? UpdateFailure, .installation) }
+        XCTAssertEqual(try read(app), "115")
+        XCTAssertEqual(try read(staged.candidate), "116")
+        try await staged.install(current: "1.0.0") { _ in true }
+        XCTAssertEqual(try read(app), "116")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.candidate.path))
+    }
+
     func testLocalizedUpdateTable() {
         XCTAssertEqual(UpdateStrings(Localization(.simplifiedChinese))("Check for Updates…"), "检查更新…")
         for language in AppLanguage.supported where language != .english {

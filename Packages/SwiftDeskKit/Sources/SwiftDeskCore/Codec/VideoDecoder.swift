@@ -47,25 +47,65 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
     }
 
     public func decode(_ packet: VideoPacket) throws {
-        lock.lock()
-        if !packet.parameterSets.isEmpty && (packet.parameterSets != currentParameterSets || currentCodec != packet.codec || session == nil) {
-            do {
-                try configureSessionLocked(codec: packet.codec, parameterSetsBlob: packet.parameterSets)
-            } catch {
-                lock.unlock()
-                throw error
-            }
+        let (activeSession, activeFormat) = try session(for: packet)
+        let sample = try Self.makeSample(packet, format: activeFormat)
+        let callback = onFrame
+        let decodeStatus = VTDecompressionSessionDecodeFrame(
+            activeSession, sampleBuffer: sample, flags: [._EnableAsynchronousDecompression], infoFlagsOut: nil
+        ) { status, _, imageBuffer, _, _ in
+            guard status == noErr, let imageBuffer else { return }
+            callback(DecodedVideoFrame(
+                pixelBuffer: imageBuffer,
+                width: CVPixelBufferGetWidth(imageBuffer),
+                height: CVPixelBufferGetHeight(imageBuffer),
+                scaleFactorPercent: packet.scaleFactorPercent,
+                frameIndex: packet.frameIndex,
+                presentationTimeMicros: packet.presentationTimeMicros
+            ))
         }
-        guard let activeSession = session, let activeFormat = formatDescription else {
-            lock.unlock()
-            throw VideoCodecError.missingParameterSets
-        }
-        lock.unlock()
+        guard decodeStatus == noErr else { throw VideoCodecError.decodingFailed(decodeStatus) }
+    }
 
+    func decodeCamera(_ packet: VideoPacket) throws -> CVPixelBuffer? {
+        let dimensions = CMVideoDimensions(width: Int32(CameraFrameCodec.width), height: Int32(CameraFrameCodec.height))
+        let (activeSession, activeFormat) = try session(for: packet, dimensions: dimensions)
+        let sample = try Self.makeSample(packet, format: activeFormat)
+        var result: CVPixelBuffer?
+        var resultStatus: OSStatus = noErr
+        // Omitting asynchronous decompression and temporal processing makes
+        // VideoToolbox invoke this callback before returning on the same thread.
+        let decodeStatus = VTDecompressionSessionDecodeFrame(
+            activeSession, sampleBuffer: sample, flags: [], infoFlagsOut: nil
+        ) { status, _, imageBuffer, _, _ in
+            resultStatus = status
+            result = imageBuffer
+        }
+        guard decodeStatus == noErr else { throw VideoCodecError.decodingFailed(decodeStatus) }
+        guard resultStatus == noErr else { throw VideoCodecError.decodingFailed(resultStatus) }
+        return result
+    }
+
+    private func session(
+        for packet: VideoPacket, dimensions: CMVideoDimensions? = nil
+    ) throws -> (VTDecompressionSession, CMVideoFormatDescription) {
+        try lock.withLock {
+            if !packet.parameterSets.isEmpty &&
+                (packet.parameterSets != currentParameterSets || currentCodec != packet.codec || session == nil) {
+                try configureSessionLocked(codec: packet.codec, parameterSetsBlob: packet.parameterSets,
+                                           dimensions: dimensions)
+            }
+            guard let session, let formatDescription else { throw VideoCodecError.missingParameterSets }
+            return (session, formatDescription)
+        }
+    }
+
+    private static func makeSample(_ packet: VideoPacket, format: CMVideoFormatDescription) throws -> CMSampleBuffer {
         // Create CMBlockBuffer copying packet payload cleanly for async VideoToolbox decode.
         var blockBuffer: CMBlockBuffer?
         let payloadCount = packet.payload.count
-        guard payloadCount > 0 else { return }
+        guard payloadCount > 0, packet.presentationTimeMicros <= UInt64(Int64.max) else {
+            throw VideoCodecError.decodingFailed(kVTParameterErr)
+        }
 
         let allocStatus = CMBlockBufferCreateWithMemoryBlock(
             allocator: kCFAllocatorDefault,
@@ -104,7 +144,7 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
         let sbStatus = CMSampleBufferCreateReady(
             allocator: kCFAllocatorDefault,
             dataBuffer: blockBuffer,
-            formatDescription: activeFormat,
+            formatDescription: format,
             sampleCount: 1,
             sampleTimingEntryCount: 1,
             sampleTimingArray: &timing,
@@ -116,27 +156,7 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
             throw VideoCodecError.decodingFailed(sbStatus)
         }
 
-        let callback = onFrame
-        let decodeStatus = VTDecompressionSessionDecodeFrame(
-            activeSession,
-            sampleBuffer: sampleBuffer,
-            flags: [._EnableAsynchronousDecompression],
-            infoFlagsOut: nil
-        ) { status, _, imageBuffer, _, _ in
-            guard status == noErr, let imageBuffer else { return }
-            let frame = DecodedVideoFrame(
-                pixelBuffer: imageBuffer,
-                width: CVPixelBufferGetWidth(imageBuffer),
-                height: CVPixelBufferGetHeight(imageBuffer),
-                scaleFactorPercent: packet.scaleFactorPercent,
-                frameIndex: packet.frameIndex,
-                presentationTimeMicros: packet.presentationTimeMicros
-            )
-            callback(frame)
-        }
-        guard decodeStatus == noErr else {
-            throw VideoCodecError.decodingFailed(decodeStatus)
-        }
+        return sampleBuffer
     }
 
     public func waitForAsynchronousFrames() {
@@ -150,7 +170,9 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
 
     // MARK: - Private
 
-    private func configureSessionLocked(codec: VideoCodecKind, parameterSetsBlob: Data) throws {
+    private func configureSessionLocked(
+        codec: VideoCodecKind, parameterSetsBlob: Data, dimensions: CMVideoDimensions?
+    ) throws {
         let sets = try Self.unpackParameterSets(parameterSetsBlob)
         guard !sets.isEmpty else { throw VideoCodecError.invalidParameterSets }
 
@@ -179,6 +201,13 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
         }
         guard status == noErr, let newFormat else {
             throw VideoCodecError.formatDescriptionFailed(status)
+        }
+
+        if let dimensions {
+            let actual = CMVideoFormatDescriptionGetDimensions(newFormat)
+            guard actual.width == dimensions.width, actual.height == dimensions.height else {
+                throw VideoCodecError.invalidParameterSets
+            }
         }
 
         let destAttrs: [CFString: Any] = [
@@ -223,10 +252,11 @@ public final class HardwareVideoDecoder: @unchecked Sendable {
             let lo = UInt16(blob[offset + 1])
             let len = Int((hi << 8) | lo)
             offset += 2
-            guard offset + len <= blob.endIndex else { throw VideoCodecError.invalidParameterSets }
+            guard len > 0, offset + len <= blob.endIndex else { throw VideoCodecError.invalidParameterSets }
             result.append(Data(blob[offset..<(offset + len)]))
             offset += len
         }
+        guard offset == blob.endIndex else { throw VideoCodecError.invalidParameterSets }
         return result
     }
 

@@ -493,6 +493,9 @@ struct SettingsView: View {
     private var permissionsPane: some View {
         VStack(alignment: .leading, spacing: 16) {
             incomingPermissions
+            SettingsCard(l10n("Optional microphone and camera")) {
+                HostInputDevicesView()
+            }
             HostSetupView()
         }
     }
@@ -502,7 +505,7 @@ struct SettingsView: View {
             if core.status?.hostPreferences != nil {
                 SettingsCard(l10n("Incoming session permissions")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(IncomingPermission.allCases, id: \.self) { permission in
+                        ForEach(IncomingPermission.allCases.filter { !$0.isInputDevice }, id: \.self) { permission in
                             HStack {
                                 Text(l10n(permission.title)).accessibilityHidden(true)
                                 Spacer(minLength: 16)

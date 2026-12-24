@@ -46,6 +46,8 @@ public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
             edition: .full,
             screenCapture: true,
             systemAudio: true,
+            microphone: VirtualMicrophone.isAvailable,
+            camera: VirtualCamera.isAvailable,
             remoteInput: perms.postEvents,
             adaptiveDisplay: virtualDisplayOK,
             hiDPI: virtualDisplayOK,
@@ -55,6 +57,13 @@ public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
             lockScreenOnDisconnect: LockScreenController.isLockScreenAvailable,
             physicalDisplayManagement: physicalDisableOK,
             cursorShapeSync: true
+        )
+    }
+
+    public func inputAvailability(checkMicrophone: Bool, checkCamera: Bool) -> HostInputAvailability {
+        HostInputAvailability(
+            microphone: checkMicrophone && VirtualMicrophone.isAvailable,
+            camera: checkCamera && VirtualCamera.isAvailable
         )
     }
 
@@ -80,6 +89,14 @@ public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
         return permissionState()
     }
 
+    public func openMicrophone() throws -> any HostMicrophoneSink {
+        try VirtualMicrophone()
+    }
+
+    public func openCamera() throws -> any HostCameraSink {
+        try VirtualCamera()
+    }
+
     public func injectInput(_ event: RemoteInputEvent) {
         inputInjector.inject(event)
     }
@@ -100,8 +117,8 @@ public final class FullHostRuntime: HostRuntime, @unchecked Sendable {
         LockScreenController.isScreenLocked()
     }
 
-    public func handleScreenLockChanged() async {
-        await captureEngine.showLockScreenDisplayIfNeeded()
+    public func reconcileCapture(locked: Bool, reportedDisplays: [DisplayDescriptor]) async throws -> Bool {
+        try await captureEngine.reconcileCapture(locked: locked, reportedDisplays: reportedDisplays)
     }
 
     public func setDeferredResizeHandler(_ handler: (@Sendable (ViewportResizeRequest) -> Void)?) {

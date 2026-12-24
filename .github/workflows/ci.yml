@@ -35,9 +35,15 @@ jobs:
       - name: Test release policy without signing or publishing
         if: matrix.check == 'Direct'
         run: python3 -B scripts/test-direct-release.py
-      - name: Build ScreenSwoop Direct
+      - name: Exercise the virtual microphone plug-in without installing it
         if: matrix.check == 'Direct'
-        run: CODESIGN_IDENTITY=- make build-direct
+        run: ./driver/test.sh
+      - name: Verify the embedded camera and optional enterprise installer
+        if: matrix.check == 'Direct'
+        run: |
+          ./driver/camera/test.sh
+          CAMERA_TEST_BUILD=1 CODESIGN_IDENTITY=- make installer-direct
+          ./scripts/test-installer.sh build/direct/ScreenSwoop.pkg
       - name: Check license copies in the package, relay and app
         if: matrix.check == 'Direct'
         run: |

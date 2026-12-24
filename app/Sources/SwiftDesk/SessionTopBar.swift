@@ -188,9 +188,32 @@ final class SessionTopBarController: ObservableObject {
     }
 }
 
+extension SessionMediaSharingState {
+    func controlSymbol(_ base: String) -> String {
+        switch self {
+        case .off: "\(base).slash"
+        case .authorizing, .waiting: base
+        case .capturing: "\(base).fill"
+        }
+    }
+
+    func controlActionKey(for device: String, shareKey: String) -> String {
+        switch self {
+        case .off: shareKey
+        case .authorizing: "\(device).cancel"
+        case .waiting, .capturing: "\(device).stop"
+        }
+    }
+
+    func controlStatusKey(for device: String) -> String {
+        self == .off ? "\(device).off" : statusKey(for: device)
+    }
+}
+
 struct SessionTopBar<PopoverContent: View>: View {
     @ObservedObject var controller: SessionTopBarController
     let hostTitle: String
+    let availableWidth: CGFloat
     let connectionHelp: String
     let isSessionReady: Bool
     let isFullScreen: Bool
@@ -199,6 +222,12 @@ struct SessionTopBar<PopoverContent: View>: View {
     let sessionAudioEnabled: Bool
     let audioTitle: String
     let audioHelp: String
+    let remoteMicrophoneAllowed: Bool
+    let microphoneSharing: SessionMediaSharingState
+    let onSetMicrophoneEnabled: (Bool) -> Void
+    let remoteCameraAllowed: Bool
+    let cameraSharing: SessionMediaSharingState
+    let onSetCameraEnabled: (Bool) -> Void
     let hasAlert: Bool
     @Binding var showsSessionControls: Bool
     let onToggleAudio: () -> Void
@@ -215,17 +244,31 @@ struct SessionTopBar<PopoverContent: View>: View {
         return isSessionReady ? .green : .secondary
     }
 
+    private var compact: Bool { availableWidth < 540 }
+
     var body: some View {
-        return Group {
+        Group {
             if controller.isVisible {
                 floatingPill
                     .padding(.top, 10)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, compact ? 6 : 12)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else {
-                edgeGrabber
-                    .transition(.opacity)
+                HStack(spacing: 0) {
+                    edgeGrabber
+                    if remoteMicrophoneAllowed {
+                        microphoneButton
+                            .background(.regularMaterial, in: Circle())
+                            .padding(.top, 3)
+                    }
+                    if remoteCameraAllowed {
+                        cameraButton
+                            .background(.regularMaterial, in: Circle())
+                            .padding(.top, 3)
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .fixedSize()
@@ -288,8 +331,51 @@ struct SessionTopBar<PopoverContent: View>: View {
         .help(l10n("Session Controls"))
     }
 
+    private var microphoneButton: some View {
+        mediaButton(
+            state: microphoneSharing,
+            device: "microphone",
+            symbol: "mic",
+            shareKey: "Share Microphone",
+            onSetEnabled: onSetMicrophoneEnabled
+        )
+    }
+
+    private var cameraButton: some View {
+        mediaButton(
+            state: cameraSharing,
+            device: "camera",
+            symbol: "video",
+            shareKey: "camera.share",
+            onSetEnabled: onSetCameraEnabled
+        )
+    }
+
+    private func mediaButton(
+        state: SessionMediaSharingState,
+        device: String,
+        symbol: String,
+        shareKey: String,
+        onSetEnabled: @escaping (Bool) -> Void
+    ) -> some View {
+        let label = l10n(state.controlActionKey(for: device, shareKey: shareKey))
+        let status = l10n(state.controlStatusKey(for: device))
+        let tint: Color = state.isCapturing ? .red : (state == .waiting ? .orange : .secondary)
+        return SessionBarIconButton(
+            systemImage: state.controlSymbol(symbol),
+            label: label,
+            help: "\(label)\n\(status)",
+            tint: tint,
+            isActive: state.isEnabled,
+            isDisabled: !isSessionReady && !state.isEnabled,
+            action: { onSetEnabled(!state.isEnabled) }
+        )
+        .accessibilityValue(status)
+        .accessibilityIdentifier("session.\(device).toggle")
+    }
+
     private var floatingPill: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: compact ? 2 : 4) {
             if !isFullScreen {
                 TrafficLightControls(
                     onClose: onCloseWindow,
@@ -314,6 +400,13 @@ struct SessionTopBar<PopoverContent: View>: View {
                 isDisabled: !isSessionReady || !remoteAudioAllowed,
                 action: onToggleAudio
             )
+
+            if remoteMicrophoneAllowed {
+                microphoneButton
+            }
+            if remoteCameraAllowed {
+                cameraButton
+            }
 
             SessionBarIconButton(
                 systemImage: hasAlert ? "exclamationmark.circle" : "slider.horizontal.3",
@@ -388,6 +481,20 @@ struct SessionTopBar<PopoverContent: View>: View {
             .padding(.horizontal, 2)
     }
 
+    private var hostTitleMaxWidth: CGFloat {
+        remoteMicrophoneAllowed || remoteCameraAllowed ? 124 : 160
+    }
+
+    @ViewBuilder
+    private var viewOnlyBadge: some View {
+        if compact {
+            Label(l10n("View Only"), systemImage: "eye")
+                .labelStyle(.iconOnly)
+        } else {
+            Label(l10n("View Only"), systemImage: "eye")
+        }
+    }
+
     private var hostBadge: some View {
         HStack(spacing: 6) {
             Circle()
@@ -397,9 +504,9 @@ struct SessionTopBar<PopoverContent: View>: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 160, alignment: .leading)
+                .frame(maxWidth: compact ? 40 : hostTitleMaxWidth, alignment: .leading)
             if !remoteInputAllowed {
-                Label(l10n("View Only"), systemImage: "eye")
+                viewOnlyBadge
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 6)

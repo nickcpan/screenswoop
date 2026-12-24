@@ -14,6 +14,16 @@ final class SessionTopBarTests: XCTestCase {
         XCTAssertEqual(controller.isVisible, visible)
     }
 
+    func testMediaControlUsesDistinctSymbolsAndActionsForSharingStates() {
+        let states: [SessionMediaSharingState] = [.off, .authorizing, .waiting, .capturing]
+        XCTAssertEqual(states.map { $0.controlSymbol("mic") }, ["mic.slash", "mic", "mic", "mic.fill"])
+        XCTAssertEqual(states.map { $0.controlSymbol("video") }, ["video.slash", "video", "video", "video.fill"])
+        XCTAssertEqual(states.map { $0.controlActionKey(for: "microphone", shareKey: "Share Microphone") },
+                       ["Share Microphone", "microphone.cancel", "microphone.stop", "microphone.stop"])
+        XCTAssertEqual(states.map { $0.controlStatusKey(for: "camera") },
+                       ["camera.off", "camera.starting", "camera.waiting", "camera.live"])
+    }
+
     func testHiddenTriggerZoneStaysCenteredAwayFromRemoteMenuCorners() {
         let width: CGFloat = 1440
         // Top-center triggers
@@ -117,6 +127,7 @@ final class SessionTopBarTests: XCTestCase {
         let bar = SessionTopBar(
             controller: controller,
             hostTitle: "Studio Mac",
+            availableWidth: 960,
             connectionHelp: "connected",
             isSessionReady: true,
             isFullScreen: false,
@@ -125,6 +136,12 @@ final class SessionTopBarTests: XCTestCase {
             sessionAudioEnabled: true,
             audioTitle: "Mute Audio",
             audioHelp: "Mute remote audio for this session",
+            remoteMicrophoneAllowed: false,
+            microphoneSharing: .off,
+            onSetMicrophoneEnabled: { _ in },
+            remoteCameraAllowed: false,
+            cameraSharing: .off,
+            onSetCameraEnabled: { _ in },
             hasAlert: false,
             showsSessionControls: .constant(false),
             onToggleAudio: {},
@@ -181,7 +198,7 @@ final class SessionTopBarTests: XCTestCase {
         let controller = SessionTopBarController()
         controller.revealNow()
 
-        let root = GeometryReader { _ in
+        let root = GeometryReader { geometry in
             RemoteDesktopView(
                 frames: frames,
                 cursors: cursors,
@@ -193,15 +210,22 @@ final class SessionTopBarTests: XCTestCase {
                 topBar: {
                     SessionTopBar(
                         controller: controller,
-                        hostTitle: "Studio Mac",
+                        hostTitle: "Studio Mac with a long hostname",
+                        availableWidth: geometry.size.width,
                         connectionHelp: "connected",
                         isSessionReady: true,
                         isFullScreen: false,
-                        remoteInputAllowed: true,
+                        remoteInputAllowed: false,
                         remoteAudioAllowed: true,
                         sessionAudioEnabled: true,
                         audioTitle: "Mute Audio",
                         audioHelp: "Mute remote audio for this session",
+                        remoteMicrophoneAllowed: true,
+                        microphoneSharing: .off,
+                        onSetMicrophoneEnabled: { _ in },
+                        remoteCameraAllowed: true,
+                        cameraSharing: .off,
+                        onSetCameraEnabled: { _ in },
                         hasAlert: false,
                         showsSessionControls: .constant(false),
                         onToggleAudio: {},
@@ -284,5 +308,12 @@ final class SessionTopBarTests: XCTestCase {
             container.topBarHost.hitTest(rightButtonPoint) === dragViews[0],
             "Drag handle must not cover the action buttons"
         )
+
+        window.setContentSize(NSSize(width: 380, height: 420))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        window.layoutIfNeeded()
+        XCTAssertEqual(container.bounds.width, 380, accuracy: 1)
+        XCTAssertLessThanOrEqual(container.topBarHost.frame.width, container.bounds.width,
+                                 "View-only status and both media controls must fit at the minimum window width")
     }
 }

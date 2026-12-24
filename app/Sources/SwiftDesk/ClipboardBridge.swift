@@ -373,7 +373,7 @@ enum ClipboardPolicy {
 }
 
 /// Coordinates native macOS `NSPasteboard` sync for the active remote session:
-/// - Focus-scoped outgoing sync (never snoops while ScreenSwoop is in the background)
+/// - Focus-scoped two-way sync for the active viewer window
 /// - Instant focus-in & `⌘V` paste-barrier flush (eliminates ⌘C → ⌘V race conditions)
 /// - Automatic password-manager (`ConcealedType` / `TransientType`) protection with one-click Send Once
 /// - File copy-paste initiation and live transfer progress / cancellation
@@ -382,7 +382,7 @@ final class ClipboardBridge: ObservableObject {
     @Published private(set) var notice: ClipboardNotice?
     @Published private(set) var fileProgress: ClipboardFileProgress?
 
-    private weak var core: CoreClient?
+    private weak var session: RemoteSession?
     private let pasteboard: NSPasteboard
     private var isSessionAttached = false
     private var isWindowFocused = false
@@ -397,8 +397,14 @@ final class ClipboardBridge: ObservableObject {
         self.lastObservedChangeCount = pasteboard.changeCount
     }
 
-    func attach(to core: CoreClient) {
-        self.core = core
+    func attach(to session: RemoteSession) {
+        if let previous = self.session, previous !== session {
+            let focused = isWindowFocused
+            detach()
+            isWindowFocused = focused
+        }
+        self.session = session
+        session.setClipboardFocused(isWindowFocused)
         filePasteNeedsUpload = true
         isSessionAttached = true
         // Capture current changeCount as baseline so connecting never clobbers the remote Mac's clipboard.
@@ -407,22 +413,23 @@ final class ClipboardBridge: ObservableObject {
         notice = nil
         fileProgress = nil
 
-        core.onRemoteClipboard = { [weak self] items in
+        session.onRemoteClipboard = { [weak self] items in
             self?.applyRemoteClipboard(items)
         }
-        core.onFileProgress = { [weak self] status in
+        session.onFileProgress = { [weak self] status in
             guard let self else { return }
             self.fileProgress = status.active ? status : nil
             self.filePasteNeedsUpload = status.isFailed || status.isCanceled
             if let error = status.error {
                 self.showNotice(.filePasteFailed(error), duration: .seconds(4))
-            } else if status.isFinished && self.lastObservedChangeCount == self.pasteboard.changeCount &&
+            } else if status.isFinished && self.session?.hasClipboardFocus == true &&
+                        self.lastObservedChangeCount == self.pasteboard.changeCount &&
                         self.pasteboard.data(forType: ClipboardPolicy.remoteFileOwnerType) == nil {
                 self.showNotice(.filesSent(count: status.fileCount), duration: .seconds(2))
             }
         }
-        core.onRemoteClipboardFiles = { [weak self] in
-            self?.handleRemoteFilesReady()
+        session.writeRemoteClipboardFiles = { [weak self] urls in
+            self?.applyRemoteFiles(urls) ?? false
         }
         reevaluateFocusPolling()
     }
@@ -434,10 +441,11 @@ final class ClipboardBridge: ObservableObject {
         focusPollTask = nil
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
-        core?.onRemoteClipboard = nil
-        core?.onRemoteClipboardFiles = nil
-        core?.onFileProgress = nil
-        core = nil
+        session?.setClipboardFocused(false)
+        session?.onRemoteClipboard = nil
+        session?.writeRemoteClipboardFiles = nil
+        session?.onFileProgress = nil
+        session = nil
         notice = nil
         fileProgress = nil
     }
@@ -445,6 +453,7 @@ final class ClipboardBridge: ObservableObject {
     func setWindowFocused(_ focused: Bool) {
         guard isWindowFocused != focused else { return }
         isWindowFocused = focused
+        session?.setClipboardFocused(focused)
         if focused {
             syncLocalIfChanged(force: false, allowSensitive: false)
         }
@@ -461,7 +470,7 @@ final class ClipboardBridge: ObservableObject {
     /// Consume the shortcut while the remote pasteboard is still being populated.
     @discardableResult
     func prepareForRemotePaste() -> Bool {
-        guard isSessionAttached, let core, core.sessionReady,
+        guard isSessionAttached, let core = session, core.hasClipboardFocus, core.sessionReady,
               core.clipboardMode.allowsOutgoing, core.remoteClipboardAllowed
         else { return false }
         if core.clipboardFileSyncEnabled && core.remoteFileTransferAllowed,
@@ -480,9 +489,8 @@ final class ClipboardBridge: ObservableObject {
     }
 
     func dropFiles(_ urls: [URL]) -> Bool {
-        guard let core, core.sessionReady, core.clipboardMode.allowsOutgoing,
-              core.clipboardFileSyncEnabled, core.remoteFileTransferAllowed, !urls.isEmpty else { return false }
-        return core.pushClipboardFiles(urls.map(\.path), paste: true)
+        guard isSessionAttached, let session else { return false }
+        return session.pushDroppedFiles(urls)
     }
 
     /// Explicit user action ("Send Local Clipboard Now" or "Send Once" for a protected secret).
@@ -493,7 +501,8 @@ final class ClipboardBridge: ObservableObject {
     /// Types the local plain-text clipboard as Unicode keystrokes on the remote Mac
     /// (works on lock screens, VMs, and paste-blocked password fields).
     func pasteLocalTextAsKeystrokes() {
-        guard let core, core.sessionReady, core.remoteInputAllowed else { return }
+        guard let core = session, core.hasClipboardFocus, core.sessionReady, core.remoteInputAllowed else { return }
+        guard !ClipboardPolicy.isRemoteOwned(typeNames: pasteboard.types?.map(\.rawValue) ?? []) else { return }
         guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return }
         let chunks = ClipboardPolicy.keystrokeChunks(for: text)
         guard !chunks.isEmpty else { return }
@@ -512,7 +521,7 @@ final class ClipboardBridge: ObservableObject {
 
     func cancelActiveFilePaste() {
         filePasteNeedsUpload = true
-        core?.cancelClipboardFilePaste()
+        session?.cancelClipboardFilePaste()
         fileProgress = nil
     }
 
@@ -522,7 +531,7 @@ final class ClipboardBridge: ObservableObject {
         focusPollTask?.cancel()
         focusPollTask = nil
         guard isSessionAttached, isWindowFocused,
-              let core, core.sessionReady, core.clipboardMode.allowsOutgoing
+              let core = session, core.hasClipboardFocus, core.sessionReady, core.clipboardMode.allowsOutgoing
         else { return }
         focusPollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -538,7 +547,8 @@ final class ClipboardBridge: ObservableObject {
         allowSensitive: Bool,
         showSentNotice: Bool = false
     ) {
-        guard isSessionAttached, let core, core.sessionReady, core.remoteInputAllowed else { return }
+        guard isSessionAttached, let core = session, core.hasClipboardFocus,
+              core.sessionReady, core.remoteInputAllowed else { return }
         guard force || core.clipboardMode.allowsOutgoing else { return }
 
         let currentChange = pasteboard.changeCount
@@ -578,7 +588,7 @@ final class ClipboardBridge: ObservableObject {
     }
 
     private func applyRemoteClipboard(_ items: [ClipboardWireItem]) {
-        guard isSessionAttached, let core,
+        guard isSessionAttached, let core = session, core.hasClipboardFocus, core.sessionReady,
               core.clipboardMode.allowsIncoming, core.remoteClipboardAllowed
         else { return }
         if ClipboardPolicy.write(items: items, to: pasteboard) {
@@ -589,14 +599,16 @@ final class ClipboardBridge: ObservableObject {
         }
     }
 
-    private func handleRemoteFilesReady() {
-        guard isSessionAttached, let core,
+    private func applyRemoteFiles(_ urls: [URL]) -> Bool {
+        guard isSessionAttached, let core = session, core.hasClipboardFocus, core.sessionReady,
               core.clipboardMode.allowsIncoming,
               core.clipboardFileSyncEnabled,
-              core.remoteFileTransferAllowed
-        else { return }
+              core.remoteFileTransferAllowed,
+              ClipboardPolicy.writeFiles(urls, to: pasteboard)
+        else { return false }
         lastObservedChangeCount = pasteboard.changeCount
         showNotice(.filesReady, duration: .seconds(3.5))
+        return true
     }
 
     private func showNotice(_ newNotice: ClipboardNotice, duration: Duration) {

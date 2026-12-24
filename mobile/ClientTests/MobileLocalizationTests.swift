@@ -38,6 +38,20 @@ final class MobileLocalizationTests: XCTestCase {
     func testLocalizedPreferencesAndSessionMessages() throws {
         let language = try XCTUnwrap(Bundle.main.preferredLocalizations.first)
         let table = try strings("Localizable", language: language)
+        XCTAssertEqual(String(localized: "Share Microphone"), table["Share Microphone"])
+        XCTAssertNotNil(try strings("InfoPlist", language: language)["NSMicrophoneUsageDescription"])
+        XCTAssertEqual(String(localized: "camera.share"), table["camera.share"])
+        let states: [SessionMediaSharingState] = [.off, .authorizing, .waiting, .capturing]
+        for device in ["camera", "microphone"] {
+            for state in states {
+                let key = state.statusKey(for: device)
+                XCTAssertEqual(String(localized: String.LocalizationValue(key)), try XCTUnwrap(table[key]))
+                let toolbarKey = state.controlStatusKey(for: device)
+                XCTAssertEqual(String(localized: String.LocalizationValue(toolbarKey)), try XCTUnwrap(table[toolbarKey]))
+            }
+        }
+        XCTAssertEqual(String(localized: "camera.stop"), table["camera.stop"])
+        XCTAssertNotNil(try strings("InfoPlist", language: language)["NSCameraUsageDescription"])
         XCTAssertEqual(MobileInputMode.trackpad.title, table["Mouse"])
         XCTAssertEqual(MobileAdaptiveResolution.moreSpace.shortLabel, table["Native"])
         XCTAssertEqual(MobileImageQuality.balanced.subtitle, table["Smooth & crisp"])

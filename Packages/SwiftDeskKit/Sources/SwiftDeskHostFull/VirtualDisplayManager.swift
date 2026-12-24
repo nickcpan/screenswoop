@@ -12,6 +12,7 @@ public enum VirtualDisplayError: Error, LocalizedError {
     case apiUnavailable
     case creationFailed
     case settingsRejected
+    case modeUnavailable
 
     public var errorDescription: String? {
         switch self {
@@ -21,6 +22,8 @@ public enum VirtualDisplayError: Error, LocalizedError {
             return "Failed to instantiate macOS virtual display."
         case .settingsRejected:
             return "macOS rejected the requested virtual display resolution."
+        case .modeUnavailable:
+            return "macOS could not activate the requested virtual display mode."
         }
     }
 }
@@ -47,6 +50,9 @@ public struct SavedPhysicalDisplay: Sendable, Equatable {
 /// a Retina virtual display in place so remote sessions match the viewer window's exact aspect ratio.
 public final class VirtualDisplayManager: @unchecked Sendable {
     private typealias CGSConfigureDisplayEnabledFn = @convention(c) (CGDisplayConfigRef?, CGDirectDisplayID, Bool) -> CGError
+
+    private static let maximumLogicalSide = 3840
+    private static let maximumPixelSide = 5120
 
     private static let configureDisplayEnabledFn: CGSConfigureDisplayEnabledFn? = {
         for path in [
@@ -83,6 +89,7 @@ public final class VirtualDisplayManager: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.swiftdesk.virtualdisplay")
     private var activeDisplay: NSObject?
     private var _activeDisplayID: CGDirectDisplayID?
+    private var configuredGeometry: VirtualDisplayGeometry?
     private var savedPhysicalDisplays: [SavedPhysicalDisplay] = []
     private var _physicalDisplaysDisabled = false
     private var terminateObserver: NSObjectProtocol?
@@ -120,16 +127,17 @@ public final class VirtualDisplayManager: @unchecked Sendable {
 
     /// Creates a virtual display if none is active, or resizes the active virtual display in place
     /// so desktop windows and ScreenCaptureKit subscriptions remain stable.
+    /// Returns the configured geometry, which must be verified against the active display mode.
     public func ensureDisplay(
         widthPoints: Int,
         heightPoints: Int,
         scaleFactor: Double
     ) throws -> VirtualDisplayGeometry {
-        let clampedScale = scaleFactor >= 1.5 ? 2.0 : 1.0
-        let logicalW = max(640, min(widthPoints & ~1, 3840))
-        let logicalH = max(480, min(heightPoints & ~1, 2160))
-        let pixelW = Int(Double(logicalW) * clampedScale)
-        let pixelH = Int(Double(logicalH) * clampedScale)
+        let (logicalW, logicalH, scale) = Self.requestedModeSize(
+            widthPoints: widthPoints,
+            heightPoints: heightPoints,
+            scaleFactor: scaleFactor
+        )
 
         guard let descriptorClass = NSClassFromString("CGVirtualDisplayDescriptor") as? NSObject.Type,
               let displayClass = NSClassFromString("CGVirtualDisplay") as? NSObject.Type,
@@ -150,8 +158,8 @@ public final class VirtualDisplayManager: @unchecked Sendable {
             descriptor.setValue(NSNumber(value: 0x5344), forKey: "vendorID")
             descriptor.setValue(NSNumber(value: 0x0001), forKey: "productID")
             descriptor.setValue(NSNumber(value: 0x0001), forKey: "serialNum")
-            descriptor.setValue(NSNumber(value: UInt32(5120)), forKey: "maxPixelsWide")
-            descriptor.setValue(NSNumber(value: UInt32(2880)), forKey: "maxPixelsHigh")
+            descriptor.setValue(NSNumber(value: UInt32(Self.maximumPixelSide)), forKey: "maxPixelsWide")
+            descriptor.setValue(NSNumber(value: UInt32(Self.maximumPixelSide)), forKey: "maxPixelsHigh")
             descriptor.setValue(NSValue(size: NSSize(width: 600, height: 340)), forKey: "sizeInMillimeters")
             descriptor.setValue(queue, forKey: "queue")
 
@@ -174,10 +182,11 @@ public final class VirtualDisplayManager: @unchecked Sendable {
         }
 
         let settings = settingsClass.init()
-        settings.setValue(NSNumber(value: clampedScale > 1.0 ? 1 : 0), forKey: "hiDPI")
+        settings.setValue(NSNumber(value: scale == 2 ? 1 : 0), forKey: "hiDPI")
         settings.setValue([mode], forKey: "modes")
 
         let applySel = NSSelectorFromString("applySettings:")
+        configuredGeometry = nil
         guard display.responds(to: applySel),
               Self.applySettings(display, selector: applySel, settings: settings) else {
             throw VirtualDisplayError.settingsRejected
@@ -189,14 +198,111 @@ public final class VirtualDisplayManager: @unchecked Sendable {
         }
         _activeDisplayID = idVal
 
-        return VirtualDisplayGeometry(
+        let geometry = VirtualDisplayGeometry(
             displayID: idVal,
             logicalWidth: logicalW,
             logicalHeight: logicalH,
-            pixelWidth: pixelW,
-            pixelHeight: pixelH,
-            scaleFactor: clampedScale
+            pixelWidth: logicalW * scale,
+            pixelHeight: logicalH * scale,
+            scaleFactor: Double(scale)
         )
+        configuredGeometry = geometry
+        return geometry
+    }
+
+    static func requestedModeSize(
+        widthPoints: Int,
+        heightPoints: Int,
+        scaleFactor: Double
+    ) -> (width: Int, height: Int, scale: Int) {
+        let (width, height) = PublicScreenCaptureSource.clampCaptureSize(
+            width: max(640, widthPoints),
+            height: max(480, heightPoints),
+            maxLongestSide: maximumLogicalSide
+        )
+        // Keep the requested desktop size when its Retina backing store would exceed the descriptor.
+        let scale = scaleFactor >= 1.5 && max(width, height) <= maximumPixelSide / 2 ? 2 : 1
+        return (width, height, scale)
+    }
+
+    private static func geometry(of mode: CGDisplayMode, id: CGDirectDisplayID) -> VirtualDisplayGeometry {
+        VirtualDisplayGeometry(
+            displayID: id,
+            logicalWidth: mode.width,
+            logicalHeight: mode.height,
+            pixelWidth: mode.pixelWidth,
+            pixelHeight: mode.pixelHeight,
+            scaleFactor: Double(mode.pixelWidth) / Double(max(1, mode.width))
+        )
+    }
+
+    /// A delayed display reconfiguration may replace a verified mode without changing its ID.
+    func modeNeedingCorrection(for id: CGDirectDisplayID?) -> VirtualDisplayGeometry? {
+        guard let id, let requested = lock.withLock({ configuredGeometry }), requested.displayID == id,
+              let current = CGDisplayCopyDisplayMode(id), Self.geometry(of: current, id: id) != requested
+        else { return nil }
+        return requested
+    }
+
+    /// WindowServer may replace the preferred mode when the virtual display becomes primary.
+    func verifyMode(_ requested: VirtualDisplayGeometry) async throws -> VirtualDisplayGeometry {
+        let id = requested.displayID
+        let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
+        return try await Self.waitForMode {
+            try self.lock.withLock {
+                guard self.configuredGeometry == requested else {
+                    throw VirtualDisplayError.modeUnavailable
+                }
+                guard CGDisplayIsOnline(id) != 0, CGDisplayIsActive(id) != 0 else { return nil }
+                return try Self.readOrCorrectMode(
+                    requested,
+                    current: { CGDisplayCopyDisplayMode(id) },
+                    available: { CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? [] },
+                    geometry: { Self.geometry(of: $0, id: id) },
+                    select: { mode in
+                        guard CGDisplayIsInMirrorSet(id) == 0 else { return false }
+                        return CGDisplaySetDisplayMode(id, mode, nil) == .success
+                    }
+                )
+            }
+        }
+    }
+
+    static func readOrCorrectMode<Mode>(
+        _ requested: VirtualDisplayGeometry,
+        current: () -> Mode?,
+        available: () -> [Mode],
+        geometry: (Mode) -> VirtualDisplayGeometry,
+        select: (Mode) -> Bool
+    ) throws -> VirtualDisplayGeometry? {
+        if let current = current().map(geometry), current == requested {
+            return current
+        }
+        for mode in available() where geometry(mode) == requested {
+            try Task.checkCancellation()
+            if select(mode) { break }
+        }
+        // Let the next read confirm the actual active mode, regardless of the setter's result.
+        return nil
+    }
+
+    static func waitForMode(
+        attempts: Int = 12,
+        pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(60)) },
+        sample: () throws -> VirtualDisplayGeometry?
+    ) async throws -> VirtualDisplayGeometry {
+        var previous: VirtualDisplayGeometry?
+        for attempt in 0..<attempts {
+            if attempt > 0 { try await pause() }
+            try Task.checkCancellation()
+            let current = try sample()
+            if let current, current == previous {
+                try Task.checkCancellation()
+                return current
+            }
+            previous = current
+        }
+        throw VirtualDisplayError.modeUnavailable
     }
 
     var physicalMainID: CGDirectDisplayID? {
@@ -314,6 +420,7 @@ public final class VirtualDisplayManager: @unchecked Sendable {
         lock.lock()
         activeDisplay = nil
         _activeDisplayID = nil
+        configuredGeometry = nil
         lock.unlock()
     }
 
