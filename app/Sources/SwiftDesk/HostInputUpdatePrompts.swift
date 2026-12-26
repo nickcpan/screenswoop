@@ -7,8 +7,8 @@ import SwiftUI
 /// The main window owns update prompts, even when the user never visits the
 /// input settings. The host retains progress across closing/reopening it.
 struct HostInputUpdatePrompts: ViewModifier {
+    let isMainWindowKey: () -> Bool
     @EnvironmentObject private var core: CoreClient
-    @EnvironmentObject private var chrome: WindowChromeState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openSettings) private var openSettings
     @Environment(\.l10n) private var l10n
@@ -36,7 +36,7 @@ struct HostInputUpdatePrompts: ViewModifier {
                 guard canCheck else { return }
                 var resuming = true
                 while !Task.isCancelled {
-                    if chrome.window?.isKeyWindow == true {
+                    if isMainWindowKey() {
                         if updatingMicrophone, core.hostInputSetupPhase(.microphone)?.isPending != true {
                             updatingMicrophone = false
                             if case .failed(let reason) = core.hostInputSetupPhase(.microphone) {

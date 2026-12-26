@@ -31,7 +31,6 @@ struct ScreenSwoopStoreApp: App {
         ScreenSwoopMainScenes(
             appDelegate: appDelegate,
             core: appState.core,
-            windowChrome: appState.windowChrome,
             hosts: appState.hosts,
             access: appState.access
         )
