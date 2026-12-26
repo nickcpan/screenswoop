@@ -152,7 +152,6 @@ public final class WindowChromeState: ObservableObject {
 public struct ScreenSwoopMainScenes: Scene {
     @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.system
     @ObservedObject private var core: CoreClient
-    @ObservedObject private var windowChrome: WindowChromeState
     @ObservedObject private var hosts: SavedHosts
     @ObservedObject private var access: HostAccess
     private let appDelegate: ScreenSwoopAppDelegate
@@ -161,14 +160,12 @@ public struct ScreenSwoopMainScenes: Scene {
     public init(
         appDelegate: ScreenSwoopAppDelegate,
         core: CoreClient,
-        windowChrome: WindowChromeState,
         hosts: SavedHosts,
         access: HostAccess,
         aboutAccessory: AnyView? = nil
     ) {
         self.appDelegate = appDelegate
         self.core = core
-        self.windowChrome = windowChrome
         self.hosts = hosts
         self.access = access
         self.aboutAccessory = aboutAccessory
@@ -178,18 +175,18 @@ public struct ScreenSwoopMainScenes: Scene {
         let name = Localization(language)("ScreenSwoop")
         Window(name, id: "main") {
             ContentView()
+                .modifier(HostInputUpdatePrompts(isMainWindowKey: { appDelegate.mainWindow?.isKeyWindow == true }))
                 .environmentObject(core)
                 .environmentObject(hosts)
                 .environmentObject(access)
-                .environmentObject(windowChrome)
                 .environmentObject(appDelegate.remoteWindows)
                 .tint(DeskStyle.accent)
-                .background(MainWindowBridge(appDelegate: appDelegate, windowChrome: windowChrome))
+                .background(MainWindowBridge(appDelegate: appDelegate))
                 .appLocalized()
         }
         .defaultSize(width: 1040, height: 760)
         .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
 
         MenuBarExtra {
             MenuBarContent(core: core, access: access, remoteWindows: appDelegate.remoteWindows, appDelegate: appDelegate)
@@ -211,7 +208,6 @@ public struct ScreenSwoopMainScenes: Scene {
 @MainActor
 public final class ScreenSwoopAppState: ObservableObject {
     public let core: CoreClient
-    public let windowChrome: WindowChromeState
     public let hosts: SavedHosts
     public let access: HostAccess
 
@@ -222,7 +218,6 @@ public final class ScreenSwoopAppState: ObservableObject {
             CoreClient.shared.usePreviewStatus()
         }
         self.core = CoreClient.shared
-        self.windowChrome = WindowChromeState()
         self.hosts = isScreenshot ? SavedHosts(preview: []) : SavedHosts(
             preferences: AppDistribution.current.sharedPreferences ?? ClientPreferences(local: .standard),
             directory: AppDistribution.current.sharedIdentityDirectoryURL
@@ -370,13 +365,11 @@ private struct MenuBarContent: View {
 
 private struct MainWindowBridge: NSViewRepresentable {
     let appDelegate: ScreenSwoopAppDelegate
-    let windowChrome: WindowChromeState
     @Environment(\.openWindow) private var openWindow
 
     func makeNSView(context: Context) -> WindowObserver {
         let view = WindowObserver()
         view.appDelegate = appDelegate
-        view.windowChrome = windowChrome
         return view
     }
 
@@ -386,13 +379,12 @@ private struct MainWindowBridge: NSViewRepresentable {
 
     final class WindowObserver: NSView {
         weak var appDelegate: ScreenSwoopAppDelegate?
-        weak var windowChrome: WindowChromeState?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
+            window.isMovableByWindowBackground = true
             appDelegate?.mainWindow = window
-            windowChrome?.window = window
         }
     }
 }

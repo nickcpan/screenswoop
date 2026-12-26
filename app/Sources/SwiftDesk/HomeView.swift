@@ -94,7 +94,6 @@ struct HomeView: View {
         HStack(spacing: 0) {
             if hasEmbeddedHost {
                 sidebar
-                Divider()
             }
             GeometryReader { geometry in
                 ScrollView {
@@ -174,6 +173,7 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
+            .ignoresSafeArea(.container, edges: hasEmbeddedHost ? .top : [])
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .font(DeskStyle.body)
