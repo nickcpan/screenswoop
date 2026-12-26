@@ -9,7 +9,6 @@ struct ContentView: View {
     @EnvironmentObject private var hosts: SavedHosts
     @EnvironmentObject private var access: HostAccess
     @EnvironmentObject private var remoteWindows: RemoteWindows
-    @Environment(\.l10n) private var l10n
     @AppStorage("homePage") private var homePage = HomePage.connect
     @AppStorage(OnboardingPolicy.storageKey) private var onboardingCompleted = false
     @AppStorage("peerID") private var previousPeerID = ""
@@ -44,16 +43,6 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 800, minHeight: 560)
-        .toolbar {
-            if !showsWelcome {
-                ToolbarItem(placement: .principal) {
-                    let page = homePage.available(hasEmbeddedHost: core.profile.product.hasEmbeddedHost)
-                    Text(l10n(page == .connect ? "Connect" : "Share This Mac"))
-                        .font(DeskStyle.body.weight(.medium)).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .modifier(HostInputUpdatePrompts())
         .onAppear {
             if peerID.isEmpty { peerID = previousPeerID }
             if let host = hosts.host(for: peerID) { forceRelay = host.forceRelay }
