@@ -1,14 +1,45 @@
-# 随屏 ScreenSwoop · 用 iPad、iPhone 或另一台 Mac 远程控制 Mac
+# 随屏 ScreenSwoop · Mac 远程桌面
 
-[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.3）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [设置被控 Mac](#设置被控-mac) · [最新版本](https://github.com/nickcpan/screenswoop/releases/latest)
+[English](README.md) · **[下载 Mac 版 ScreenSwoop Direct（v0.0.3）](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [构建 iPhone / iPad 预览版](mobile/README.md#build-the-preview) · [设置被控 Mac](#设置被控-mac)
 
-**随屏（ScreenSwoop）是一款苹果原生远程桌面应用，可以用 iPad、iPhone 或另一台 Mac 远程控制 Mac。** 在家可以通过局域网直连，出门后可以用 VPN 或自建中继服务器。源码公开，支持自行审阅、编译和部署。
+随屏是一款苹果原生远程桌面应用，可以用 iPhone、iPad 或另一台 Mac 控制 Mac。Mac 桌面能跟着手里的屏幕转向，远端应用也能用上你身边的麦克风和摄像头。源码公开，可自行编译。局域网、VPN 和自建中继连接都无需订阅。
 
-**iPad 转个方向，Mac 桌面也跟着变。** 竖屏读文档，横过来多看几列表格。开启「适应窗口」后，旋转 iPad 或在另一台 Mac 上调整窗口大小，远程桌面都会自动适应新的尺寸。
+## 转动屏幕，Mac 桌面跟着变
+
+读网页读到一半，把 iPhone 横过来，浏览器仍停在同一页，旁边还能放下另一个窗口。「适应窗口」会在支持此功能的 Mac 上创建虚拟显示器，让桌面的分辨率跟随手里屏幕的宽高变化。
 
 <p align="center">
-  <img src="docs/images/screenswoop-mac-zh-CN.png" width="620" alt="随屏 macOS 版的快速连接和已保存的 Mac 列表，可通过局域网 IP 地址或设备 ID 连接">
+  <img src="docs/images/fit-iphone-rotation.gif" width="780" alt="iPhone 从竖屏转到横屏，远端 Mac 桌面随之变宽，浏览器旁露出了另一个窗口">
 </p>
+
+**同一页内容，在 iPad 上是什么样？** 竖屏时，浏览器几乎占满桌面。横屏后，可以一边看网页，一边在访达里找文件。点开截图可查看大图，也可以[观看 iPad 旋转过程](docs/images/fit-ipad-rotation.gif)。
+
+<p align="center">
+  <a href="docs/images/fit-ipad-portrait.webp"><img src="docs/images/fit-ipad-portrait.webp" width="28%" alt="iPad 竖屏，Mac 浏览器以窄长窗口显示项目说明"></a>
+  <a href="docs/images/fit-ipad-landscape.webp"><img src="docs/images/fit-ipad-landscape.webp" width="66%" alt="iPad 横屏，左侧是访达，右侧浏览器仍显示同一份项目说明"></a>
+</p>
+
+在支持的 Mac 上，「适应窗口」默认开启。在「会话控制」里可以调大文字，或切回 Mac 的实体显示器。用另一台 Mac 连接时，拖动会话窗口边缘，远程桌面也会跟着调整。[查看 iPhone 上的显示设置](docs/images/fit-iphone-controls.webp)
+
+## 在被控 Mac 的应用中使用本机麦克风或摄像头
+
+用 iPad 连回 Mac 开会时，可以对着 iPad 讲话，也可以切到后置摄像头，把桌上的东西拍给对方看。iPhone 或另一台 Mac 也能为远端应用提供麦克风和摄像头。
+
+1. 在被控 Mac 上，将 **ScreenSwoop Direct** 拖入「应用程序」。在「设置 → 权限」中按需开启「客户端麦克风」或「客户端摄像头」，然后按提示安装麦克风驱动或批准摄像头扩展。
+2. 在控制端的会话工具栏点按麦克风或摄像头，即可共享。每次连接时两项都默认关闭。
+3. 在远端 Mac 应用的输入菜单里选择 **ScreenSwoop Microphone** 和 **ScreenSwoop Camera**。也可以打开 QuickTime Player 的「文件 → 新建影片录制」试用两者。远端应用读取对应输入时，控制端才开始采集。最后一个应用停止读取后，采集随之暂停。
+
+两端请使用匹配的版本。摄像头使用 H.264，最高支持 720p、每秒 30 帧。[麦克风设置](docs/connecting.md#share-your-microphone) · [摄像头设置](docs/connecting.md#share-your-camera)
+
+<details>
+<summary>查看安装、权限和停用说明</summary>
+
+- 控制端无需安装驱动。被控 Mac 安装或移除麦克风驱动时会短暂中断系统音频，请先结束通话和录音。
+- 摄像头扩展需要在系统设置里批准。macOS 15 及以上版本在「相机扩展」中操作，macOS 14 在「隐私与安全性」中操作。本地开发构建还需要[配置签名和描述文件](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization)。
+- 被控端的权限变更对当前连接即时生效。控制端工具栏中的斜线表示共享已关闭，橙色轮廓表示等候远端应用读取，红色实心图标表示正在采集。打开预览或麦克风电平表也会触发采集。
+- 可以在会话工具栏随时停止共享。断开连接、被控 Mac 锁屏或移动端进入后台时也会停止共享。要移除驱动或停用扩展，请打开被控 Mac「设置 → 权限」中对应设备旁的「…」菜单。
+
+</details>
 
 ## 用随屏可以做什么？
 
@@ -31,26 +62,13 @@
 2. 打开「允许传入连接」，保持「IP 直连」开启。记下「局域网连接」下的 IP 地址和页面上的临时密码。如果已设置无人值守访问，请使用固定连接密码。
 3. **在 iPad、iPhone 或另一台 Mac 上**打开随屏，输入刚才的 IP 地址和连接密码，选择「连接」。
 
+<p align="center">
+  <img src="docs/images/screenswoop-mac-zh-CN.png" width="620" alt="随屏 macOS 版的快速连接和已保存的 Mac 列表，可通过局域网 IP 地址或设备 ID 连接">
+</p>
+
 在 Mac 上，每台被控 Mac 都有独立的会话窗口，可以同时连接多台 Mac。再次连接已保存的 Mac 时，随屏会恢复上次的窗口大小和位置。
 
 [更多连接方式和常见故障](docs/connecting.md) · [iPad 和 iPhone 手势说明](mobile/README.md#connect-to-a-mac)
-
-## 在被控 Mac 的应用中使用本机麦克风或摄像头
-
-只用于控制其他设备的 Mac、iPad 和 iPhone 无需安装驱动。在被控 Mac 上打开 DMG，将随屏直装版拖入「应用程序」。应用内含摄像头扩展和可选的麦克风安装器。两项权限默认关闭。
-
-1. **麦克风**。在被控 Mac 的「设置 → 权限」中开启「客户端麦克风」。如需安装，请先结束通话和录音，再打开安装器。安装会短暂中断所有用户的音频。完成并关闭安装器后，随屏会在设备就绪时自动开启此权限。
-2. **摄像头**。开启「客户端摄像头」，随屏会按需请求激活或更新内置摄像头扩展。如需批准，请在系统设置的「相机扩展」（macOS 14 为「隐私与安全性」）中允许 ScreenSwoop Camera。本地开发构建需配置[签名和描述文件](docs/build-and-release.md#2-screenswoop-direct-developer-id--notarization)才能包含该扩展。
-3. **控制端**。被控 Mac 的这两项权限会即时生效，无需重新连接。在 Mac、iPhone 或 iPad 的会话工具栏中，点击麦克风或摄像头按钮即可开启共享，首次使用时按系统提示授权。带斜线表示关闭，橙色轮廓表示等待，红色实心图标表示正在采集。
-4. **被控 Mac 的应用**。将音频或视频输入选为 **ScreenSwoop Microphone** 或 **ScreenSwoop Camera**。随屏不会更改默认输入设备。
-
-请同时更新控制端和被控端。摄像头共享使用 H.264，最高支持 720p、每秒 30 帧。在 Mac 的会话控制面板中可选择麦克风和摄像头。iPhone 和 iPad 支持前后摄像头切换，采集音频时还可选择系统提供的麦克风输入。
-
-要移除麦克风或停用摄像头扩展，请打开被控 Mac「设置 → 权限」中对应设备旁的「…」菜单。移除麦克风会短暂中断系统音频。
-
-每次连接默认关闭共享。开启后，只有被控 Mac 上的应用读取对应的虚拟设备时，控制端才会打开本机麦克风或摄像头并发送音视频。最后一个应用停止读取后，控制端会关闭相应设备并进入等待状态。打开预览或麦克风电平表也可能触发采集。
-
-点击工具栏中的相应图标即可停止共享，之后应用再打开设备也不会自动恢复。断开连接、被控 Mac 锁屏或移动端进入后台时也会停止共享。
 
 ## 常见问题
 
@@ -72,7 +90,7 @@
 
 ### 能看到 Mac 显示器上原来的画面吗？
 
-可以。在会话的显示器菜单里选择实体显示器即可。如果希望远程桌面跟随窗口大小或 iPad 横竖屏变化，在支持此功能的 Mac 上切回「适应窗口」。
+可以。在会话的显示器菜单里选择实体显示器即可。如果希望远程桌面跟随窗口大小或 iPhone、iPad 的横竖屏变化，在支持此功能的 Mac 上切回「适应窗口」。
 
 ## 源码与许可
 

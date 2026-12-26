@@ -1,14 +1,35 @@
 # ScreenSwoop · Remote desktop for Mac, iPad and iPhone
 
-[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.3)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [Set up your Mac](#screenswoop-host) · [Latest release](https://github.com/nickcpan/screenswoop/releases/latest)
+[简体中文](README.zh-CN.md) · **[Download ScreenSwoop Direct for Mac (v0.0.3)](https://github.com/nickcpan/screenswoop/releases/download/v0.0.3/ScreenSwoop-0.0.3.dmg)** · [Build the iPhone and iPad preview](mobile/README.md#build-the-preview) · [Set up your Mac](#screenswoop-host)
 
-**ScreenSwoop (随屏) lets you control a Mac from an iPad, iPhone or another Mac.** This native remote desktop app works over your local network, a VPN or your own relay. You can inspect the source, build the app yourself and connect without a ScreenSwoop subscription.
+ScreenSwoop is a native remote desktop app for controlling a Mac from an iPhone, iPad or another Mac. The desktop can fit the screen you’re holding, and apps on the remote Mac can use the microphone and camera on the device in front of you. You can build it from source and connect over your local network, a VPN or your own relay without a subscription.
 
-**Your Mac desktop fits the screen in your hands.** Read a document in portrait, then turn your iPad sideways to see more columns in a spreadsheet. **Fit to Window** resizes the remote desktop as you rotate your iPad or resize a window on another Mac.
+## A Mac desktop that fits your screen
+
+On supported Macs, **Fit to Window** creates a virtual display that matches your screen. Turn your iPhone sideways while reading and the Mac desktop widens. In the recording below, the browser stays on the same page as a second window comes into view beside it.
 
 <p align="center">
-  <img src="docs/images/screenswoop-mac.png" width="620" alt="ScreenSwoop on macOS showing Quick connect and saved Macs reachable by local IP address or device ID">
+  <img src="docs/images/fit-iphone-rotation.gif" width="780" alt="An iPhone turns from portrait to landscape. The remote Mac desktop widens, revealing a second window beside the browser.">
 </p>
+
+**The same page on iPad.** In portrait, the browser takes up most of the desktop. In landscape, Finder and the browser share the screen. Open either screenshot for a closer look, or [watch the iPad rotate](docs/images/fit-ipad-rotation.gif).
+
+<p align="center">
+  <a href="docs/images/fit-ipad-portrait.webp"><img src="docs/images/fit-ipad-portrait.webp" width="28%" alt="iPad in portrait with the project README open in a tall Mac browser window"></a>
+  <a href="docs/images/fit-ipad-landscape.webp"><img src="docs/images/fit-ipad-landscape.webp" width="66%" alt="iPad in landscape with Finder on the left and the same project README on the right"></a>
+</p>
+
+Fit to Window is on by default on supported Macs. In **Session Controls**, you can adjust the text size or switch to a physical Mac display. When connecting from another Mac, Fit to Window follows the size of the session window. [See the iPhone display controls](docs/images/fit-iphone-controls.webp)
+
+## Use your microphone or camera in a remote Mac app
+
+Take a video call in an app on your remote Mac using the microphone and camera on the iPhone, iPad or Mac in front of you. On iPhone and iPad, you can switch to the rear camera to show someone what you’re working on.
+
+1. On the shared Mac, install **ScreenSwoop Direct** in **Applications**. In **Settings → Permissions**, enable **Client microphone** or **Client camera**. Direct includes an optional microphone driver and a camera extension. Follow the setup prompts for the input you want.
+2. On the controlling device, tap the microphone or camera in the session toolbar to share it. Each connection starts with both off.
+3. In the remote Mac app’s input menus, choose **ScreenSwoop Microphone** and **ScreenSwoop Camera**. You can try both in **QuickTime Player → File → New Movie Recording**. Capture starts when an app opens the input and pauses when the last app releases it.
+
+Use matching builds on both devices. Camera forwarding supports 720p H.264 at up to 30 fps. [Microphone setup](docs/connecting.md#share-your-microphone) · [Camera setup](docs/connecting.md#share-your-camera)
 
 ## What you can do with ScreenSwoop
 
@@ -31,19 +52,13 @@ For your first connection, put both devices on the same Wi-Fi network.
 2. Turn on **Allow incoming connections** and keep **Direct IP Access** enabled. Note the IP address under **Local network** and the temporary password. If you’ve configured unattended access, use your permanent connection password.
 3. **On your iPad, iPhone or other Mac**, enter that IP address and connection password in ScreenSwoop, then choose **Connect**.
 
+<p align="center">
+  <img src="docs/images/screenswoop-mac.png" width="620" alt="ScreenSwoop on macOS showing Quick connect and saved Macs reachable by local IP address or device ID">
+</p>
+
 On macOS, each remote Mac opens in its own window. You can [work with several Macs at once](docs/connecting.md#work-with-several-macs) and reconnect to a saved Mac at its last window size.
 
 [More connection options and troubleshooting](docs/connecting.md) · [iPad and iPhone gestures](mobile/README.md#connect-to-a-mac)
-
-## Use your microphone or camera in a remote Mac app
-
-A Mac, iPad or iPhone used only to control another device needs no drivers. On the Mac you want to share, drag ScreenSwoop Direct from the DMG to **Applications**. Direct includes the camera extension and an optional microphone installer. Both permissions start off.
-
-On the shared Mac, turn on [Client microphone](docs/connecting.md#share-your-microphone) or [Client camera](docs/connecting.md#share-your-camera) and follow any setup prompts. The corresponding button appears in the controller’s toolbar as soon as the device is ready, even during an existing session. Click or tap it to start sharing, then select **ScreenSwoop Microphone** or **ScreenSwoop Camera** in the remote app. Each connection starts with both off.
-
-Use matching builds on the controller and shared Mac. Camera sharing now uses 720p H.264 at up to 30 fps. Choose your devices in **Session Controls** or flip between front and back cameras on iPhone or iPad. To remove the microphone driver or deactivate the camera extension, open the device’s **…** menu in **Settings → Permissions** on the shared Mac.
-
-While sharing is on, the controller opens each physical device and sends its media only while a remote app reads the corresponding virtual input. Closing the last reader pauses capture. Opening a preview or an input level meter can start it again. Use the toolbar button to stop sharing for the session.
 
 ## Frequently asked questions
 
@@ -65,7 +80,7 @@ ScreenSwoop runs on **macOS 14 or later**, **iPadOS 17 or later** and **iOS 17 o
 
 ### Can I see the Mac’s actual display instead?
 
-Yes. Choose a physical display from the session’s display menu. Switch back to **Fit to Window** on a supported Mac when you want the desktop to follow your window size or iPad orientation.
+Yes. Choose a physical display from the session’s display menu. Switch back to **Fit to Window** on a supported Mac when you want the desktop to follow your window size or the orientation of your iPhone or iPad.
 
 ## Source code and licensing
 
