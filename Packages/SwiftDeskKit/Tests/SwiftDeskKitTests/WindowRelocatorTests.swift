@@ -69,5 +69,28 @@ final class WindowRelocatorTests: XCTestCase {
         XCTAssertEqual(WindowRelocator.fittedOrigin(origin, size: CGSize(width: 1200, height: 800), usable: usable),
                        usable.origin)
     }
+
+    func testDisconnectRestoresWindowOnPortraitMonitorAfterMainMonitorWakes() {
+        let portrait = CGRect(x: 0, y: 0, width: 1152, height: 2048)
+        let frame = CGRect(x: 120, y: 420, width: 800, height: 700)
+        let secondary = CGRect(x: 3008, y: -372, width: 1440, height: 2560)
+        XCTAssertEqual(WindowRelocator.restoredFrame(frame, from: portrait, to: secondary),
+                       CGRect(x: 3128, y: 48, width: 800, height: 700))
+        XCTAssertEqual(WindowRelocator.restoredFrame(frame, from: portrait, to: portrait), frame)
+    }
+
+    func testWindowPlacementWaitsForMainDisplayHandoverAndHonorsCancellation() async {
+        let main = CGRect(x: 0, y: 0, width: 1844, height: 1152)
+        var polls = 0
+        let ready = await WindowRelocator.waitForPromotion(sample: {
+            polls += 1
+            return polls == 5 ? main : nil
+        }, pause: {})
+        XCTAssertEqual(ready, main)
+        XCTAssertEqual(polls, 5)
+
+        let cancelled = await WindowRelocator.waitForPromotion(sample: { nil }, pause: { throw CancellationError() })
+        XCTAssertNil(cancelled)
+    }
 }
 #endif

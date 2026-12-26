@@ -36,22 +36,49 @@ final class CaptureRecoveryTests: XCTestCase {
         XCTAssertFalse(PublicScreenCaptureSource.isStopStatus(99))
     }
 
+    func testInitialFitRebindsRequestedLandscapeModeWhenWakeStopsThePhysicalStream() async throws {
+        let mode = VirtualDisplayGeometry(displayID: 23, logicalWidth: 1844, logicalHeight: 1152,
+                                          pixelWidth: 3688, pixelHeight: 2304, scaleFactor: 2)
+        var usingPhysicalStream = true
+        var bindCount = 0
+        try await ScreenCaptureEngine.bindVirtualDisplay(mode, startStream: { id, waitForDisplay, expected in
+            bindCount += 1
+            XCTAssertEqual(id, mode.displayID)
+            XCTAssertTrue(waitForDisplay)
+            XCTAssertEqual(expected, mode)
+            if usingPhysicalStream { throw SCStreamError(.noCaptureSource) }
+        }, stopStream: {
+            XCTAssertTrue(usingPhysicalStream)
+            usingPhysicalStream = false
+        })
+        XCTAssertEqual(bindCount, 2)
+    }
+
     func testLockFollowsMainButUnlockedSelectionSurvives() {
-        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 7, loginDisplay: 1, online: false,
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 7, desiredDisplay: 1, online: false,
                                                       interrupted: false, modeChanged: false))
-        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 1, loginDisplay: 2, online: true,
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 1, desiredDisplay: 2, online: true,
                                                       interrupted: false, modeChanged: false))
-        XCTAssertFalse(ScreenCaptureEngine.needsRebind(active: 2, loginDisplay: 2, online: true,
+        XCTAssertFalse(ScreenCaptureEngine.needsRebind(active: 2, desiredDisplay: 2, online: true,
                                                        interrupted: false, modeChanged: false))
-        XCTAssertFalse(ScreenCaptureEngine.needsRebind(active: 1, loginDisplay: nil, online: true,
+        XCTAssertFalse(ScreenCaptureEngine.needsRebind(active: 1, desiredDisplay: nil, online: true,
                                                        interrupted: false, modeChanged: false))
-        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 1, loginDisplay: nil, online: true,
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 1, desiredDisplay: nil, online: true,
                                                       interrupted: true, modeChanged: false))
-        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 2, loginDisplay: 2, online: true,
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 2, desiredDisplay: 2, online: true,
                                                       interrupted: false, modeChanged: true))
         XCTAssertEqual(ScreenCaptureEngine.captureTarget(locked: false, active: 1, online: true, main: 2), 1)
         XCTAssertEqual(ScreenCaptureEngine.captureTarget(locked: false, active: 1, online: false, main: 2), 2)
         XCTAssertEqual(ScreenCaptureEngine.captureTarget(locked: true, active: 1, online: true, main: 2), 2)
+    }
+
+    func testActivePhysicalStreamNeedsRecoveryWhileAFittedVirtualDisplayIsExpected() {
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 2, desiredDisplay: 25, online: true,
+                                                     interrupted: false, modeChanged: false))
+        XCTAssertTrue(ScreenCaptureEngine.needsRebind(active: 25, desiredDisplay: 25, online: false,
+                                                     interrupted: false, modeChanged: false))
+        XCTAssertFalse(ScreenCaptureEngine.needsRebind(active: 25, desiredDisplay: 25, online: true,
+                                                      interrupted: false, modeChanged: false))
     }
 
     func testRecoveryResamplesMainDisplayAndStopsAtRetryLimit() async throws {

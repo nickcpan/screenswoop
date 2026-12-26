@@ -6,6 +6,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import OSLog
 
 /// Clean-room macOS window relocator using public `ApplicationServices` (`AXUIElement`) APIs.
 ///
@@ -13,11 +14,17 @@ import Foundation
 /// physical monitors are moved and fitted cleanly into the virtual display's usable bounds, while
 /// preserving their original frames so they are restored automatically when the session ends.
 public final class WindowRelocator: @unchecked Sendable {
+    private static let log = Logger(subsystem: "xyz.pan1c.remote", category: "AdaptiveDisplay")
+    private struct DisplayLocation {
+        let id: CGDirectDisplayID
+        let bounds: CGRect
+    }
+
     private struct TrackedWindow {
         let element: AXUIElement
         let pid: pid_t
         let originalFrame: CGRect
-        let sourceBounds: CGRect?
+        let source: DisplayLocation?
     }
 
     private let workQueue = DispatchQueue(label: "com.swiftdesk.window.relocator", qos: .userInitiated)
@@ -39,17 +46,15 @@ public final class WindowRelocator: @unchecked Sendable {
     /// Relocates visible regular-app windows onto `targetDisplayID`, clamping oversized windows to
     /// fit cleanly inside the display's usable area (below the menu bar).
     public func relocateWindows(to targetDisplayID: CGDirectDisplayID, initialFit: Bool = false) async {
-        let bounds = CGDisplayBounds(targetDisplayID)
-        guard bounds.width > 200, bounds.height > 200 else { return }
+        // CoreGraphics may accept a promotion while the old monitor is still main.
+        guard let bounds = await Self.waitForPromotion(sample: { Self.primaryBounds(for: targetDisplayID) }) else { return }
         let usable = await Self.usableBounds(for: targetDisplayID, display: bounds)
         await runWithTimeout(seconds: 2.0) { [weak self] in
             self?.relocateWindowsSync(to: targetDisplayID, bounds: bounds, usable: usable, initialFit: initialFit)
         }
     }
 
-    /// Restores all previously relocated windows back to their original physical-display positions
-    /// and sizes. Call this after restoring physical display origins and before destroying the
-    /// virtual display.
+    /// Restores windows once the physical desktop has its final arrangement.
     public func restoreWindows() async {
         await runWithTimeout(seconds: 2.0) { [weak self] in
             self?.restoreWindowsSync()
@@ -128,6 +133,29 @@ public final class WindowRelocator: @unchecked Sendable {
         return usableBounds(display: display, screen: screen?.frame, visible: screen?.visibleFrame)
     }
 
+    // A newly awakened monitor can move the virtual display to a negative origin
+    // before the capture stream notices. Never move windows into that stale layout.
+    private static func primaryBounds(for id: CGDirectDisplayID) -> CGRect? {
+        let bounds = CGDisplayBounds(id)
+        guard CGMainDisplayID() == id, bounds.origin == .zero,
+              bounds.width > 200, bounds.height > 200 else { return nil }
+        return bounds
+    }
+
+    static func waitForPromotion(
+        sample: () -> CGRect?,
+        pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(100)) }
+    ) async -> CGRect? {
+        for attempt in 0..<12 {
+            if attempt > 0 {
+                do { try await pause() } catch { return nil }
+            }
+            guard !Task.isCancelled else { return nil }
+            if let bounds = sample() { return bounds }
+        }
+        return nil
+    }
+
     static func usableBounds(display: CGRect, screen: CGRect?, visible: CGRect?) -> CGRect {
         // AppKit measures from the bottom left. AX and CG use the top left. Convert
         // the screen-local insets so a side Dock and nonzero display origins both work.
@@ -196,7 +224,7 @@ public final class WindowRelocator: @unchecked Sendable {
                     continue
                 }
                 recordOriginalFrameIfNeeded(element: window, pid: pid, frame: frame,
-                                            source: displays.first { $0.contains(center) })
+                                            source: displays.first { $0.bounds.contains(center) })
             }
         }
     }
@@ -208,9 +236,11 @@ public final class WindowRelocator: @unchecked Sendable {
         if initialFit {
             verifyAfterDisplayChange(targetDisplayID, size: bounds.size, revision: layoutRevision)
         }
-        guard CGDisplayBounds(targetDisplayID) == bounds else { return }
+        guard Self.primaryBounds(for: targetDisplayID) == bounds else { return }
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let allDisplayBounds = Self.activeDisplayBounds()
+        var eligible = 0
+        var adjusted = 0
         let apps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != selfPID
         }
@@ -229,19 +259,24 @@ public final class WindowRelocator: @unchecked Sendable {
                       let frame = Self.readFrame(of: window),
                       frame.width >= 80, frame.height >= 60 else { continue }
 
+                eligible += 1
                 guard !usable.contains(frame) else { continue }
                 let center = CGPoint(x: frame.midX, y: frame.midY)
                 let saved = initialFit ? tracked.first { $0.pid == pid && CFEqual($0.element, window) } : nil
-                var source = saved?.sourceBounds
+                var source = saved?.source
                 if !bounds.contains(center), saved == nil {
-                    source = allDisplayBounds.first { $0.contains(center) }
+                    source = allDisplayBounds.first { $0.bounds.contains(center) }
                     recordOriginalFrameIfNeeded(element: window, pid: pid, frame: frame, source: source)
                 }
-                guard let dest = Self.fittedFrame(frame, usable: usable, source: source,
+                guard let dest = Self.fittedFrame(frame, usable: usable, source: source?.bounds,
                                                   original: saved?.originalFrame) else { continue }
-                guard CGDisplayBounds(targetDisplayID) == bounds else { return }
+                guard Self.primaryBounds(for: targetDisplayID) == bounds else { return }
                 Self.applyFrame(dest, to: window, currentSize: frame.size, usable: usable)
+                adjusted += 1
             }
+        }
+        if initialFit {
+            Self.log.notice("Window placement on display \(targetDisplayID): checked \(eligible), requested adjustment for \(adjusted)")
         }
     }
 
@@ -249,19 +284,18 @@ public final class WindowRelocator: @unchecked Sendable {
     // Check only the original windows once, without delaying the viewport ack.
     private func verifyAfterDisplayChange(_ id: CGDirectDisplayID, size: CGSize, revision: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            let bounds = CGDisplayBounds(id)
-            guard CGMainDisplayID() == id, bounds.size == size else { return }
+            guard let bounds = Self.primaryBounds(for: id), bounds.size == size else { return }
             let usable = Self.usableBounds(for: id, display: bounds)
             self?.workQueue.async { [weak self] in
                 guard let self, self.layoutRevision == revision else { return }
                 for item in self.tracked {
-                    guard CGMainDisplayID() == id, CGDisplayBounds(id) == bounds else { return }
+                    guard Self.primaryBounds(for: id) == bounds else { return }
                     guard let frame = Self.readFrame(of: item.element),
                           frame.width >= 80, frame.height >= 60,
-                          let dest = Self.fittedFrame(frame, usable: usable, source: item.sourceBounds,
+                          let dest = Self.fittedFrame(frame, usable: usable, source: item.source?.bounds,
                                                       original: item.originalFrame),
                           Self.isRelocatableWindow(item.element) else { continue }
-                    guard CGMainDisplayID() == id, CGDisplayBounds(id) == bounds else { return }
+                    guard Self.primaryBounds(for: id) == bounds else { return }
                     Self.applyFrame(dest, to: item.element, currentSize: frame.size, usable: usable)
                 }
             }
@@ -278,22 +312,34 @@ public final class WindowRelocator: @unchecked Sendable {
         for item in items {
             guard item.pid != selfPID else { continue }
             guard let current = Self.readFrame(of: item.element) else { continue }
-            Self.applyFrame(item.originalFrame, to: item.element, currentSize: current.size)
+            var destination = item.originalFrame
+            if let source = item.source {
+                guard CGDisplayIsActive(source.id) != 0 else { continue }
+                destination = Self.restoredFrame(item.originalFrame, from: source.bounds, to: CGDisplayBounds(source.id))
+            }
+            Self.applyFrame(destination, to: item.element, currentSize: current.size)
         }
     }
 
-    private func recordOriginalFrameIfNeeded(element: AXUIElement, pid: pid_t, frame: CGRect, source: CGRect?) {
-        guard !tracked.contains(where: { $0.pid == pid && CFEqual($0.element, element) }) else { return }
-        tracked.append(TrackedWindow(element: element, pid: pid, originalFrame: frame, sourceBounds: source))
+    // Another monitor can become primary on wake. Keep a window's position on
+    // its own physical display even when that display's global origin changes.
+    static func restoredFrame(_ frame: CGRect, from originalDisplay: CGRect, to currentDisplay: CGRect) -> CGRect {
+        frame.offsetBy(dx: currentDisplay.minX - originalDisplay.minX, dy: currentDisplay.minY - originalDisplay.minY)
     }
 
-    private static func activeDisplayBounds() -> [CGRect] {
+    private func recordOriginalFrameIfNeeded(element: AXUIElement, pid: pid_t, frame: CGRect, source: DisplayLocation?) {
+        guard !tracked.contains(where: { $0.pid == pid && CFEqual($0.element, element) }) else { return }
+        tracked.append(TrackedWindow(element: element, pid: pid, originalFrame: frame, source: source))
+    }
+
+    private static func activeDisplayBounds() -> [DisplayLocation] {
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
         guard count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
-        return ids.prefix(Int(count)).map { CGDisplayBounds($0) }.filter { $0.width > 0 && $0.height > 0 }
+        return ids.prefix(Int(count)).map { DisplayLocation(id: $0, bounds: CGDisplayBounds($0)) }
+            .filter { $0.bounds.width > 0 && $0.bounds.height > 0 }
     }
 
     private static func isRelocatableWindow(_ window: AXUIElement) -> Bool {
